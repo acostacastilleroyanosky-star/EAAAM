@@ -1,0 +1,8 @@
+{
+  "name": "EAAAM - Sistema de Gestión Empresarial",
+  "description": "Sistema integral de gestión administrativa y operativa para la Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

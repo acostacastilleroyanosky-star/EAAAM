@@ -1,0 +1,72 @@
+export type ModuleId =
+  | 'dashboard'
+  | 'generales'
+  | 'control_combustible'
+  | 'distribuciones'
+  | 'electricidad'
+  | 'grupo_electrogeno'
+  | 'agua'
+  | 'transporte'
+  | 'reportes';
+
+export type SubmoduleId =
+  | 'tarjetas'
+  | 'fincimex'
+  | 'vehiculos'
+  | 'choferes'
+  | 'servicios_electricos'
+  | 'combustible'
+  | 'actividades'
+  | 'movimientos'
+  | 'submayor_tarjeta'
+  | 'submayor_cuenta'
+  | 'resumen'
+  | 'dist_panel'
+  | 'dist_planes'
+  | 'dist_asignaciones'
+  | 'dist_diaria'
+  | 'dist_control'
+  | 'dist_resumen'
+  | 'dist_reportes'
+  | 'dashboard_electrico'
+  | 'autolecturas'
+  | 'historial_lecturas'
+  | 'reportes_electricos'
+  | 'gee_panel'
+  | 'gee_datos'
+  | 'gee_operaciones'
+  | 'gee_acumulativo'
+  | 'gee_reporte'
+  | 'agua_control'
+  | 'viajes'
+  | 'recorridos_resumen'
+  | 'exportaciones';
+
+export type FeatureStage = 'estructura_visual' | 'pendiente_bd' | 'pendiente_definicion';
+
+export interface SubmoduleDefinition {
+  id: SubmoduleId;
+  label: string;
+  description: string;
+  stage: FeatureStage;
+}
+
+export interface ModuleDefinition {
+  id: ModuleId;
+  label: string;
+  shortDescription: string;
+  stage: FeatureStage;
+  submodules: SubmoduleDefinition[];
+}
+
+export interface AppRoute {
+  moduleId: ModuleId;
+  submoduleId: SubmoduleId | null;
+}
+
+export interface UserSessionInfo {
+  email: string;
+  displayName: string;
+  roleLabel: string;
+  authMode: 'acceso_directo' | 'preview_visual' | 'supabase_pendiente';
+}
