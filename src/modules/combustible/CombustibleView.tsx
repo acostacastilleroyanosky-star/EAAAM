@@ -30,6 +30,13 @@ import {
   validateCardMovementChange,
   validateFincimexChange,
 } from '../../services/combustibleEngine';
+import {
+  deleteFincimexMovementSupabase,
+  deleteFuelMovementSupabase,
+  upsertFincimexMovementSupabase,
+  upsertFuelMovementSupabase,
+} from '../../services/operativosRepository';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedCardMovement,
@@ -102,6 +109,7 @@ export function CombustibleView({
 }: CombustibleViewProps) {
   const {
     catalogs,
+    operativosTablesMissing,
     fuelMovements,
     setFuelMovements,
     fincimexMovements,
@@ -291,12 +299,25 @@ export function CombustibleView({
     [filteredMovements, cardById, vehicleById, driverById, fuelById]
   );
 
-  const handleSaveMovement = (record: FuelMovementRecord) => {
+  const handleSaveMovement = async (record: FuelMovementRecord) => {
     const isEdit = movModalState.mode === 'edit';
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertFuelMovementSupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el movimiento.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyCombustibleDemo(true);
+    }
     setFuelMovements((prev) =>
       isEdit ? prev.map((m) => (m.id === record.id ? record : m)) : [...prev, record]
     );
-    setIsDirtyCombustibleDemo(true);
     setMovModalState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Movimiento actualizado' : 'Movimiento registrado',
@@ -323,10 +344,23 @@ export function CombustibleView({
     setMovDeleteTarget(found);
   };
 
-  const handleConfirmDeleteMovement = () => {
+  const handleConfirmDeleteMovement = async () => {
     if (!movDeleteTarget || movDeleteError) return;
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteFuelMovementSupabase(movDeleteTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar el movimiento.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyCombustibleDemo(true);
+    }
     setFuelMovements((prev) => prev.filter((m) => m.id !== movDeleteTarget.id));
-    setIsDirtyCombustibleDemo(true);
     setMovDeleteTarget(null);
     onNotify(
       'Movimiento eliminado',
@@ -449,12 +483,25 @@ export function CombustibleView({
     };
   }, [activeAccount, catalogs.tarjetas, fuelMovements, finYear, finMonth, currentBalancesMap]);
 
-  const handleSaveFincimex = (entry: FincimexMovementRecord) => {
+  const handleSaveFincimex = async (entry: FincimexMovementRecord) => {
     const isEdit = finModalState.mode === 'edit';
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertFincimexMovementSupabase(entry);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el movimiento FINCIMEX.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyCombustibleDemo(true);
+    }
     setFincimexMovements((prev) =>
       isEdit ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry]
     );
-    setIsDirtyCombustibleDemo(true);
     setFinModalState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Movimiento FINCIMEX actualizado' : 'Movimiento FINCIMEX registrado',
@@ -475,10 +522,23 @@ export function CombustibleView({
     setFinDeleteTarget(entry);
   };
 
-  const handleConfirmDeleteFincimex = () => {
+  const handleConfirmDeleteFincimex = async () => {
     if (!finDeleteTarget || finDeleteError) return;
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteFincimexMovementSupabase(finDeleteTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar el registro FINCIMEX.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyCombustibleDemo(true);
+    }
     setFincimexMovements((prev) => prev.filter((e) => e.id !== finDeleteTarget.id));
-    setIsDirtyCombustibleDemo(true);
     setFinDeleteTarget(null);
     onNotify('Registro de cuenta eliminado', 'Los saldos de la cuenta fueron recalculados.', 'info');
   };
@@ -673,7 +733,7 @@ export function CombustibleView({
           </p>
         </div>
 
-        {isDirtyCombustibleDemo && (
+        {(!isSupabaseConfigured || operativosTablesMissing) && isDirtyCombustibleDemo && (
           <button
             type="button"
             onClick={() => {
@@ -715,9 +775,19 @@ export function CombustibleView({
 
       <div className="no-print">
         <ModuleNotice
-          stage="pendiente_bd"
-          implementedText={`Cálculos cronológicos, precios históricos y cruce con Generales · ${COMBUSTIBLE_DEMO_NOTICE}`}
-          pendingText="Persistencia transaccional RPC y validación definitiva de reglas FINCIMEX en Supabase."
+          stage={isSupabaseConfigured && !operativosTablesMissing ? 'estructura_visual' : 'pendiente_bd'}
+          implementedText={
+            isSupabaseConfigured && !operativosTablesMissing
+              ? 'Cálculos cronológicos, precios históricos, cruce con Generales y persistencia activa en Supabase.'
+              : `Cálculos cronológicos, precios históricos y cruce con Generales · ${COMBUSTIBLE_DEMO_NOTICE}`
+          }
+          pendingText={
+            isSupabaseConfigured && operativosTablesMissing
+              ? 'Ejecuta supabase/modulos_operativos.sql en el SQL Editor de Supabase para habilitar la persistencia de movimientos.'
+              : isSupabaseConfigured
+                ? 'Validación definitiva de reglas FINCIMEX por roles.'
+                : 'Persistencia transaccional y validación definitiva de reglas FINCIMEX en Supabase.'
+          }
         />
       </div>
 

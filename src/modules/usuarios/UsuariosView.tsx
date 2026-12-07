@@ -1,0 +1,1190 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { KpiCard } from '../../components/ui/KpiCard';
+import { Modal } from '../../components/ui/Modal';
+import {
+  adminDeleteRole,
+  adminDeleteUserProfile,
+  adminSaveRole,
+  adminUpdateUserProfile,
+  fetchAllRoles,
+  fetchAllUserProfiles,
+} from '../../services/authProfileRepository';
+import {
+  ACCOUNT_STATUS_LABELS,
+  BASE_LEVEL_LABELS,
+  CONFIGURABLE_MODULES,
+  findRoleDefinition,
+  getRoleBadgeClass,
+  type ModuleAccessLevel,
+  type ModulePermissionsMap,
+  type RoleBaseLevel,
+  type RoleDefinitionRecord,
+  type UserAccountStatus,
+  type UserProfileRecord,
+} from '../../types/auth';
+import type { ModuleId } from '../../types/navigation';
+
+interface UsuariosViewProps {
+  currentUserId: string;
+  onRolesChanged?: (roles: RoleDefinitionRecord[]) => void;
+  onNotify: (
+    title: string,
+    message: string,
+    variant: 'info' | 'warning' | 'error' | 'success'
+  ) => void;
+}
+
+function buildRoleDefaultPermissions(roleDef: RoleDefinitionRecord): ModulePermissionsMap {
+  const next: ModulePermissionsMap = {};
+  CONFIGURABLE_MODULES.forEach((mod) => {
+    if (roleDef.nivelBase === 'administrador') {
+      next[mod.id] = mod.supportsWrite ? 'escritura' : 'lectura';
+    } else if (roleDef.nivelBase === 'pendiente') {
+      next[mod.id] = 'ninguno';
+    } else {
+      const defVal = roleDef.permisosPorDefecto[mod.id] ?? 'ninguno';
+      if (roleDef.nivelBase === 'consultor') {
+        next[mod.id] = defVal === 'ninguno' ? 'ninguno' : 'lectura';
+      } else {
+        next[mod.id] = !mod.supportsWrite && defVal === 'escritura' ? 'lectura' : defVal;
+      }
+    }
+  });
+  return next;
+}
+
+function buildUserEffectivePermissionsDraft(
+  user: UserProfileRecord,
+  roleDef: RoleDefinitionRecord
+): ModulePermissionsMap {
+  const defaults = buildRoleDefaultPermissions(roleDef);
+  if (user.rol !== roleDef.codigo) {
+    return defaults;
+  }
+  const merged: ModulePermissionsMap = { ...defaults };
+  CONFIGURABLE_MODULES.forEach((mod) => {
+    const val = user.permisosModulos[mod.id];
+    if (val) {
+      if (roleDef.nivelBase === 'consultor') {
+        merged[mod.id] = val === 'ninguno' ? 'ninguno' : 'lectura';
+      } else {
+        merged[mod.id] = !mod.supportsWrite && val === 'escritura' ? 'lectura' : val;
+      }
+    }
+  });
+  return merged;
+}
+
+function countAccessSummary(
+  user: UserProfileRecord,
+  roleDef: RoleDefinitionRecord
+): { lectura: number; escritura: number } {
+  if (roleDef.nivelBase === 'administrador') {
+    return { lectura: 0, escritura: CONFIGURABLE_MODULES.length };
+  }
+  if (roleDef.nivelBase === 'pendiente' || user.estado !== 'activo') {
+    return { lectura: 0, escritura: 0 };
+  }
+  let lectura = 0;
+  let escritura = 0;
+  CONFIGURABLE_MODULES.forEach((mod) => {
+    const lvl = user.permisosModulos[mod.id] ?? roleDef.permisosPorDefecto[mod.id] ?? 'ninguno';
+    if (roleDef.nivelBase === 'consultor') {
+      if (lvl === 'lectura' || lvl === 'escritura') lectura += 1;
+    } else {
+      if (lvl === 'escritura') escritura += 1;
+      else if (lvl === 'lectura') lectura += 1;
+    }
+  });
+  return { lectura, escritura };
+}
+
+export function UsuariosView({
+  currentUserId,
+  onRolesChanged,
+  onNotify,
+}: UsuariosViewProps) {
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles'>('usuarios');
+  const [profiles, setProfiles] = useState<UserProfileRecord[]>([]);
+  const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'todos' | UserAccountStatus>('todos');
+  const [search, setSearch] = useState('');
+  const [savingUserId, setSavingUserId] = useState<string | null>(null);
+
+  // Modal de configuración de rol y permisos por módulo de un usuario
+  const [editingUser, setEditingUser] = useState<UserProfileRecord | null>(null);
+  const [modalRoleCode, setModalRoleCode] = useState<string>('operador');
+  const [modalStatus, setModalStatus] = useState<UserAccountStatus>('activo');
+  const [modalPermissions, setModalPermissions] = useState<ModulePermissionsMap>({});
+  const [modalObservations, setModalObservations] = useState('');
+
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfileRecord | null>(null);
+
+  // Modal de creación / edición de roles
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [roleIsNew, setRoleIsNew] = useState(true);
+  const [roleCodigo, setRoleCodigo] = useState('');
+  const [roleNombre, setRoleNombre] = useState('');
+  const [roleDescripcion, setRoleDescripcion] = useState('');
+  const [roleNivelBase, setRoleNivelBase] = useState<Exclude<RoleBaseLevel, 'pendiente'>>('operador');
+  const [roleDefaultPerms, setRoleDefaultPerms] = useState<ModulePermissionsMap>({});
+  const [roleSaving, setRoleSaving] = useState(false);
+  const [deleteRoleTarget, setDeleteRoleTarget] = useState<RoleDefinitionRecord | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [userList, roleList] = await Promise.all([fetchAllUserProfiles(), fetchAllRoles()]);
+      setProfiles(userList);
+      setRoles(roleList);
+      onRolesChanged?.(roleList);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron cargar usuarios y roles desde Supabase.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [onRolesChanged]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const assignableRoles = useMemo(
+    () => roles.filter((r) => r.nivelBase !== 'pendiente'),
+    [roles]
+  );
+
+  const stats = useMemo(() => {
+    return {
+      total: profiles.length,
+      pendientes: profiles.filter((p) => {
+        const rd = findRoleDefinition(p.rol, roles);
+        return p.estado === 'pendiente' || rd.nivelBase === 'pendiente';
+      }).length,
+      activos: profiles.filter((p) => {
+        const rd = findRoleDefinition(p.rol, roles);
+        return p.estado === 'activo' && rd.nivelBase !== 'pendiente';
+      }).length,
+      bloqueados: profiles.filter((p) => p.estado === 'bloqueado').length,
+    };
+  }, [profiles, roles]);
+
+  const filteredProfiles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return profiles.filter((p) => {
+      const rd = findRoleDefinition(p.rol, roles);
+      const isPending = p.estado === 'pendiente' || rd.nivelBase === 'pendiente';
+      if (statusFilter !== 'todos') {
+        if (statusFilter === 'pendiente') {
+          if (!isPending) return false;
+        } else if (p.estado !== statusFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = `${p.email} ${p.nombreCompleto} ${rd.nombre}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [profiles, roles, search, statusFilter]);
+
+  const openUserConfigModal = (user: UserProfileRecord) => {
+    const initialRoleCode =
+      findRoleDefinition(user.rol, roles).nivelBase === 'pendiente'
+        ? assignableRoles.find((r) => r.codigo === 'operador')?.codigo ??
+          assignableRoles[0]?.codigo ??
+          'operador'
+        : user.rol;
+    const roleDef = findRoleDefinition(initialRoleCode, roles);
+    setEditingUser(user);
+    setModalRoleCode(initialRoleCode);
+    setModalStatus(user.estado === 'bloqueado' ? 'activo' : 'activo');
+    setModalPermissions(buildUserEffectivePermissionsDraft(user, roleDef));
+    setModalObservations(user.observaciones);
+  };
+
+  const handleModalRoleChange = (nextRoleCode: string) => {
+    setModalRoleCode(nextRoleCode);
+    const nextRoleDef = findRoleDefinition(nextRoleCode, roles);
+    setModalPermissions(buildRoleDefaultPermissions(nextRoleDef));
+  };
+
+  const handleSetModalModulePerm = (moduleId: ModuleId, level: ModuleAccessLevel) => {
+    setModalPermissions((prev) => ({ ...prev, [moduleId]: level }));
+  };
+
+  const handleSaveUserModal = async () => {
+    if (!editingUser) return;
+    const roleDef = findRoleDefinition(modalRoleCode, roles);
+    const finalPermissions: ModulePermissionsMap = {};
+
+    CONFIGURABLE_MODULES.forEach((mod) => {
+      if (roleDef.nivelBase === 'administrador') {
+        finalPermissions[mod.id] = mod.supportsWrite ? 'escritura' : 'lectura';
+      } else if (roleDef.nivelBase === 'consultor') {
+        const chosen = modalPermissions[mod.id] ?? 'ninguno';
+        finalPermissions[mod.id] = chosen === 'ninguno' ? 'ninguno' : 'lectura';
+      } else {
+        const chosen = modalPermissions[mod.id] ?? 'ninguno';
+        finalPermissions[mod.id] = !mod.supportsWrite && chosen === 'escritura' ? 'lectura' : chosen;
+      }
+    });
+
+    setSavingUserId(editingUser.id);
+    try {
+      const updated = await adminUpdateUserProfile({
+        userId: editingUser.id,
+        rol: modalRoleCode,
+        estado: modalStatus,
+        permisosModulos: finalPermissions,
+        observaciones: modalObservations.trim(),
+      });
+      setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setEditingUser(null);
+      onNotify(
+        'Usuario autorizado y configurado',
+        `${updated.email} · Rol ${roleDef.nombre} guardado correctamente.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al actualizar permisos',
+        err instanceof Error ? err.message : 'No se pudo guardar la configuración en Supabase.',
+        'error'
+      );
+    } finally {
+      setSavingUserId(null);
+    }
+  };
+
+  const handleBlockUser = async (user: UserProfileRecord) => {
+    setSavingUserId(user.id);
+    try {
+      const updated = await adminUpdateUserProfile({
+        userId: user.id,
+        rol: 'pendiente',
+        estado: 'bloqueado',
+        permisosModulos: {},
+      });
+      setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      onNotify('Acceso bloqueado', `Se suspendió el acceso de ${updated.email}.`, 'warning');
+    } catch (err) {
+      onNotify(
+        'No se pudo bloquear',
+        err instanceof Error ? err.message : 'Error al actualizar usuario.',
+        'error'
+      );
+    } finally {
+      setSavingUserId(null);
+    }
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteUserTarget) return;
+    setSavingUserId(deleteUserTarget.id);
+    try {
+      await adminDeleteUserProfile(deleteUserTarget.id);
+      setProfiles((prev) => prev.filter((p) => p.id !== deleteUserTarget.id));
+      onNotify(
+        'Perfil eliminado',
+        `Se eliminó el perfil de acceso de ${deleteUserTarget.email}.`,
+        'info'
+      );
+      setDeleteUserTarget(null);
+    } catch (err) {
+      onNotify(
+        'Error al eliminar',
+        err instanceof Error ? err.message : 'No se pudo eliminar el perfil.',
+        'error'
+      );
+    } finally {
+      setSavingUserId(null);
+    }
+  };
+
+  const openNewRoleModal = () => {
+    setRoleIsNew(true);
+    setRoleCodigo('');
+    setRoleNombre('');
+    setRoleDescripcion('');
+    setRoleNivelBase('operador');
+    setRoleDefaultPerms({
+      dashboard: 'lectura',
+      generales: 'lectura',
+      reportes: 'lectura',
+    });
+    setRoleModalOpen(true);
+  };
+
+  const openEditRoleModal = (role: RoleDefinitionRecord) => {
+    setRoleIsNew(false);
+    setRoleCodigo(role.codigo);
+    setRoleNombre(role.nombre);
+    setRoleDescripcion(role.descripcion);
+    setRoleNivelBase(role.nivelBase === 'pendiente' ? 'operador' : role.nivelBase);
+    setRoleDefaultPerms(buildRoleDefaultPermissions(role));
+    setRoleModalOpen(true);
+  };
+
+  const handleSaveRoleModal = async () => {
+    const cleanName = roleNombre.trim();
+    const rawCode = roleIsNew
+      ? (roleCodigo.trim() || cleanName)
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9_]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+      : roleCodigo;
+
+    if (cleanName.length < 2 || rawCode.length < 2) {
+      onNotify(
+        'Datos incompletos',
+        'Indica un nombre válido (y código alfanumérico) para el rol.',
+        'warning'
+      );
+      return;
+    }
+
+    const sanitizedPerms: ModulePermissionsMap = {};
+    CONFIGURABLE_MODULES.forEach((mod) => {
+      if (roleNivelBase === 'administrador') {
+        sanitizedPerms[mod.id] = mod.supportsWrite ? 'escritura' : 'lectura';
+      } else if (roleNivelBase === 'consultor') {
+        const v = roleDefaultPerms[mod.id] ?? 'ninguno';
+        sanitizedPerms[mod.id] = v === 'ninguno' ? 'ninguno' : 'lectura';
+      } else {
+        const v = roleDefaultPerms[mod.id] ?? 'ninguno';
+        sanitizedPerms[mod.id] = !mod.supportsWrite && v === 'escritura' ? 'lectura' : v;
+      }
+    });
+
+    setRoleSaving(true);
+    try {
+      const saved = await adminSaveRole({
+        codigo: rawCode,
+        nombre: cleanName,
+        descripcion: roleDescripcion.trim(),
+        nivelBase: roleNivelBase,
+        permisosPorDefecto: sanitizedPerms,
+      });
+      setRoles((prev) => {
+        const exists = prev.some((r) => r.codigo === saved.codigo);
+        const next = exists
+          ? prev.map((r) => (r.codigo === saved.codigo ? saved : r))
+          : [...prev, saved];
+        onRolesChanged?.(next);
+        return next;
+      });
+      setRoleModalOpen(false);
+      onNotify('Rol guardado', `El rol "${saved.nombre}" quedó disponible para asignarse.`, 'success');
+    } catch (err) {
+      onNotify(
+        'Error al guardar rol',
+        err instanceof Error ? err.message : 'No se pudo guardar el rol en Supabase.',
+        'error'
+      );
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteRole = async () => {
+    if (!deleteRoleTarget) return;
+    try {
+      await adminDeleteRole(deleteRoleTarget.codigo);
+      setRoles((prev) => {
+        const next = prev.filter((r) => r.codigo !== deleteRoleTarget.codigo);
+        onRolesChanged?.(next);
+        return next;
+      });
+      onNotify('Rol eliminado', `Se eliminó el rol "${deleteRoleTarget.nombre}".`, 'info');
+      setDeleteRoleTarget(null);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar el rol',
+        err instanceof Error ? err.message : 'Verifica que no esté asignado a ningún usuario.',
+        'error'
+      );
+    }
+  };
+
+  const modalRoleDef = findRoleDefinition(modalRoleCode, roles);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+            Usuarios y Roles
+          </h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Autorización de usuarios, asignación de roles (Administrador, Consultor, Operador o personalizados) y permisos de lectura/escritura por módulo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('usuarios')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'usuarios'
+                  ? 'bg-[#1E3A5F] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              Usuarios ({profiles.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('roles')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'roles'
+                  ? 'bg-[#1E3A5F] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+              Roles del sistema ({assignableRoles.length})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            Actualizar
+          </button>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+          {errorMsg}
+        </div>
+      )}
+
+      {activeTab === 'usuarios' && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <KpiCard
+              compact
+              title="Total usuarios"
+              value={String(stats.total)}
+              meta="Cuentas registradas"
+              icon={Users}
+            />
+            <KpiCard
+              compact
+              title="En espera de autorización"
+              value={String(stats.pendientes)}
+              meta="Sin permisos hasta aprobar"
+              icon={Clock}
+              onClick={() => setStatusFilter('pendiente')}
+            />
+            <KpiCard
+              compact
+              title="Usuarios autorizados"
+              value={String(stats.activos)}
+              meta="Con rol y módulos activos"
+              icon={UserCheck}
+              onClick={() => setStatusFilter('activo')}
+            />
+            <KpiCard
+              compact
+              title="Accesos bloqueados"
+              value={String(stats.bloqueados)}
+              meta="Sin acceso al sistema"
+              icon={ShieldAlert}
+              onClick={() => setStatusFilter('bloqueado')}
+            />
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['todos', 'pendiente', 'activo', 'bloqueado'] as const).map((st) => {
+                const label =
+                  st === 'todos'
+                    ? `Todos (${stats.total})`
+                    : st === 'pendiente'
+                      ? `Pendientes (${stats.pendientes})`
+                      : st === 'activo'
+                        ? `Autorizados (${stats.activos})`
+                        : `Bloqueados (${stats.bloqueados})`;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      statusFilter === st
+                        ? 'bg-[#1E3A5F] text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por correo, nombre o rol..."
+                className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                    <th className="px-4 py-3">Usuario</th>
+                    <th className="px-4 py-3">Estado</th>
+                    <th className="px-4 py-3">Rol asignado</th>
+                    <th className="px-4 py-3">Permisos por módulo</th>
+                    <th className="px-4 py-3">Registro</th>
+                    <th className="px-4 py-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loading && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        Cargando usuarios...
+                      </td>
+                    </tr>
+                  )}
+                  {!loading && filteredProfiles.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        No hay usuarios que coincidan con el filtro.
+                      </td>
+                    </tr>
+                  )}
+                  {!loading &&
+                    filteredProfiles.map((user) => {
+                      const isSelf = user.id === currentUserId;
+                      const roleDef = findRoleDefinition(user.rol, roles);
+                      const isPending = user.estado === 'pendiente' || roleDef.nivelBase === 'pendiente';
+                      const isBlocked = user.estado === 'bloqueado';
+                      const isSaving = savingUserId === user.id;
+                      const accessSummary = countAccessSummary(user, roleDef);
+
+                      return (
+                        <tr
+                          key={user.id}
+                          className={isPending ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}
+                        >
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-slate-900">
+                              {user.nombreCompleto || user.email.split('@')[0]}
+                              {isSelf && (
+                                <span className="ml-2 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-800">
+                                  Tu sesión
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-slate-500">{user.email}</p>
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                isBlocked
+                                  ? 'border-red-300 bg-red-50 text-red-800'
+                                  : isPending
+                                    ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
+                              {isBlocked ? (
+                                <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                              ) : isPending ? (
+                                <Clock className="h-3 w-3" aria-hidden="true" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              )}
+                              {ACCOUNT_STATUS_LABELS[user.estado]}
+                            </span>
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(roleDef.nivelBase)}`}
+                            >
+                              {roleDef.nombre}
+                            </span>
+                          </td>
+
+                          <td className="px-4 py-3 text-[11px] text-slate-600">
+                            {roleDef.nivelBase === 'administrador' && user.estado === 'activo' ? (
+                              <span className="font-medium text-indigo-700">
+                                Acceso total (todos los módulos)
+                              </span>
+                            ) : isPending || isBlocked ? (
+                              <span className="text-slate-400">Sin acceso</span>
+                            ) : (
+                              <span>
+                                <strong className="text-emerald-700">{accessSummary.escritura}</strong>{' '}
+                                escritura ·{' '}
+                                <strong className="text-blue-700">{accessSummary.lectura}</strong>{' '}
+                                solo lectura
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {new Date(user.creadoEn).toLocaleDateString('es-CU')}
+                          </td>
+
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            {isSelf ? (
+                              <span className="text-[11px] text-slate-400">
+                                Administrador principal protegido
+                              </span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() => openUserConfigModal(user)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                                  {isPending || isBlocked
+                                    ? 'Autorizar y asignar rol'
+                                    : 'Configurar rol / módulos'}
+                                </button>
+
+                                {!isBlocked && (
+                                  <button
+                                    type="button"
+                                    disabled={isSaving}
+                                    onClick={() => void handleBlockUser(user)}
+                                    className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:opacity-60"
+                                  >
+                                    Bloquear
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() => setDeleteUserTarget(user)}
+                                  title="Eliminar perfil"
+                                  aria-label={`Eliminar perfil de ${user.email}`}
+                                  className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-700 disabled:opacity-60"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {activeTab === 'roles' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-slate-900">
+                Catálogo de roles disponibles
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Los roles base son Administrador, Consultor y Operador. Puedes agregar nuevos roles personalizados cuando los necesites.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewRoleModal}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#162B49]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Agregar nuevo rol
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {roles
+              .filter((r) => r.codigo !== 'pendiente')
+              .map((role) => (
+                <div
+                  key={role.codigo}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span
+                          className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClass(role.nivelBase)}`}
+                        >
+                          {role.nombre}
+                        </span>
+                        <span className="ml-2 font-mono text-[11px] text-slate-400">
+                          {role.codigo}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {role.esSistema ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            Rol base
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteRoleTarget(role)}
+                            aria-label={`Eliminar rol ${role.nombre}`}
+                            className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditRoleModal(role)}
+                          aria-label={`Editar rol ${role.nombre}`}
+                          className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                      {role.descripcion || BASE_LEVEL_LABELS[role.nivelBase]}
+                    </p>
+                  </div>
+
+                  <div className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
+                    Comportamiento base: <strong className="text-slate-700">{BASE_LEVEL_LABELS[role.nivelBase]}</strong>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Configurar Rol y Permisos por Módulo de un Usuario */}
+      <Modal
+        open={Boolean(editingUser)}
+        title={`Autorizar y asignar permisos · ${editingUser?.email ?? ''}`}
+        subtitle="Define el rol y el alcance exacto (Sin acceso, Solo lectura o Lectura y escritura) por cada módulo."
+        onClose={() => setEditingUser(null)}
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingUser(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingUserId === editingUser?.id}
+              onClick={() => void handleSaveUserModal()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Guardar autorización
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Rol a asignar</label>
+              <select
+                value={modalRoleCode}
+                onChange={(e) => handleModalRoleChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {assignableRoles.map((r) => (
+                  <option key={r.codigo} value={r.codigo}>
+                    {r.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Estado de acceso</label>
+              <select
+                value={modalStatus}
+                onChange={(e) => setModalStatus(e.target.value as UserAccountStatus)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="activo">Autorizado (Activo)</option>
+                <option value="pendiente">En espera de autorización</option>
+                <option value="bloqueado">Bloqueado</option>
+              </select>
+            </div>
+          </div>
+
+          {modalRoleDef.nivelBase === 'administrador' ? (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-indigo-900">
+              El rol <strong>{modalRoleDef.nombre}</strong> otorga acceso total de lectura y escritura en todos los módulos y administración de usuarios/roles.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-slate-800">
+                  Permisos por módulo ({modalRoleDef.nivelBase === 'consultor' ? 'Solo lectura en autorizados' : 'Lectura / Escritura configurable'})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allRead: ModulePermissionsMap = {};
+                      CONFIGURABLE_MODULES.forEach((m) => {
+                        allRead[m.id] = 'lectura';
+                      });
+                      setModalPermissions(allRead);
+                    }}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Todos solo lectura
+                  </button>
+                  {modalRoleDef.nivelBase === 'operador' && (
+                    <button
+                      type="button"
+                      onClick={() => setModalPermissions(buildRoleDefaultPermissions(modalRoleDef))}
+                      className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Restaurar base del rol
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setModalPermissions({})}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Quitar todos
+                  </button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
+                {CONFIGURABLE_MODULES.map((mod) => {
+                  const currentLevel: ModuleAccessLevel = modalPermissions[mod.id] ?? 'ninguno';
+                  const allowWrite = modalRoleDef.nivelBase !== 'consultor' && mod.supportsWrite;
+
+                  return (
+                    <div
+                      key={mod.id}
+                      className="flex flex-col gap-2 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <p className="font-medium text-slate-900">{mod.label}</p>
+                        {mod.note && <p className="text-[11px] text-slate-500">{mod.note}</p>}
+                      </div>
+
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSetModalModulePerm(mod.id, 'ninguno')}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            currentLevel === 'ninguno'
+                              ? 'bg-slate-700 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Sin acceso
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetModalModulePerm(mod.id, 'lectura')}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            currentLevel === 'lectura'
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Solo lectura
+                        </button>
+                        {allowWrite && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetModalModulePerm(mod.id, 'escritura')}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              currentLevel === 'escritura'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Escritura
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block font-medium text-slate-700">Observaciones internas</label>
+            <input
+              type="text"
+              value={modalObservations}
+              onChange={(e) => setModalObservations(e.target.value)}
+              placeholder="Ej. Especialista autorizado para registrar combustible y distribuciones"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal: Agregar o Editar Rol */}
+      <Modal
+        open={roleModalOpen}
+        title={roleIsNew ? 'Agregar nuevo rol' : `Editar rol · ${roleNombre}`}
+        subtitle="Define el comportamiento base y los permisos predeterminados por módulo."
+        onClose={() => setRoleModalOpen(false)}
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRoleModalOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={roleSaving}
+              onClick={() => void handleSaveRoleModal()}
+              className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+            >
+              {roleSaving ? 'Guardando...' : 'Guardar rol'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Nombre del rol</label>
+              <input
+                type="text"
+                value={roleNombre}
+                onChange={(e) => setRoleNombre(e.target.value)}
+                placeholder="Ej. Supervisor de Energía"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Código interno</label>
+              <input
+                type="text"
+                disabled={!roleIsNew}
+                value={roleCodigo}
+                onChange={(e) => setRoleCodigo(e.target.value)}
+                placeholder="Se genera automático si queda vacío"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Comportamiento base</label>
+              <select
+                disabled={!roleIsNew && findRoleDefinition(roleCodigo, roles).esSistema}
+                value={roleNivelBase}
+                onChange={(e) =>
+                  setRoleNivelBase(e.target.value as Exclude<RoleBaseLevel, 'pendiente'>)
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+              >
+                <option value="operador">Operador (lectura/escritura por módulo)</option>
+                <option value="consultor">Consultor (solo lectura)</option>
+                <option value="administrador">Administrador (acceso total)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">Descripción</label>
+              <input
+                type="text"
+                value={roleDescripcion}
+                onChange={(e) => setRoleDescripcion(e.target.value)}
+                placeholder="Alcance del rol en la empresa"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {roleNivelBase !== 'administrador' && (
+            <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
+              {CONFIGURABLE_MODULES.map((mod) => {
+                const lvl = roleDefaultPerms[mod.id] ?? 'ninguno';
+                const allowWrite = roleNivelBase === 'operador' && mod.supportsWrite;
+                return (
+                  <div
+                    key={mod.id}
+                    className="flex flex-col gap-2 bg-white px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span className="font-medium text-slate-800">{mod.label}</span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRoleDefaultPerms((prev) => ({ ...prev, [mod.id]: 'ninguno' }))
+                        }
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                          lvl === 'ninguno' ? 'bg-slate-700 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Sin acceso
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRoleDefaultPerms((prev) => ({ ...prev, [mod.id]: 'lectura' }))
+                        }
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                          lvl === 'lectura' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Solo lectura
+                      </button>
+                      {allowWrite && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoleDefaultPerms((prev) => ({ ...prev, [mod.id]: 'escritura' }))
+                          }
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                            lvl === 'escritura' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          Escritura
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteUserTarget)}
+        title="Eliminar perfil de acceso"
+        onClose={() => setDeleteUserTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-xs text-slate-700">
+          <p>
+            ¿Confirmas que deseas eliminar el perfil de{' '}
+            <span className="font-semibold text-slate-900">{deleteUserTarget?.email}</span>? Perderá
+            todo acceso inmediato.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteUserTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmDeleteUser()}
+              className="rounded-lg bg-red-600 px-3.5 py-2 font-semibold text-white hover:bg-red-700"
+            >
+              Eliminar perfil
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteRoleTarget)}
+        title="Eliminar rol personalizado"
+        onClose={() => setDeleteRoleTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-xs text-slate-700">
+          <p>
+            ¿Confirmas eliminar el rol{' '}
+            <span className="font-semibold text-slate-900">{deleteRoleTarget?.nombre}</span>? Solo
+            es posible si no tiene usuarios asignados.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteRoleTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmDeleteRole()}
+              className="rounded-lg bg-red-600 px-3.5 py-2 font-semibold text-white hover:bg-red-700"
+            >
+              Eliminar rol
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

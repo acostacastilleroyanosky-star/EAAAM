@@ -258,6 +258,20 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
       },
     ],
   },
+  {
+    id: 'usuarios',
+    label: 'Usuarios y Roles',
+    shortDescription: 'Autorización de cuentas registradas y asignación de permisos por rol.',
+    stage: 'estructura_visual',
+    submodules: [
+      {
+        id: 'gestion_usuarios',
+        label: 'Autorización y roles',
+        description: 'Aprobación de cuentas pendientes y control de acceso por módulo.',
+        stage: 'estructura_visual',
+      },
+    ],
+  },
 ];
 
 export function getModuleById(id: ModuleId): ModuleDefinition {

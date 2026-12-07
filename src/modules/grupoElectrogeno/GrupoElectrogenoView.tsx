@@ -29,6 +29,15 @@ import {
   SPANISH_MONTHS,
   validateOperationDeletion,
 } from '../../services/grupoElectrogenoEngine';
+import {
+  deleteGeneratorOperationSupabase,
+  upsertGeneratorOperationsBatchSupabase,
+  upsertGeneratorOperationSupabase,
+  upsertGeneratorSupabase,
+  upsertOperationTypeSupabase,
+  upsertUneMonthlySupabase,
+} from '../../services/operativosRepository';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedGeneratorOperation,
@@ -131,7 +140,13 @@ export function GrupoElectrogenoView({
   currentUserLabel,
   onNotify,
 }: GrupoElectrogenoViewProps) {
-  const { grupoElectrogeno, setGrupoElectrogeno, geeFilter, setGeeFilter } = useAppData();
+  const {
+    operativosTablesMissing,
+    grupoElectrogeno,
+    setGrupoElectrogeno,
+    geeFilter,
+    setGeeFilter,
+  } = useAppData();
   const { generators, operationTypes, operations, uneMonthly } = grupoElectrogeno;
 
   const currentTab: GeeSubId = VALID_GEE_SUBMODULES.includes(activeSubmodule as GeeSubId)
@@ -270,7 +285,23 @@ export function GrupoElectrogenoView({
   }, [activeGenerator, operations]);
 
   // Handlers CRUD de Operaciones
-  const handleSaveOperation = (record: GeneratorOperationRecord, isEdit: boolean) => {
+  const handleSaveOperation = async (record: GeneratorOperationRecord, isEdit: boolean) => {
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        if (activeGenerator) {
+          await upsertGeneratorSupabase(activeGenerator);
+        }
+        await upsertGeneratorOperationSupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar la operación.',
+          'error'
+        );
+        return;
+      }
+    }
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
       operations: isEdit
@@ -287,7 +318,7 @@ export function GrupoElectrogenoView({
     );
   };
 
-  const handleConfirmDeleteOperation = () => {
+  const handleConfirmDeleteOperation = async () => {
     if (!deleteTargetOp || !activeGenerator) return;
     const check = validateOperationDeletion({
       generator: activeGenerator,
@@ -305,6 +336,19 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteGeneratorOperationSupabase(deleteTargetOp.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar la operación.',
+          'error'
+        );
+        return;
+      }
+    }
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
       operations: prev.operations.filter((op) => op.id !== deleteTargetOp.id),
@@ -319,72 +363,101 @@ export function GrupoElectrogenoView({
   };
 
   // Handlers CRUD de Generador & Parámetros
-  const handleSaveGenerator = (
+  const handleSaveGenerator = async (
     updatedGen: GeneratorRecord,
     isEdit: boolean,
     parameterChangeNote?: string
   ) => {
-    setGrupoElectrogeno((prev) => {
-      if (!isEdit) {
-        return {
-          ...prev,
-          generators: [...prev.generators, updatedGen],
-        };
+    const existing = isEdit ? generators.find((g) => g.id === updatedGen.id) : undefined;
+    const paramsChanged =
+      existing &&
+      (existing.parameters.indiceSinCargaLh !== updatedGen.parameters.indiceSinCargaLh ||
+        existing.parameters.indiceConCargaLh !== updatedGen.parameters.indiceConCargaLh ||
+        existing.parameters.coeficienteEnergia !== updatedGen.parameters.coeficienteEnergia ||
+        existing.parameters.parametroCoberturaReserva1 !==
+          updatedGen.parameters.parametroCoberturaReserva1 ||
+        existing.parameters.parametroCoberturaReserva2 !==
+          updatedGen.parameters.parametroCoberturaReserva2 ||
+        existing.parameters.recordatorioOperativo !==
+          updatedGen.parameters.recordatorioOperativo);
+
+    const nextHistory =
+      existing && paramsChanged
+        ? [
+            {
+              id: `ph-${Date.now()}`,
+              changedAt: new Date().toISOString(),
+              changedBy: currentUserLabel,
+              motivo: parameterChangeNote ?? 'Actualización de parámetros técnicos',
+              previous: { ...existing.parameters },
+              next: { ...updatedGen.parameters },
+            },
+            ...existing.parameterHistory,
+          ]
+        : updatedGen.parameterHistory;
+
+    const finalGen: GeneratorRecord = isEdit
+      ? { ...updatedGen, parameterHistory: nextHistory }
+      : updatedGen;
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertGeneratorSupabase(finalGen);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el grupo electrógeno.',
+          'error'
+        );
+        return;
       }
+    }
 
-      const existing = prev.generators.find((g) => g.id === updatedGen.id);
-      const paramsChanged =
-        existing &&
-        (existing.parameters.indiceSinCargaLh !== updatedGen.parameters.indiceSinCargaLh ||
-          existing.parameters.indiceConCargaLh !== updatedGen.parameters.indiceConCargaLh ||
-          existing.parameters.coeficienteEnergia !== updatedGen.parameters.coeficienteEnergia ||
-          existing.parameters.parametroCoberturaReserva1 !==
-            updatedGen.parameters.parametroCoberturaReserva1 ||
-          existing.parameters.parametroCoberturaReserva2 !==
-            updatedGen.parameters.parametroCoberturaReserva2 ||
-          existing.parameters.recordatorioOperativo !==
-            updatedGen.parameters.recordatorioOperativo);
-
-      const nextHistory =
-        existing && paramsChanged
-          ? [
-              {
-                id: `ph-${Date.now()}`,
-                changedAt: new Date().toISOString(),
-                changedBy: currentUserLabel,
-                motivo: parameterChangeNote ?? 'Actualización de parámetros técnicos',
-                previous: { ...existing.parameters },
-                next: { ...updatedGen.parameters },
-              },
-              ...existing.parameterHistory,
-            ]
-          : updatedGen.parameterHistory;
-
-      return {
-        ...prev,
-        generators: prev.generators.map((g) =>
-          g.id === updatedGen.id ? { ...updatedGen, parameterHistory: nextHistory } : g
-        ),
-      };
-    });
+    setGrupoElectrogeno((prev) => ({
+      ...prev,
+      generators: isEdit
+        ? prev.generators.map((g) => (g.id === finalGen.id ? finalGen : g))
+        : [...prev.generators, finalGen],
+    }));
 
     if (!isEdit) {
-      setSelectedGeneratorId(updatedGen.id);
+      setSelectedGeneratorId(finalGen.id);
     }
 
     setGenModalOpen(false);
     setEditingGenerator(null);
     onNotify(
       isEdit ? 'Ficha técnica actualizada' : 'Grupo electrógeno registrado',
-      `Se guardó el equipo IDGEE ${updatedGen.idgee} (${updatedGen.marca} · ${updatedGen.capacidadKva} kVA).`,
+      `Se guardó el equipo IDGEE ${finalGen.idgee} (${finalGen.marca} · ${finalGen.capacidadKva} kVA).`,
       'success'
     );
   };
 
-  const handleRecalculateHistoricalEnergy = () => {
+  const handleRecalculateHistoricalEnergy = async () => {
     if (!activeGenerator) return;
     const nowIso = new Date().toISOString();
     const coef = activeGenerator.parameters.coeficienteEnergia;
+    const updatedOps = operations
+      .filter((op) => op.generatorId === activeGenerator.id)
+      .map((op) => ({
+        ...op,
+        coeficienteEnergiaAplicado: coef,
+        updatedAt: nowIso,
+        updatedBy: currentUserLabel,
+      }));
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertGeneratorOperationsBatchSupabase(updatedOps);
+      } catch (err) {
+        onNotify(
+          'Error al actualizar en Supabase',
+          err instanceof Error ? err.message : 'No se pudieron recalcular las operaciones.',
+          'error'
+        );
+        return;
+      }
+    }
 
     setGrupoElectrogeno((prev) => ({
       ...prev,
@@ -409,6 +482,12 @@ export function GrupoElectrogenoView({
 
   // Handler edición de descripciones de Tipos de Operación
   const handleUpdateOpTypeDescription = (codigo: string, descripcion: string) => {
+    const existing = operationTypes.find((t) => t.codigo === codigo);
+    if (existing && isSupabaseConfigured && !operativosTablesMissing) {
+      void upsertOperationTypeSupabase({ ...existing, descripcion }).catch(() => {
+        // Error manejado si persiste en recarga
+      });
+    }
     setGrupoElectrogeno((prev) => ({
       ...prev,
       operationTypes: prev.operationTypes.map((t) =>
@@ -417,7 +496,7 @@ export function GrupoElectrogenoView({
     }));
   };
 
-  const handleAddOperationType = (e: React.FormEvent) => {
+  const handleAddOperationType = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = newOpCode.trim();
     if (!cleanCode) return;
@@ -426,12 +505,23 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    const newType = { codigo: cleanCode, descripcion: newOpDesc.trim(), protectedCode: false };
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertOperationTypeSupabase(newType);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el tipo de operación.',
+          'error'
+        );
+        return;
+      }
+    }
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
-      operationTypes: [
-        ...prev.operationTypes,
-        { codigo: cleanCode, descripcion: newOpDesc.trim(), protectedCode: false },
-      ],
+      operationTypes: [...prev.operationTypes, newType],
     }));
     setNewOpCode('');
     setNewOpDesc('');
@@ -446,6 +536,27 @@ export function GrupoElectrogenoView({
 
     const nowIso = new Date().toISOString();
     const id = `une-${activeGenerator.id}-${selectedYear}-${month}`;
+    const record: GeneratorUneMonthlyRecord = {
+      id,
+      generatorId: activeGenerator.id,
+      year: selectedYear,
+      month,
+      combustibleCertificadoUne: round2(numeric),
+      updatedAt: nowIso,
+      updatedBy: currentUserLabel,
+    };
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      void upsertGeneratorSupabase(activeGenerator)
+        .then(() => upsertUneMonthlySupabase(record))
+        .catch((err) =>
+          onNotify(
+            'Error al guardar UNE en Supabase',
+            err instanceof Error ? err.message : 'No se pudo guardar el dato mensual UNE.',
+            'error'
+          )
+        );
+    }
 
     setGrupoElectrogeno((prev) => {
       const exists = prev.uneMonthly.some(
@@ -460,26 +571,10 @@ export function GrupoElectrogenoView({
             u.generatorId === activeGenerator.id &&
             u.year === selectedYear &&
             u.month === month
-              ? {
-                  ...u,
-                  combustibleCertificadoUne: round2(numeric),
-                  updatedAt: nowIso,
-                  updatedBy: currentUserLabel,
-                }
+              ? record
               : u
           )
-        : [
-            ...prev.uneMonthly,
-            {
-              id,
-              generatorId: activeGenerator.id,
-              year: selectedYear,
-              month,
-              combustibleCertificadoUne: round2(numeric),
-              updatedAt: nowIso,
-              updatedBy: currentUserLabel,
-            },
-          ];
+        : [...prev.uneMonthly, record];
 
       return { ...prev, uneMonthly: nextList };
     });
@@ -661,6 +756,15 @@ export function GrupoElectrogenoView({
 
   return (
     <div className="space-y-3.5">
+      {isSupabaseConfigured && operativosTablesMissing && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+          <div>
+            <span className="font-semibold">Tablas de módulos operativos pendientes en Supabase:</span>{' '}
+            ejecute el script <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">supabase/modulos_operativos.sql</code> en el SQL Editor de su proyecto para habilitar la persistencia en la nube. Mientras tanto puede trabajar en modo local.
+          </div>
+        </div>
+      )}
       {/* ===================================================================== */}
       {/* 1. PANEL DE CONTROL (SOLO FILTROS + INDICADORES COMPACTOS)            */}
       {/* ===================================================================== */}

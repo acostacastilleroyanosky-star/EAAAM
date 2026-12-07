@@ -35,6 +35,19 @@ import {
   SPANISH_MONTHS,
 } from '../../services/distribucionesEngine';
 import type { DistribucionesImportPreview } from '../../services/distribucionesImport';
+import {
+  deleteAssignmentSupabase,
+  deleteDistributionDetailSupabase,
+  deleteOtherSupplySupabase,
+  deletePlanSupabase,
+  importDistribucionesBatchSupabase,
+  saveDistribucionesAuxSupabase,
+  upsertAssignmentSupabase,
+  upsertDailyDistributionWithDetailsSupabase,
+  upsertOtherSupplySupabase,
+  upsertPlanSupabase,
+} from '../../services/operativosRepository';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 import type {
   DailyDistributionDetailRecord,
   DailyDistributionRecord,
@@ -136,6 +149,7 @@ export function DistribucionesView({
 }: DistribucionesViewProps) {
   const {
     catalogs,
+    operativosTablesMissing,
     fuelMovements,
     grupoElectrogeno,
     distribuciones,
@@ -506,8 +520,20 @@ export function DistribucionesView({
   }, [filteredLoads]);
 
   // Handlers CRUD Planes
-  const handleSavePlan = (record: FuelPlanRecord) => {
+  const handleSavePlan = async (record: FuelPlanRecord) => {
     const isEdit = plans.some((p) => p.id === record.id);
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertPlanSupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el plan.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       plans: isEdit
@@ -522,7 +548,7 @@ export function DistribucionesView({
     );
   };
 
-  const handleConfirmDeletePlan = () => {
+  const handleConfirmDeletePlan = async () => {
     if (!deletePlanTarget) return;
     const hasAsg = assignments.some((a) => a.planId === deletePlanTarget.id);
     const hasDet = details.some((d) => d.planId === deletePlanTarget.id);
@@ -534,6 +560,18 @@ export function DistribucionesView({
       );
       setDeletePlanTarget(null);
       return;
+    }
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deletePlanSupabase(deletePlanTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar el plan.',
+          'error'
+        );
+        return;
+      }
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -548,8 +586,20 @@ export function DistribucionesView({
   };
 
   // Handlers CRUD Asignaciones
-  const handleSaveAssignment = (record: FuelAssignmentRecord) => {
+  const handleSaveAssignment = async (record: FuelAssignmentRecord) => {
     const isEdit = assignments.some((a) => a.id === record.id);
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertAssignmentSupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar la asignación.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       assignments: isEdit
@@ -564,7 +614,7 @@ export function DistribucionesView({
     );
   };
 
-  const handleConfirmDeleteAssignment = () => {
+  const handleConfirmDeleteAssignment = async () => {
     if (!deleteAsgTarget) return;
     const hasDet = details.some((d) => d.assignmentId === deleteAsgTarget.id);
     if (hasDet) {
@@ -575,6 +625,18 @@ export function DistribucionesView({
       );
       setDeleteAsgTarget(null);
       return;
+    }
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteAssignmentSupabase(deleteAsgTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar la asignación.',
+          'error'
+        );
+        return;
+      }
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -618,7 +680,7 @@ export function DistribucionesView({
   };
 
   // Sincronizar movimientos de carga del día desde Control de Combustible sin duplicar
-  const handleSyncDayMovements = () => {
+  const handleSyncDayMovements = async () => {
     const unsynced = dailyDocument.operationTraceItems.filter(
       (i) => i.sourceType === 'movimiento_sin_sincronizar'
     );
@@ -632,61 +694,70 @@ export function DistribucionesView({
     }
 
     const nowIso = new Date().toISOString();
-    setDistribuciones((prev) => {
-      const { list: nextDistributions, target } = ensureDistributionForDate(
-        prev.distributions,
-        selectedDate
-      );
-      const existingMovIds = new Set(
-        prev.details
-          .map((d) => d.sourceMovementId)
-          .filter((id): id is string => Boolean(id))
-      );
+    const { list: nextDistributions, target } = ensureDistributionForDate(
+      distributions,
+      selectedDate
+    );
+    const existingMovIds = new Set(
+      details.map((d) => d.sourceMovementId).filter((id): id is string => Boolean(id))
+    );
 
-      const newDetails: DailyDistributionDetailRecord[] = [];
-      for (const item of unsynced) {
-        if (item.sourceMovementId && existingMovIds.has(item.sourceMovementId)) {
-          continue;
-        }
-        const card = catalogs.tarjetas.find((t) => t.id === item.tarjetaId);
-        const veh = card?.vehiculoId
-          ? catalogs.vehiculos.find((v) => v.id === card.vehiculoId)
-          : undefined;
-
-        newDetails.push({
-          id: `det-sync-${item.sourceMovementId ?? Date.now()}-${Math.random()
-            .toString(36)
-            .slice(2, 5)}`,
-          distributionId: target.id,
-          fecha: selectedDate,
-          tarjetaId: item.tarjetaId,
-          numeroTarjetaSnapshot: String(item.numeroTarjeta),
-          vehiculoId: veh?.id ?? null,
-          choferId: veh?.choferId ?? null,
-          combustibleId: item.combustibleId,
-          planId: item.planId,
-          assignmentId: item.assignmentId,
-          sourceMovementId: item.sourceMovementId,
-          numeroComprobante: item.numeroComprobante,
-          origen: 'movimientos_combustible',
-          planLitros: item.planLitros,
-          litros: item.litros,
-          precioAplicado: item.precioAplicado,
-          importeCup: item.importeCup,
-          observaciones: item.observaciones,
-          createdAt: nowIso,
-          createdBy: currentUserLabel,
-          updatedAt: nowIso,
-          updatedBy: currentUserLabel,
-        });
+    const newDetails: DailyDistributionDetailRecord[] = [];
+    for (const item of unsynced) {
+      if (item.sourceMovementId && existingMovIds.has(item.sourceMovementId)) {
+        continue;
       }
+      const card = catalogs.tarjetas.find((t) => t.id === item.tarjetaId);
+      const veh = card?.vehiculoId
+        ? catalogs.vehiculos.find((v) => v.id === card.vehiculoId)
+        : undefined;
 
-      return {
-        ...prev,
-        distributions: nextDistributions,
-        details: [...prev.details, ...newDetails],
-      };
-    });
+      newDetails.push({
+        id: `det-sync-${item.sourceMovementId ?? Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 5)}`,
+        distributionId: target.id,
+        fecha: selectedDate,
+        tarjetaId: item.tarjetaId,
+        numeroTarjetaSnapshot: String(item.numeroTarjeta),
+        vehiculoId: veh?.id ?? null,
+        choferId: veh?.choferId ?? null,
+        combustibleId: item.combustibleId,
+        planId: item.planId,
+        assignmentId: item.assignmentId,
+        sourceMovementId: item.sourceMovementId,
+        numeroComprobante: item.numeroComprobante,
+        origen: 'movimientos_combustible',
+        planLitros: item.planLitros,
+        litros: item.litros,
+        precioAplicado: item.precioAplicado,
+        importeCup: item.importeCup,
+        observaciones: item.observaciones,
+        createdAt: nowIso,
+        createdBy: currentUserLabel,
+        updatedAt: nowIso,
+        updatedBy: currentUserLabel,
+      });
+    }
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertDailyDistributionWithDetailsSupabase(target, newDetails);
+      } catch (err) {
+        onNotify(
+          'Error al sincronizar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar la distribución diaria.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    setDistribuciones((prev) => ({
+      ...prev,
+      distributions: nextDistributions,
+      details: [...prev.details, ...newDetails],
+    }));
 
     onNotify(
       'Movimientos sincronizados',
@@ -695,26 +766,35 @@ export function DistribucionesView({
     );
   };
 
-  const handleSaveDailyHeader = () => {
+  const handleSaveDailyHeader = async () => {
     const nowIso = new Date().toISOString();
-    setDistribuciones((prev) => {
-      const { list, target } = ensureDistributionForDate(prev.distributions, selectedDate);
-      return {
-        ...prev,
-        distributions: list.map((d) =>
-          d.id === target.id
-            ? {
-                ...d,
-                observaciones: currentDocObservaciones,
-                aprobadoPor: currentDocAprobadoPor || auxiliary.aprobadoPorDefault,
-                estado: 'Confirmada',
-                updatedAt: nowIso,
-                updatedBy: currentUserLabel,
-              }
-            : d
-        ),
-      };
-    });
+    const { list, target } = ensureDistributionForDate(distributions, selectedDate);
+    const updatedTarget: DailyDistributionRecord = {
+      ...target,
+      observaciones: currentDocObservaciones,
+      aprobadoPor: currentDocAprobadoPor || auxiliary.aprobadoPorDefault,
+      estado: 'Confirmada',
+      updatedAt: nowIso,
+      updatedBy: currentUserLabel,
+    };
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertDailyDistributionWithDetailsSupabase(updatedTarget, []);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el documento diario.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    setDistribuciones((prev) => ({
+      ...prev,
+      distributions: list.map((d) => (d.id === target.id ? updatedTarget : d)),
+    }));
     onNotify(
       'Documento guardado',
       `Se guardaron las observaciones y el estado del documento para el ${selectedDate}.`,
@@ -722,25 +802,37 @@ export function DistribucionesView({
     );
   };
 
-  const handleSaveDailyDetail = (record: DailyDistributionDetailRecord) => {
-    setDistribuciones((prev) => {
-      const { list: nextDistributions, target } = ensureDistributionForDate(
-        prev.distributions,
-        selectedDate
-      );
-      const exists = prev.details.some((d) => d.id === record.id);
-      const finalRecord: DailyDistributionDetailRecord = {
-        ...record,
-        distributionId: target.id,
-      };
-      return {
-        ...prev,
-        distributions: nextDistributions,
-        details: exists
-          ? prev.details.map((d) => (d.id === finalRecord.id ? finalRecord : d))
-          : [...prev.details, finalRecord],
-      };
-    });
+  const handleSaveDailyDetail = async (record: DailyDistributionDetailRecord) => {
+    const { list: nextDistributions, target } = ensureDistributionForDate(
+      distributions,
+      selectedDate
+    );
+    const exists = details.some((d) => d.id === record.id);
+    const finalRecord: DailyDistributionDetailRecord = {
+      ...record,
+      distributionId: target.id,
+    };
+
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertDailyDistributionWithDetailsSupabase(target, [finalRecord]);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el detalle.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    setDistribuciones((prev) => ({
+      ...prev,
+      distributions: nextDistributions,
+      details: exists
+        ? prev.details.map((d) => (d.id === finalRecord.id ? finalRecord : d))
+        : [...prev.details, finalRecord],
+    }));
     setDetailModal({ open: false, mode: 'create', record: null });
     onNotify(
       'Operación guardada',
@@ -749,8 +841,20 @@ export function DistribucionesView({
     );
   };
 
-  const handleConfirmDeleteDetail = () => {
+  const handleConfirmDeleteDetail = async () => {
     if (!deleteDetailTarget) return;
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteDistributionDetailSupabase(deleteDetailTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar el detalle.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       details: prev.details.filter((d) => d.id !== deleteDetailTarget.id),
@@ -763,7 +867,19 @@ export function DistribucionesView({
     setDeleteDetailTarget(null);
   };
 
-  const handleSaveOtherSupply = (record: OtherFuelSupplyRecord) => {
+  const handleSaveOtherSupply = async (record: OtherFuelSupplyRecord) => {
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertOtherSupplySupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar el abastecimiento.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       otherSupplies: [record, ...prev.otherSupplies],
@@ -776,8 +892,20 @@ export function DistribucionesView({
     );
   };
 
-  const handleConfirmDeleteOtherSupply = () => {
+  const handleConfirmDeleteOtherSupply = async () => {
     if (!deleteOtherSupplyTarget) return;
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteOtherSupplySupabase(deleteOtherSupplyTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar el abastecimiento.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       otherSupplies: prev.otherSupplies.filter(
@@ -788,7 +916,24 @@ export function DistribucionesView({
     onNotify('Abastecimiento eliminado', 'El registro fue eliminado.', 'info');
   };
 
-  const handleConfirmJsonImport = (preview: DistribucionesImportPreview) => {
+  const handleConfirmJsonImport = async (preview: DistribucionesImportPreview) => {
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await importDistribucionesBatchSupabase({
+          plans: preview.newPlans,
+          assignments: preview.newAssignments,
+          distributions: preview.newDistributions,
+          details: preview.newDetails,
+        });
+      } catch (err) {
+        onNotify(
+          'Error al importar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo importar el lote JSON.',
+          'error'
+        );
+        return;
+      }
+    }
     setDistribuciones((prev) => ({
       ...prev,
       plans: [...prev.plans, ...preview.newPlans],
@@ -1187,6 +1332,15 @@ export function DistribucionesView({
 
   return (
     <div className="space-y-4">
+      {isSupabaseConfigured && operativosTablesMissing && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+          <div>
+            <span className="font-semibold">Tablas de módulos operativos pendientes en Supabase:</span>{' '}
+            ejecute el script <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">supabase/modulos_operativos.sql</code> en el SQL Editor de su proyecto para habilitar la persistencia en la nube. Mientras tanto puede trabajar en modo local.
+          </div>
+        </div>
+      )}
       {/* ===================================================================== */}
       {/* 1. PANEL DE CONTROL                                                   */}
       {/* ===================================================================== */}
@@ -2995,7 +3149,18 @@ export function DistribucionesView({
         footer={
           <button
             type="button"
-            onClick={() => setAuxCatalogModalOpen(false)}
+            onClick={() => {
+              if (isSupabaseConfigured && !operativosTablesMissing) {
+                void saveDistribucionesAuxSupabase(auxiliary).catch((err) =>
+                  onNotify(
+                    'Error al guardar configuración',
+                    err instanceof Error ? err.message : 'No se pudo guardar en Supabase.',
+                    'error'
+                  )
+                );
+              }
+              setAuxCatalogModalOpen(false);
+            }}
             className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white"
           >
             Listo

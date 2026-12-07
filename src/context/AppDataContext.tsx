@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { createInitialAutolecturasDemoData } from '../data/electricidadDemoData';
 import {
   createInitialFincimexMovementsDemoData,
@@ -10,14 +10,24 @@ import {
   saveDistribucionesState,
 } from '../data/distribucionesDefaults';
 import {
+  createInitialOperationTypes,
+  createInitialReferenceGenerator,
   loadGrupoElectrogenoState,
   saveGrupoElectrogenoState,
 } from '../data/grupoElectrogenoDefaults';
+import { fetchAllGeneralesCatalogs } from '../services/generalesRepository';
 import {
   ANEXO1_IMPORT_ASSET_PATH,
   mapAnexo1JsonToGeeRecords,
   type Anexo1ImportJsonPayload,
 } from '../services/grupoElectrogenoImport';
+import {
+  fetchCombustibleSupabase,
+  fetchDistribucionesSupabase,
+  fetchElectricidadSupabase,
+  fetchGrupoElectrogenoSupabase,
+} from '../services/operativosRepository';
+import { isSupabaseConfigured } from '../services/supabaseClient';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 import type {
   DistribucionesPeriodFilter,
@@ -33,6 +43,11 @@ import type {
 interface AppDataContextValue {
   catalogs: GeneralesCatalogState;
   setCatalogs: React.Dispatch<React.SetStateAction<GeneralesCatalogState>>;
+  generalesLoading: boolean;
+  generalesError: string | null;
+  operativosTablesMissing: boolean;
+  reloadGeneralesFromSupabase: () => Promise<void>;
+  reloadAllFromSupabase: () => Promise<void>;
   isDirtyGeneralesDemo: boolean;
   setIsDirtyGeneralesDemo: React.Dispatch<React.SetStateAction<boolean>>;
   restoreGeneralesDemo: () => void;
@@ -64,10 +79,19 @@ interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
-export function AppDataProvider({ children }: { children: ReactNode }) {
+export function AppDataProvider({
+  children,
+  authUserId = null,
+}: {
+  children: ReactNode;
+  authUserId?: string | null;
+}) {
   const [catalogs, setCatalogs] = useState<GeneralesCatalogState>(() =>
     createInitialGeneralesDemoData()
   );
+  const [generalesLoading, setGeneralesLoading] = useState<boolean>(isSupabaseConfigured);
+  const [generalesError, setGeneralesError] = useState<string | null>(null);
+  const [operativosTablesMissing, setOperativosTablesMissing] = useState<boolean>(false);
   const [isDirtyGeneralesDemo, setIsDirtyGeneralesDemo] = useState(false);
 
   const [fuelMovements, setFuelMovements] = useState<FuelMovementRecord[]>(() =>
@@ -104,15 +128,110 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     })
   );
 
+  const reloadGeneralesFromSupabase = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    setGeneralesLoading(true);
+    setGeneralesError(null);
+    try {
+      const remoteCatalogs = await fetchAllGeneralesCatalogs();
+      setCatalogs(remoteCatalogs);
+      setIsDirtyGeneralesDemo(false);
+    } catch (err) {
+      setGeneralesError(
+        err instanceof Error ? err.message : 'No se pudieron cargar los catálogos desde Supabase.'
+      );
+    } finally {
+      setGeneralesLoading(false);
+    }
+  }, []);
+
+  const reloadAllFromSupabase = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    setGeneralesLoading(true);
+    setGeneralesError(null);
+
+    try {
+      const remoteCatalogs = await fetchAllGeneralesCatalogs();
+      setCatalogs(remoteCatalogs);
+      setIsDirtyGeneralesDemo(false);
+    } catch (err) {
+      setGeneralesError(
+        err instanceof Error ? err.message : 'No se pudieron cargar los catálogos desde Supabase.'
+      );
+    } finally {
+      setGeneralesLoading(false);
+    }
+
+    const [combRes, elecRes, distRes, geeRes] = await Promise.allSettled([
+      fetchCombustibleSupabase(),
+      fetchElectricidadSupabase(),
+      fetchDistribucionesSupabase(),
+      fetchGrupoElectrogenoSupabase(),
+    ]);
+
+    let missingTablesDetected = false;
+    const isMissingMsg = (err: unknown) =>
+      err instanceof Error && err.message.includes('Faltan las tablas operativas');
+
+    if (combRes.status === 'fulfilled') {
+      setFuelMovements(combRes.value.fuelMovements);
+      setFincimexMovements(combRes.value.fincimexMovements);
+      setIsDirtyCombustibleDemo(false);
+    } else if (isMissingMsg(combRes.reason)) {
+      missingTablesDetected = true;
+    }
+
+    if (elecRes.status === 'fulfilled') {
+      setElectricidadReadings(elecRes.value);
+      setIsDirtyElectricidadDemo(false);
+    } else if (isMissingMsg(elecRes.reason)) {
+      missingTablesDetected = true;
+    }
+
+    if (distRes.status === 'fulfilled') {
+      setDistribuciones(distRes.value);
+    } else if (isMissingMsg(distRes.reason)) {
+      missingTablesDetected = true;
+    }
+
+    if (geeRes.status === 'fulfilled') {
+      const remoteGee = geeRes.value;
+      setGrupoElectrogeno({
+        ...remoteGee,
+        generators:
+          remoteGee.generators.length > 0
+            ? remoteGee.generators
+            : [createInitialReferenceGenerator()],
+        operationTypes:
+          remoteGee.operationTypes.length > 0
+            ? remoteGee.operationTypes
+            : createInitialOperationTypes(),
+      });
+    } else if (isMissingMsg(geeRes.reason)) {
+      missingTablesDetected = true;
+    }
+
+    setOperativosTablesMissing(missingTablesDetected);
+  }, []);
+
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    if (!authUserId) return;
+    void reloadAllFromSupabase();
+  }, [authUserId, reloadAllFromSupabase]);
+
+  useEffect(() => {
+    if (isSupabaseConfigured) return;
     saveGrupoElectrogenoState(grupoElectrogeno);
   }, [grupoElectrogeno]);
 
   useEffect(() => {
+    if (isSupabaseConfigured) return;
     saveDistribucionesState(distribuciones);
   }, [distribuciones]);
 
   useEffect(() => {
+    if (isSupabaseConfigured) return;
     if (grupoElectrogeno.anexo1Seed2026Applied) return;
     let cancelled = false;
 
@@ -184,6 +303,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       value={{
         catalogs,
         setCatalogs,
+        generalesLoading,
+        generalesError,
+        operativosTablesMissing,
+        reloadGeneralesFromSupabase,
+        reloadAllFromSupabase,
         isDirtyGeneralesDemo,
         setIsDirtyGeneralesDemo,
         restoreGeneralesDemo,

@@ -6,8 +6,10 @@ import {
   Fuel,
   Gauge,
   LayoutDashboard,
+  LogOut,
   Settings,
   Share2,
+  ShieldCheck,
   Truck,
   User,
   X,
@@ -21,8 +23,10 @@ interface SidebarProps {
   activeSubmodule: SubmoduleId | null;
   mobileOpen: boolean;
   session: UserSessionInfo;
+  allowedModuleIds?: ModuleId[];
   onCloseMobile: () => void;
   onNavigate: (moduleId: ModuleId, submoduleId: SubmoduleId | null) => void;
+  onSignOut?: () => void;
 }
 
 const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
@@ -35,6 +39,7 @@ const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
   agua: Droplets,
   transporte: Truck,
   reportes: BarChart3,
+  usuarios: ShieldCheck,
 };
 
 export function Sidebar({
@@ -42,9 +47,14 @@ export function Sidebar({
   activeSubmodule,
   mobileOpen,
   session,
+  allowedModuleIds,
   onCloseMobile,
   onNavigate,
+  onSignOut,
 }: SidebarProps) {
+  const visibleModules = allowedModuleIds
+    ? NAVIGATION_MODULES.filter((m) => allowedModuleIds.includes(m.id))
+    : NAVIGATION_MODULES.filter((m) => m.id !== 'usuarios');
   const [expandedGroup, setExpandedGroup] = useState<ModuleId | null>(() => {
     const activeDef = NAVIGATION_MODULES.find((m) => m.id === activeModule);
     return activeDef && activeDef.submodules.length > 0 ? activeModule : null;
@@ -128,7 +138,7 @@ export function Sidebar({
           </p>
 
           <ul className="space-y-1">
-            {NAVIGATION_MODULES.map((mod) => {
+            {visibleModules.map((mod) => {
               const Icon = MODULE_ICONS[mod.id];
               const isCurrentModule = activeModule === mod.id;
               const hasSubmenus = mod.submodules.length > 0;
@@ -199,6 +209,17 @@ export function Sidebar({
               <p className="truncate text-xs font-medium text-white">{session.displayName}</p>
               <p className="truncate text-[11px] text-slate-300">{session.roleLabel}</p>
             </div>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+                className="rounded-md p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </aside>

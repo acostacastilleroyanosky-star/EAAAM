@@ -13,6 +13,7 @@ import { NAVIGATION_MODULES } from '../../config/navigation';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
 
 interface DashboardViewProps {
+  allowedModuleIds?: ModuleId[];
   onNavigate: (moduleId: ModuleId, submoduleId: SubmoduleId | null) => void;
 }
 
@@ -73,7 +74,14 @@ const STAGE_TEXT: Record<string, string> = {
   pendiente_definicion: 'Estructura base · Pendiente definición',
 };
 
-export function DashboardView({ onNavigate }: DashboardViewProps) {
+export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewProps) {
+  const visibleModules = allowedModuleIds
+    ? NAVIGATION_MODULES.filter((m) => allowedModuleIds.includes(m.id))
+    : NAVIGATION_MODULES.filter((m) => m.id !== 'usuarios');
+  const visibleQuickAccess = allowedModuleIds
+    ? QUICK_ACCESS.filter((q) => allowedModuleIds.includes(q.moduleId))
+    : QUICK_ACCESS;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -89,8 +97,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
       <ModuleNotice
         stage="estructura_visual"
-        implementedText="Navegación completa de los 7 módulos, barra lateral, encabezado y estructura de tarjetas."
-        pendingText="Conexión real a Supabase para poblar indicadores, gráficos y saldos reales."
+        implementedText="Navegación modular, barra lateral, encabezado y control de acceso por rol."
+        pendingText="Resumen consolidado de KPIs en la vista principal."
       />
 
       {/* Indicadores principales (valores honestos sin datos ficticios) */}
@@ -99,21 +107,21 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           <KpiCard
             title="Tarjetas de combustible"
             value="—"
-            meta="Sin conexión a base de datos"
+            meta="Consultar en Generales"
             icon={CreditCard}
             onClick={() => onNavigate('generales', 'tarjetas')}
           />
           <KpiCard
             title="Parque automotor"
             value="—"
-            meta="Sin conexión a base de datos"
+            meta="Consultar en Generales"
             icon={Truck}
             onClick={() => onNavigate('generales', 'vehiculos')}
           />
           <KpiCard
             title="Servicios eléctricos"
             value="—"
-            meta="Sin conexión a base de datos"
+            meta="Consultar en Generales"
             icon={Zap}
             onClick={() => onNavigate('generales', 'servicios_electricos')}
           />
@@ -136,7 +144,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {QUICK_ACCESS.map((item) => {
+          {visibleQuickAccess.map((item) => {
             const Icon = item.icon;
             return (
               <button
@@ -171,7 +179,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-5 py-3.5">
             <h2 className="font-display text-sm font-semibold text-slate-900">
-              Estado estructural de los {NAVIGATION_MODULES.length} módulos
+              Módulos habilitados para tu rol ({visibleModules.length})
             </h2>
           </div>
           <div className="overflow-x-auto">
@@ -186,7 +194,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {NAVIGATION_MODULES.map((mod) => (
+                {visibleModules.map((mod) => (
                   <tr key={mod.id} className="hover:bg-slate-50">
                     <td className="px-5 py-3 font-semibold text-slate-900 whitespace-nowrap">
                       {mod.label}

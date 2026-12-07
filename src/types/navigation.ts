@@ -7,7 +7,8 @@ export type ModuleId =
   | 'grupo_electrogeno'
   | 'agua'
   | 'transporte'
-  | 'reportes';
+  | 'reportes'
+  | 'usuarios';
 
 export type SubmoduleId =
   | 'tarjetas'
@@ -40,7 +41,8 @@ export type SubmoduleId =
   | 'agua_control'
   | 'viajes'
   | 'recorridos_resumen'
-  | 'exportaciones';
+  | 'exportaciones'
+  | 'gestion_usuarios';
 
 export type FeatureStage = 'estructura_visual' | 'pendiente_bd' | 'pendiente_definicion';
 

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
+import { isSupabaseConfigured } from '../../../services/supabaseClient';
 
 interface DeleteConfirmModalProps {
   open: boolean;
@@ -8,7 +10,7 @@ interface DeleteConfirmModalProps {
   blockingReason: string | null;
   cascadeWarning: string | null;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
 }
 
 export function DeleteConfirmModal({
@@ -20,6 +22,18 @@ export function DeleteConfirmModal({
   onClose,
   onConfirm,
 }: DeleteConfirmModalProps) {
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirm = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await onConfirm();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <Modal
       open={open}
@@ -31,18 +45,20 @@ export function DeleteConfirmModal({
         <>
           <button
             type="button"
+            disabled={deleting}
             onClick={onClose}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             {blockingReason ? 'Entendido' : 'Cancelar'}
           </button>
           {!blockingReason && (
             <button
               type="button"
-              onClick={onConfirm}
-              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700"
+              disabled={deleting}
+              onClick={() => void handleConfirm()}
+              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
             >
-              Eliminar registro
+              {deleting ? 'Eliminando...' : 'Eliminar registro'}
             </button>
           )}
         </>
@@ -73,7 +89,9 @@ export function DeleteConfirmModal({
               </div>
             )}
             <p className="text-[11px] text-slate-500">
-              Esta acción actualiza únicamente los datos de demostración en memoria.
+              {isSupabaseConfigured
+                ? 'Esta acción eliminará el registro permanentemente en Supabase.'
+                : 'Esta acción actualiza únicamente los datos de demostración en memoria.'}
             </p>
           </>
         )}

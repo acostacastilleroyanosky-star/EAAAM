@@ -1,4 +1,4 @@
-import { HelpCircle, Menu } from 'lucide-react';
+import { HelpCircle, LogOut, Menu } from 'lucide-react';
 import { getModuleById, getSubmoduleById } from '../../config/navigation';
 import type { ModuleId, SubmoduleId, UserSessionInfo } from '../../types/navigation';
 
@@ -8,6 +8,7 @@ interface HeaderProps {
   session: UserSessionInfo;
   onOpenMobileMenu: () => void;
   onOpenSystemInfo: () => void;
+  onSignOut?: () => void;
 }
 
 export function Header({
@@ -16,6 +17,7 @@ export function Header({
   session,
   onOpenMobileMenu,
   onOpenSystemInfo,
+  onSignOut,
 }: HeaderProps) {
   const currentModule = getModuleById(activeModule);
   const currentSub = getSubmoduleById(activeModule, activeSubmodule);
@@ -75,6 +77,18 @@ export function Header({
             <p className="max-w-[160px] truncate text-[11px] text-slate-500">{session.roleLabel}</p>
           </div>
         </div>
+
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            title="Cerrar sesión"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+          >
+            <LogOut className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <span className="hidden sm:inline">Salir</span>
+          </button>
+        )}
       </div>
     </header>
   );

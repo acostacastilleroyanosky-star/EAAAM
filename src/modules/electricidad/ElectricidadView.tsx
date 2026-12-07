@@ -24,6 +24,11 @@ import {
   computeServiceReadingChain,
   round2,
 } from '../../services/electricidadEngine';
+import {
+  deleteAutolecturaSupabase,
+  upsertAutolecturaSupabase,
+} from '../../services/operativosRepository';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 import type { TableColumn } from '../../types/domain';
 import type { AutolecturaRecord, ComputedAutolectura } from '../../types/electricidad';
 import type { SubmoduleId } from '../../types/navigation';
@@ -102,6 +107,7 @@ export function ElectricidadView({
 }: ElectricidadViewProps) {
   const {
     catalogs,
+    operativosTablesMissing,
     electricidadReadings,
     setElectricidadReadings,
     isDirtyElectricidadDemo,
@@ -443,24 +449,52 @@ export function ElectricidadView({
     setAutoMonth('all');
   };
 
-  const handleSaveReading = (record: AutolecturaRecord) => {
+  const handleSaveReading = async (record: AutolecturaRecord) => {
     const isEdit = formState.mode === 'edit';
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await upsertAutolecturaSupabase(record);
+      } catch (err) {
+        onNotify(
+          'Error al guardar en Supabase',
+          err instanceof Error ? err.message : 'No se pudo guardar la autolectura.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyElectricidadDemo(true);
+    }
     setElectricidadReadings((prev) =>
       isEdit ? prev.map((r) => (r.id === record.id ? record : r)) : [...prev, record]
     );
-    setIsDirtyElectricidadDemo(true);
     setFormState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Autolectura actualizada' : 'Autolectura registrada',
-      `Lectura del ${record.fecha} guardada en el historial en memoria.`,
+      isSupabaseConfigured && !operativosTablesMissing
+        ? `Lectura del ${record.fecha} guardada en Supabase.`
+        : `Lectura del ${record.fecha} guardada en el historial en memoria.`,
       'success'
     );
   };
 
-  const handleConfirmDeleteReading = () => {
+  const handleConfirmDeleteReading = async () => {
     if (!deleteTarget) return;
+    if (isSupabaseConfigured && !operativosTablesMissing) {
+      try {
+        await deleteAutolecturaSupabase(deleteTarget.id);
+      } catch (err) {
+        onNotify(
+          'No se pudo eliminar en Supabase',
+          err instanceof Error ? err.message : 'Error al eliminar la autolectura.',
+          'error'
+        );
+        return;
+      }
+    } else {
+      setIsDirtyElectricidadDemo(true);
+    }
     setElectricidadReadings((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-    setIsDirtyElectricidadDemo(true);
     setDeleteTarget(null);
     onNotify(
       'Autolectura eliminada',
@@ -726,7 +760,7 @@ export function ElectricidadView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isDirtyElectricidadDemo && (
+          {(!isSupabaseConfigured || operativosTablesMissing) && isDirtyElectricidadDemo && (
             <button
               type="button"
               onClick={() => {
@@ -777,9 +811,19 @@ export function ElectricidadView({
 
       <div className="no-print">
         <ModuleNotice
-          stage="pendiente_bd"
-          implementedText={`Autolecturas vinculadas a Generales, prevención de duplicados e historial · ${ELECTRICIDAD_DEMO_NOTICE}`}
-          pendingText="Persistencia en Supabase y definición de fórmulas de facturación eléctrica si aplican."
+          stage={isSupabaseConfigured && !operativosTablesMissing ? 'estructura_visual' : 'pendiente_bd'}
+          implementedText={
+            isSupabaseConfigured && !operativosTablesMissing
+              ? 'Autolecturas vinculadas a Generales, prevención de duplicados, historial y persistencia activa en Supabase.'
+              : `Autolecturas vinculadas a Generales, prevención de duplicados e historial · ${ELECTRICIDAD_DEMO_NOTICE}`
+          }
+          pendingText={
+            isSupabaseConfigured && operativosTablesMissing
+              ? 'Ejecuta supabase/modulos_operativos.sql en el SQL Editor de Supabase para habilitar la persistencia de autolecturas.'
+              : isSupabaseConfigured
+                ? 'Fórmulas de facturación eléctrica si aplican.'
+                : 'Persistencia en Supabase y definición de fórmulas de facturación eléctrica si aplican.'
+          }
         />
       </div>
 

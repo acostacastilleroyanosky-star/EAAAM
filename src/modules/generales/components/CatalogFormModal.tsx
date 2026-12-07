@@ -21,6 +21,7 @@ import type {
   VehiculoRecord,
 } from '../../../types/generales';
 import { formatMoney } from '../../../utils/numberFormat';
+import { isSupabaseConfigured } from '../../../services/supabaseClient';
 
 interface CatalogFormModalProps {
   open: boolean;
@@ -29,7 +30,7 @@ interface CatalogFormModalProps {
   initialRecord: AnyGeneralesRecord | null;
   catalogs: GeneralesCatalogState;
   onClose: () => void;
-  onSubmit: (payload: Record<string, unknown>) => void;
+  onSubmit: (payload: Record<string, unknown>) => void | Promise<void>;
 }
 
 const SECTION_TITLES: Record<GeneralesSectionId, string> = {
@@ -614,11 +615,19 @@ export function CatalogFormModal({
     };
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const payload = validateAndBuildPayload();
     if (!payload) return;
-    onSubmit(payload);
+    setSubmitting(true);
+    try {
+      await onSubmit(payload);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const editingFuel =
@@ -637,7 +646,9 @@ export function CatalogFormModal({
       title={`${titlePrefix} ${SECTION_TITLES[section]}`}
       subtitle={
         mode === 'create'
-          ? 'Completa los campos obligatorios para incorporar el registro al catálogo en memoria.'
+          ? isSupabaseConfigured
+            ? 'Completa los campos obligatorios para guardar el registro en Supabase.'
+            : 'Completa los campos obligatorios para incorporar el registro al catálogo en memoria.'
           : 'Actualiza la información del registro. Las relaciones se mantienen sincronizadas por identificador.'
       }
       onClose={onClose}
@@ -646,17 +657,23 @@ export function CatalogFormModal({
         <>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             Cancelar
           </button>
           <button
             type="submit"
             form="generales-catalog-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            disabled={submitting}
+            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
           >
-            {mode === 'create' ? 'Guardar registro' : 'Guardar cambios'}
+            {submitting
+              ? 'Guardando...'
+              : mode === 'create'
+                ? 'Guardar registro'
+                : 'Guardar cambios'}
           </button>
         </>
       }
@@ -1440,8 +1457,9 @@ export function CatalogFormModal({
         <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           <span>
-            Entorno de demostración: el registro se validará y actualizará inmediatamente en la
-            tabla en memoria sin enviarse aún a Supabase.
+            {isSupabaseConfigured
+              ? 'Persistencia activa: el registro se validará y guardará directamente en la base de datos Supabase.'
+              : 'Entorno de demostración: el registro se validará y actualizará inmediatamente en la tabla en memoria sin enviarse aún a Supabase.'}
           </span>
         </div>
       </form>
