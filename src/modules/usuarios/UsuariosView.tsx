@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Pencil,
@@ -13,11 +15,13 @@ import {
   SlidersHorizontal,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import {
+  adminCreatePasswordUser,
   adminDeleteRole,
   adminDeleteUserProfile,
   adminSaveRole,
@@ -25,6 +29,7 @@ import {
   fetchAllRoles,
   fetchAllUserProfiles,
 } from '../../services/authProfileRepository';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import {
   ACCOUNT_STATUS_LABELS,
   BASE_LEVEL_LABELS,
@@ -138,6 +143,19 @@ export function UsuariosView({
 
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfileRecord | null>(null);
 
+  // Modal de creación de usuario con contraseña
+  const [createUserModalOpen, setCreateUserModalOpen] = useState(false);
+  const [createIdentifier, setCreateIdentifier] = useState('');
+  const [createFullName, setCreateFullName] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
+  const [createShowPassword, setCreateShowPassword] = useState(false);
+  const [createRoleCode, setCreateRoleCode] = useState('operador');
+  const [createStatus, setCreateStatus] = useState<UserAccountStatus>('activo');
+  const [createPermissions, setCreatePermissions] = useState<ModulePermissionsMap>({});
+  const [createObservations, setCreateObservations] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createUserError, setCreateUserError] = useState<string | null>(null);
+
   // Modal de creación / edición de roles
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [roleIsNew, setRoleIsNew] = useState(true);
@@ -159,9 +177,7 @@ export function UsuariosView({
       onRolesChanged?.(roleList);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'No se pudieron cargar usuarios y roles desde Supabase.'
+        formatReadableFirebaseError(err, 'No se pudieron cargar usuarios y roles desde Firestore.')
       );
     } finally {
       setLoading(false);
@@ -205,12 +221,80 @@ export function UsuariosView({
         }
       }
       if (q) {
-        const hay = `${p.email} ${p.nombreCompleto} ${rd.nombre}`.toLowerCase();
+        const hay = `${p.email} ${p.username ?? ''} ${p.nombreCompleto} ${rd.nombre}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [profiles, roles, search, statusFilter]);
+
+  const openCreateUserModal = () => {
+    const defaultRole =
+      assignableRoles.find((r) => r.codigo === 'operador') ??
+      assignableRoles[0] ??
+      findRoleDefinition('operador', roles);
+    setCreateIdentifier('');
+    setCreateFullName('');
+    setCreatePassword('');
+    setCreateShowPassword(false);
+    setCreateRoleCode(defaultRole.codigo);
+    setCreateStatus('activo');
+    setCreatePermissions(buildRoleDefaultPermissions(defaultRole));
+    setCreateObservations('');
+    setCreateUserError(null);
+    setCreateUserModalOpen(true);
+  };
+
+  const handleCreateUserRoleChange = (nextRoleCode: string) => {
+    setCreateRoleCode(nextRoleCode);
+    const nextRoleDef = findRoleDefinition(nextRoleCode, roles);
+    setCreatePermissions(buildRoleDefaultPermissions(nextRoleDef));
+  };
+
+  const handleSaveNewPasswordUser = async () => {
+    setCreateUserError(null);
+    const roleDef = findRoleDefinition(createRoleCode, roles);
+    const finalPermissions: ModulePermissionsMap = {};
+
+    CONFIGURABLE_MODULES.forEach((mod) => {
+      if (roleDef.nivelBase === 'administrador') {
+        finalPermissions[mod.id] = mod.supportsWrite ? 'escritura' : 'lectura';
+      } else if (roleDef.nivelBase === 'consultor') {
+        const chosen = createPermissions[mod.id] ?? 'ninguno';
+        finalPermissions[mod.id] = chosen === 'ninguno' ? 'ninguno' : 'lectura';
+      } else {
+        const chosen = createPermissions[mod.id] ?? 'ninguno';
+        finalPermissions[mod.id] = !mod.supportsWrite && chosen === 'escritura' ? 'lectura' : chosen;
+      }
+    });
+
+    setCreatingUser(true);
+    try {
+      const created = await adminCreatePasswordUser({
+        identifier: createIdentifier,
+        password: createPassword,
+        nombreCompleto: createFullName,
+        rol: createRoleCode,
+        estado: createStatus,
+        permisosModulos: finalPermissions,
+        observaciones: createObservations.trim(),
+        actorUserId: currentUserId,
+      });
+      setProfiles((prev) => [...prev, created]);
+      setCreateUserModalOpen(false);
+      onNotify(
+        'Usuario creado y autorizado',
+        `${created.username ? `@${created.username}` : created.email} · Rol ${roleDef.nombre} listo para iniciar sesión.`,
+        'success'
+      );
+    } catch (err) {
+      const msg = formatReadableFirebaseError(err, 'No se pudo crear el usuario.');
+      setCreateUserError(msg);
+      onNotify('No se pudo crear el usuario', msg, 'error');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
 
   const openUserConfigModal = (user: UserProfileRecord) => {
     const initialRoleCode =
@@ -262,6 +346,7 @@ export function UsuariosView({
         estado: modalStatus,
         permisosModulos: finalPermissions,
         observaciones: modalObservations.trim(),
+        actorUserId: currentUserId,
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setEditingUser(null);
@@ -273,7 +358,7 @@ export function UsuariosView({
     } catch (err) {
       onNotify(
         'Error al actualizar permisos',
-        err instanceof Error ? err.message : 'No se pudo guardar la configuración en Supabase.',
+        formatReadableFirebaseError(err, 'No se pudo guardar la configuración en Firestore.'),
         'error'
       );
     } finally {
@@ -289,13 +374,14 @@ export function UsuariosView({
         rol: 'pendiente',
         estado: 'bloqueado',
         permisosModulos: {},
+        actorUserId: currentUserId,
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       onNotify('Acceso bloqueado', `Se suspendió el acceso de ${updated.email}.`, 'warning');
     } catch (err) {
       onNotify(
         'No se pudo bloquear',
-        err instanceof Error ? err.message : 'Error al actualizar usuario.',
+        formatReadableFirebaseError(err, 'Error al actualizar usuario.'),
         'error'
       );
     } finally {
@@ -405,7 +491,7 @@ export function UsuariosView({
     } catch (err) {
       onNotify(
         'Error al guardar rol',
-        err instanceof Error ? err.message : 'No se pudo guardar el rol en Supabase.',
+        formatReadableFirebaseError(err, 'No se pudo guardar el rol en Firestore.'),
         'error'
       );
     } finally {
@@ -474,6 +560,17 @@ export function UsuariosView({
               Roles del sistema ({assignableRoles.length})
             </button>
           </div>
+
+          {activeTab === 'usuarios' && (
+            <button
+              type="button"
+              onClick={openCreateUserModal}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#162B49]"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Crear usuario
+            </button>
+          )}
 
           <button
             type="button"
@@ -616,14 +713,19 @@ export function UsuariosView({
                         >
                           <td className="px-4 py-3">
                             <p className="font-semibold text-slate-900">
-                              {user.nombreCompleto || user.email.split('@')[0]}
+                              {user.nombreCompleto || user.username || user.email.split('@')[0]}
                               {isSelf && (
                                 <span className="ml-2 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-800">
                                   Tu sesión
                                 </span>
                               )}
                             </p>
-                            <p className="text-[11px] text-slate-500">{user.email}</p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              <span>{user.username ? `@${user.username}` : user.email}</span>
+                              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0 text-[10px] text-slate-600">
+                                {user.authMethod === 'password' ? 'Contraseña' : 'Google'}
+                              </span>
+                            </div>
                           </td>
 
                           <td className="px-4 py-3 whitespace-nowrap">
@@ -1182,6 +1284,232 @@ export function UsuariosView({
             >
               Eliminar rol
             </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal: Crear usuario con usuario y contraseña */}
+      <Modal
+        open={createUserModalOpen}
+        title="Crear usuario con contraseña"
+        subtitle="Genera credenciales locales en Firebase Auth sin afectar el acceso con Google ni cerrar tu sesión actual."
+        onClose={() => {
+          if (!creatingUser) setCreateUserModalOpen(false);
+        }}
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={creatingUser}
+              onClick={() => setCreateUserModalOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={creatingUser}
+              onClick={() => void handleSaveNewPasswordUser()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              {creatingUser ? 'Creando usuario...' : 'Crear y autorizar usuario'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {createUserError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-red-900">
+              {createUserError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="new-user-id" className="mb-1 block font-medium text-slate-700">
+                Usuario o correo <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="new-user-id"
+                type="text"
+                disabled={creatingUser}
+                value={createIdentifier}
+                onChange={(e) => setCreateIdentifier(e.target.value)}
+                placeholder="Ej. jperez o jperez@eaaam.cu"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+              <p className="mt-1 text-[10px] text-slate-500">
+                Si escribes un usuario sin @, el usuario podrá entrar escribiendo solo ese nombre (ej. jperez).
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="new-user-name" className="mb-1 block font-medium text-slate-700">
+                Nombre completo <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="new-user-name"
+                type="text"
+                disabled={creatingUser}
+                value={createFullName}
+                onChange={(e) => setCreateFullName(e.target.value)}
+                placeholder="Ej. Juan Pérez"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="new-user-pass" className="mb-1 block font-medium text-slate-700">
+                Contraseña inicial <span className="text-red-600">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="new-user-pass"
+                  type={createShowPassword ? 'text' : 'password'}
+                  disabled={creatingUser}
+                  value={createPassword}
+                  onChange={(e) => setCreatePassword(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-3 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCreateShowPassword((prev) => !prev)}
+                  aria-label={createShowPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {createShowPassword ? (
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="new-user-role" className="mb-1 block font-medium text-slate-700">
+                Rol a asignar
+              </label>
+              <select
+                id="new-user-role"
+                disabled={creatingUser}
+                value={createRoleCode}
+                onChange={(e) => handleCreateUserRoleChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {assignableRoles.map((r) => (
+                  <option key={r.codigo} value={r.codigo}>
+                    {r.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="new-user-status" className="mb-1 block font-medium text-slate-700">
+                Estado inicial
+              </label>
+              <select
+                id="new-user-status"
+                disabled={creatingUser}
+                value={createStatus}
+                onChange={(e) => setCreateStatus(e.target.value as UserAccountStatus)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="activo">Autorizado (Activo)</option>
+                <option value="bloqueado">Bloqueado</option>
+              </select>
+            </div>
+          </div>
+
+          {findRoleDefinition(createRoleCode, roles).nivelBase === 'administrador' ? (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-indigo-900">
+              El rol <strong>{findRoleDefinition(createRoleCode, roles).nombre}</strong> otorga acceso total de lectura y escritura en todos los módulos y administración de usuarios/roles.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="font-semibold text-slate-800">
+                Permisos por módulo ({findRoleDefinition(createRoleCode, roles).nivelBase === 'consultor' ? 'Solo lectura en autorizados' : 'Lectura / Escritura configurable'})
+              </p>
+              <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
+                {CONFIGURABLE_MODULES.map((mod) => {
+                  const roleDef = findRoleDefinition(createRoleCode, roles);
+                  const currentLevel: ModuleAccessLevel = createPermissions[mod.id] ?? 'ninguno';
+                  const allowWrite = roleDef.nivelBase !== 'consultor' && mod.supportsWrite;
+                  return (
+                    <div
+                      key={mod.id}
+                      className="flex flex-col gap-2 bg-white px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <span className="font-medium text-slate-900">{mod.label}</span>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCreatePermissions((prev) => ({ ...prev, [mod.id]: 'ninguno' }))
+                          }
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                            currentLevel === 'ninguno'
+                              ? 'bg-slate-700 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Sin acceso
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCreatePermissions((prev) => ({ ...prev, [mod.id]: 'lectura' }))
+                          }
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                            currentLevel === 'lectura'
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Solo lectura
+                        </button>
+                        {allowWrite && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCreatePermissions((prev) => ({ ...prev, [mod.id]: 'escritura' }))
+                            }
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                              currentLevel === 'escritura'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Escritura
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="new-user-obs" className="mb-1 block font-medium text-slate-700">
+              Observaciones internas
+            </label>
+            <input
+              id="new-user-obs"
+              type="text"
+              disabled={creatingUser}
+              value={createObservations}
+              onChange={(e) => setCreateObservations(e.target.value)}
+              placeholder="Ej. Operador de turno en planta Matienzo"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            />
           </div>
         </div>
       </Modal>

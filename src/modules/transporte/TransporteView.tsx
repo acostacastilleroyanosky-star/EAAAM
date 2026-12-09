@@ -49,7 +49,7 @@ export function TransporteView({
   const notifyPending = () =>
     onNotify(
       'Persistencia pendiente',
-      'El registro de viajes, validación horaria y alerta de distancia histórica se activarán al conectar Supabase.',
+      'El registro de viajes, validación horaria y alerta de distancia histórica se activarán en Firebase Firestore al completar su definición.',
       'info'
     );
 
@@ -92,7 +92,7 @@ export function TransporteView({
       <ModuleNotice
         stage="pendiente_bd"
         implementedText="Tabla operativa de viajes, selector de período y formulario estructural de viaje."
-        pendingText="Persistencia en Supabase, validación horaria (mismo día o cruce de medianoche) y promedio histórico."
+        pendingText="Persistencia en Firebase Firestore, validación horaria (mismo día o cruce de medianoche) y promedio histórico."
       />
 
       {currentSub === 'viajes' ? (

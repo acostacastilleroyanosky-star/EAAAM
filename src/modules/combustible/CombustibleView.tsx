@@ -10,7 +10,6 @@ import {
   Pencil,
   Plus,
   Printer,
-  RotateCcw,
   Scale,
   Trash2,
   Wallet,
@@ -20,7 +19,6 @@ import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
-import { COMBUSTIBLE_DEMO_NOTICE } from '../../data/combustibleDemoData';
 import {
   computeCardSubmayorPeriod,
   computeCurrentBalancesMap,
@@ -31,12 +29,12 @@ import {
   validateFincimexChange,
 } from '../../services/combustibleEngine';
 import {
-  deleteFincimexMovementSupabase,
-  deleteFuelMovementSupabase,
-  upsertFincimexMovementSupabase,
-  upsertFuelMovementSupabase,
+  deleteFincimexMovementDb,
+  deleteFuelMovementDb,
+  upsertFincimexMovementDb,
+  upsertFuelMovementDb,
 } from '../../services/operativosRepository';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedCardMovement,
@@ -109,14 +107,10 @@ export function CombustibleView({
 }: CombustibleViewProps) {
   const {
     catalogs,
-    operativosTablesMissing,
     fuelMovements,
     setFuelMovements,
     fincimexMovements,
     setFincimexMovements,
-    isDirtyCombustibleDemo,
-    setIsDirtyCombustibleDemo,
-    restoreCombustibleDemo,
   } = useAppData();
 
   const currentSub: CombustibleSubId =
@@ -301,19 +295,15 @@ export function CombustibleView({
 
   const handleSaveMovement = async (record: FuelMovementRecord) => {
     const isEdit = movModalState.mode === 'edit';
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertFuelMovementSupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el movimiento.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyCombustibleDemo(true);
+    try {
+      await upsertFuelMovementDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el movimiento.'),
+        'error'
+      );
+      return;
     }
     setFuelMovements((prev) =>
       isEdit ? prev.map((m) => (m.id === record.id ? record : m)) : [...prev, record]
@@ -346,19 +336,15 @@ export function CombustibleView({
 
   const handleConfirmDeleteMovement = async () => {
     if (!movDeleteTarget || movDeleteError) return;
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteFuelMovementSupabase(movDeleteTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar el movimiento.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyCombustibleDemo(true);
+    try {
+      await deleteFuelMovementDb(movDeleteTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar el movimiento.'),
+        'error'
+      );
+      return;
     }
     setFuelMovements((prev) => prev.filter((m) => m.id !== movDeleteTarget.id));
     setMovDeleteTarget(null);
@@ -485,19 +471,15 @@ export function CombustibleView({
 
   const handleSaveFincimex = async (entry: FincimexMovementRecord) => {
     const isEdit = finModalState.mode === 'edit';
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertFincimexMovementSupabase(entry);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el movimiento FINCIMEX.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyCombustibleDemo(true);
+    try {
+      await upsertFincimexMovementDb(entry);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el movimiento FINCIMEX.'),
+        'error'
+      );
+      return;
     }
     setFincimexMovements((prev) =>
       isEdit ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry]
@@ -524,19 +506,15 @@ export function CombustibleView({
 
   const handleConfirmDeleteFincimex = async () => {
     if (!finDeleteTarget || finDeleteError) return;
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteFincimexMovementSupabase(finDeleteTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar el registro FINCIMEX.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyCombustibleDemo(true);
+    try {
+      await deleteFincimexMovementDb(finDeleteTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar el registro FINCIMEX.'),
+        'error'
+      );
+      return;
     }
     setFincimexMovements((prev) => prev.filter((e) => e.id !== finDeleteTarget.id));
     setFinDeleteTarget(null);
@@ -732,24 +710,6 @@ export function CombustibleView({
             Registro de movimientos, submayores contables de tarjetas y cuentas FINCIMEX, y consolidados por portador
           </p>
         </div>
-
-        {(!isSupabaseConfigured || operativosTablesMissing) && isDirtyCombustibleDemo && (
-          <button
-            type="button"
-            onClick={() => {
-              restoreCombustibleDemo();
-              onNotify(
-                'Movimientos vaciados',
-                'Se limpiaron los movimientos de tarjetas y cuentas FINCIMEX en memoria.',
-                'info'
-              );
-            }}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            Vaciar movimientos
-          </button>
-        )}
       </div>
 
       {/* Pestañas */}
@@ -775,19 +735,9 @@ export function CombustibleView({
 
       <div className="no-print">
         <ModuleNotice
-          stage={isSupabaseConfigured && !operativosTablesMissing ? 'estructura_visual' : 'pendiente_bd'}
-          implementedText={
-            isSupabaseConfigured && !operativosTablesMissing
-              ? 'Cálculos cronológicos, precios históricos, cruce con Generales y persistencia activa en Supabase.'
-              : `Cálculos cronológicos, precios históricos y cruce con Generales · ${COMBUSTIBLE_DEMO_NOTICE}`
-          }
-          pendingText={
-            isSupabaseConfigured && operativosTablesMissing
-              ? 'Ejecuta supabase/modulos_operativos.sql en el SQL Editor de Supabase para habilitar la persistencia de movimientos.'
-              : isSupabaseConfigured
-                ? 'Validación definitiva de reglas FINCIMEX por roles.'
-                : 'Persistencia transaccional y validación definitiva de reglas FINCIMEX en Supabase.'
-          }
+          stage="estructura_visual"
+          implementedText="Cálculos cronológicos, precios históricos, cruce con Generales y persistencia activa en Firebase Firestore."
+          pendingText="Validación de reglas FINCIMEX por roles de usuario."
         />
       </div>
 

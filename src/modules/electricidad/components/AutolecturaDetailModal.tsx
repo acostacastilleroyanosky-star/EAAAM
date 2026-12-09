@@ -79,7 +79,11 @@ export function AutolecturaDetailModal({
           <div>
             <dt className="text-[11px] text-slate-500">Tarifa / Metro</dt>
             <dd className="mt-1 font-mono font-medium text-slate-900">
-              {service ? `${service.tarifa} · ${service.numeroMetroActivo}` : '—'}
+              {service
+                ? service.numeroMetroActivo
+                  ? `${service.tarifa} · ${service.numeroMetroActivo}`
+                  : service.tarifa
+                : '—'}
             </dd>
           </div>
           <div className="col-span-2 sm:col-span-3">

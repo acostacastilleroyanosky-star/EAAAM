@@ -1,5 +1,4 @@
-// Contratos preparatorios de dominio para futura integración con Supabase.
-// En esta etapa no se realiza persistencia ni conexión activa a base de datos.
+// Contratos de dominio para el sistema EAAAM conectado a Firebase Firestore.
 
 export interface TableColumn {
   key: string;

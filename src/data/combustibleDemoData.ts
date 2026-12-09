@@ -1,7 +1,7 @@
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 
 export const COMBUSTIBLE_DEMO_NOTICE =
-  'Modelo en blanco en memoria vinculado a Generales (sin conexión a Supabase todavía).';
+  'Movimientos vinculados a Generales y sincronizados con Firebase Firestore.';
 
 export function createInitialFuelMovementsDemoData(): FuelMovementRecord[] {
   return [];

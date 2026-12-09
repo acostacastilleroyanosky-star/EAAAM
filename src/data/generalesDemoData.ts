@@ -1,11 +1,10 @@
 import type { GeneralesCatalogState } from '../types/generales';
 
 /**
- * Estado inicial en blanco (en memoria) para el módulo Generales.
- * Los registros creados durante la sesión viven en memoria hasta conectar Supabase.
+ * Estado inicial vacío para el módulo Generales antes de sincronizar con Firebase Firestore.
  */
 export const GENERALES_DEMO_NOTICE =
-  'Modelo en blanco en memoria (sin conexión a Supabase todavía).';
+  'Catálogos maestros sincronizados con Firebase Firestore.';
 
 export function createInitialGeneralesDemoData(): GeneralesCatalogState {
   return {

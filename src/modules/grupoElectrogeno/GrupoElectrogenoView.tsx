@@ -30,14 +30,14 @@ import {
   validateOperationDeletion,
 } from '../../services/grupoElectrogenoEngine';
 import {
-  deleteGeneratorOperationSupabase,
-  upsertGeneratorOperationsBatchSupabase,
-  upsertGeneratorOperationSupabase,
-  upsertGeneratorSupabase,
-  upsertOperationTypeSupabase,
-  upsertUneMonthlySupabase,
+  deleteGeneratorOperationDb,
+  upsertGeneratorOperationsBatchDb,
+  upsertGeneratorOperationDb,
+  upsertGeneratorDb,
+  upsertOperationTypeDb,
+  upsertUneMonthlyDb,
 } from '../../services/operativosRepository';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedGeneratorOperation,
@@ -141,7 +141,6 @@ export function GrupoElectrogenoView({
   onNotify,
 }: GrupoElectrogenoViewProps) {
   const {
-    operativosTablesMissing,
     grupoElectrogeno,
     setGrupoElectrogeno,
     geeFilter,
@@ -286,20 +285,18 @@ export function GrupoElectrogenoView({
 
   // Handlers CRUD de Operaciones
   const handleSaveOperation = async (record: GeneratorOperationRecord, isEdit: boolean) => {
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        if (activeGenerator) {
-          await upsertGeneratorSupabase(activeGenerator);
-        }
-        await upsertGeneratorOperationSupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar la operación.',
-          'error'
-        );
-        return;
+    try {
+      if (activeGenerator) {
+        await upsertGeneratorDb(activeGenerator);
       }
+      await upsertGeneratorOperationDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la operación.'),
+        'error'
+      );
+      return;
     }
 
     setGrupoElectrogeno((prev) => ({
@@ -336,17 +333,15 @@ export function GrupoElectrogenoView({
       return;
     }
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteGeneratorOperationSupabase(deleteTargetOp.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar la operación.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await deleteGeneratorOperationDb(deleteTargetOp.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar la operación.'),
+        'error'
+      );
+      return;
     }
 
     setGrupoElectrogeno((prev) => ({
@@ -400,17 +395,15 @@ export function GrupoElectrogenoView({
       ? { ...updatedGen, parameterHistory: nextHistory }
       : updatedGen;
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertGeneratorSupabase(finalGen);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el grupo electrógeno.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertGeneratorDb(finalGen);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el grupo electrógeno.'),
+        'error'
+      );
+      return;
     }
 
     setGrupoElectrogeno((prev) => ({
@@ -446,17 +439,15 @@ export function GrupoElectrogenoView({
         updatedBy: currentUserLabel,
       }));
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertGeneratorOperationsBatchSupabase(updatedOps);
-      } catch (err) {
-        onNotify(
-          'Error al actualizar en Supabase',
-          err instanceof Error ? err.message : 'No se pudieron recalcular las operaciones.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertGeneratorOperationsBatchDb(updatedOps);
+    } catch (err) {
+      onNotify(
+        'Error al actualizar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudieron recalcular las operaciones.'),
+        'error'
+      );
+      return;
     }
 
     setGrupoElectrogeno((prev) => ({
@@ -483,9 +474,13 @@ export function GrupoElectrogenoView({
   // Handler edición de descripciones de Tipos de Operación
   const handleUpdateOpTypeDescription = (codigo: string, descripcion: string) => {
     const existing = operationTypes.find((t) => t.codigo === codigo);
-    if (existing && isSupabaseConfigured && !operativosTablesMissing) {
-      void upsertOperationTypeSupabase({ ...existing, descripcion }).catch(() => {
-        // Error manejado si persiste en recarga
+    if (existing) {
+      void upsertOperationTypeDb({ ...existing, descripcion }).catch((err) => {
+        onNotify(
+          'Error al actualizar tipo en Firebase',
+          formatReadableFirebaseError(err, 'No se pudo guardar el tipo de operación.'),
+          'error'
+        );
       });
     }
     setGrupoElectrogeno((prev) => ({
@@ -506,17 +501,15 @@ export function GrupoElectrogenoView({
     }
 
     const newType = { codigo: cleanCode, descripcion: newOpDesc.trim(), protectedCode: false };
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertOperationTypeSupabase(newType);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el tipo de operación.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertOperationTypeDb(newType);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el tipo de operación.'),
+        'error'
+      );
+      return;
     }
 
     setGrupoElectrogeno((prev) => ({
@@ -546,17 +539,15 @@ export function GrupoElectrogenoView({
       updatedBy: currentUserLabel,
     };
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      void upsertGeneratorSupabase(activeGenerator)
-        .then(() => upsertUneMonthlySupabase(record))
-        .catch((err) =>
-          onNotify(
-            'Error al guardar UNE en Supabase',
-            err instanceof Error ? err.message : 'No se pudo guardar el dato mensual UNE.',
-            'error'
-          )
-        );
-    }
+    void upsertGeneratorDb(activeGenerator)
+      .then(() => upsertUneMonthlyDb(record))
+      .catch((err) =>
+        onNotify(
+          'Error al guardar UNE en Firebase',
+          formatReadableFirebaseError(err, 'No se pudo guardar el dato mensual UNE.'),
+          'error'
+        )
+      );
 
     setGrupoElectrogeno((prev) => {
       const exists = prev.uneMonthly.some(
@@ -756,15 +747,6 @@ export function GrupoElectrogenoView({
 
   return (
     <div className="space-y-3.5">
-      {isSupabaseConfigured && operativosTablesMissing && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-          <div>
-            <span className="font-semibold">Tablas de módulos operativos pendientes en Supabase:</span>{' '}
-            ejecute el script <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">supabase/modulos_operativos.sql</code> en el SQL Editor de su proyecto para habilitar la persistencia en la nube. Mientras tanto puede trabajar en modo local.
-          </div>
-        </div>
-      )}
       {/* ===================================================================== */}
       {/* 1. PANEL DE CONTROL (SOLO FILTROS + INDICADORES COMPACTOS)            */}
       {/* ===================================================================== */}

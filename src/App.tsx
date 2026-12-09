@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
-import { Loader2, Eye } from 'lucide-react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { Eye, Loader2 } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { Modal } from './components/ui/Modal';
@@ -19,11 +19,12 @@ import { GrupoElectrogenoView } from './modules/grupoElectrogeno/GrupoElectrogen
 import { ReportesView } from './modules/reportes/ReportesView';
 import { TransporteView } from './modules/transporte/TransporteView';
 import { UsuariosView } from './modules/usuarios/UsuariosView';
+import { ensureCurrentUserProfile } from './services/authProfileRepository';
 import {
-  ensureCurrentUserProfile,
-  isSecuritySchemaMissingError,
-} from './services/authProfileRepository';
-import { BACKEND_STATUS, isSupabaseConfigured, supabase } from './services/supabaseClient';
+  BACKEND_STATUS,
+  auth,
+  formatReadableFirebaseError,
+} from './services/firebaseClient';
 import {
   CONFIGURABLE_MODULES,
   findRoleDefinition,
@@ -35,13 +36,6 @@ import {
   type UserProfileRecord,
 } from './types/auth';
 import type { AppRoute, ModuleId, SubmoduleId, UserSessionInfo } from './types/navigation';
-
-const DIRECT_WORKSPACE_SESSION: UserSessionInfo = {
-  email: 'gestion@eaaam.cu',
-  displayName: 'Entorno de Trabajo',
-  roleLabel: 'Acceso directo · Sin Supabase',
-  authMode: 'acceso_directo',
-};
 
 function parseHashRoute(): AppRoute {
   const raw = window.location.hash.replace(/^#/, '').trim();
@@ -68,13 +62,12 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [systemInfoOpen, setSystemInfoOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
-  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [authUser, setAuthUser] = useState<User | null>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [rolesList, setRolesList] = useState<RoleDefinitionRecord[]>([]);
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [securitySchemaMissing, setSecuritySchemaMissing] = useState<boolean>(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -104,80 +97,49 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setAuthUser(nextUser);
       setAuthLoading(false);
-      return;
-    }
-
-    let mounted = true;
-
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (!mounted) return;
-        setAuthSession(data.session ?? null);
-      })
-      .finally(() => {
-        if (mounted) setAuthLoading(false);
-      });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!mounted) return;
-      setAuthSession(nextSession ?? null);
     });
-
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
+    return unsubscribe;
   }, []);
 
   const verifyUserProfile = useCallback(async () => {
-    if (!isSupabaseConfigured || !authSession?.user) {
+    if (!authUser) {
       setUserProfile(null);
       setRolesList([]);
       setProfileError(null);
-      setSecuritySchemaMissing(false);
       setProfileLoading(false);
       return;
     }
 
     setProfileLoading(true);
     setProfileError(null);
-    setSecuritySchemaMissing(false);
 
     try {
-      const { profile, roles } = await ensureCurrentUserProfile();
+      const { profile, roles } = await ensureCurrentUserProfile(authUser);
       setUserProfile(profile);
       setRolesList(roles);
     } catch (err) {
       setUserProfile(null);
-      if (isSecuritySchemaMissingError(err)) {
-        setSecuritySchemaMissing(true);
-      } else {
-        setProfileError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo verificar el rol y autorización del usuario.'
-        );
-      }
+      setProfileError(
+        formatReadableFirebaseError(err, 'No se pudo verificar el rol y autorización del usuario.')
+      );
     } finally {
       setProfileLoading(false);
     }
-  }, [authSession?.user]);
+  }, [authUser]);
 
   useEffect(() => {
     void verifyUserProfile();
   }, [verifyUserProfile]);
 
   const handleSignOut = useCallback(async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-    setAuthSession(null);
+    await signOut(auth);
+    setAuthUser(null);
     setUserProfile(null);
     setRolesList([]);
     setProfileError(null);
-    setSecuritySchemaMissing(false);
     notify('Sesión cerrada', 'Has salido del entorno autenticado.', 'info');
   }, [notify]);
 
@@ -187,59 +149,50 @@ export default function App() {
   );
 
   const userSessionInfo: UserSessionInfo = useMemo(() => {
-    if (!isSupabaseConfigured) {
-      return DIRECT_WORKSPACE_SESSION;
-    }
-    const email = userProfile?.email || authSession?.user?.email || 'usuario@eaaam.cu';
-    const metaName =
-      userProfile?.nombreCompleto ||
-      (typeof authSession?.user?.user_metadata?.full_name === 'string'
-        ? authSession.user.user_metadata.full_name.trim()
-        : '');
+    const rawEmail = userProfile?.email || authUser?.email || 'usuario@eaaam.cu';
+    const email = userProfile?.username ? `@${userProfile.username}` : rawEmail;
+    const metaName = userProfile?.nombreCompleto || authUser?.displayName?.trim() || '';
     const roleLabel = userProfile ? activeRoleDef.nombre : 'Verificando rol';
     return {
       email,
-      displayName: metaName || email.split('@')[0] || 'Usuario EAAAM',
+      displayName: metaName || userProfile?.username || rawEmail.split('@')[0] || 'Usuario EAAAM',
       roleLabel,
-      authMode: 'supabase_pendiente',
+      authMode: 'firebase_auth',
     };
-  }, [activeRoleDef.nombre, authSession, userProfile]);
+  }, [activeRoleDef.nombre, authUser, userProfile]);
 
-  const allowedModuleIds = useMemo<ModuleId[] | undefined>(() => {
-    if (!isSupabaseConfigured) return undefined;
+  const allowedModuleIds = useMemo<ModuleId[]>(() => {
     if (!userProfile) return [];
     return getAllowedModules(userProfile, rolesList);
   }, [rolesList, userProfile]);
 
   const effectiveRoute = useMemo<AppRoute>(() => {
-    if (!allowedModuleIds) {
-      return route.moduleId === 'usuarios' ? { moduleId: 'dashboard', submoduleId: null } : route;
-    }
     if (allowedModuleIds.includes(route.moduleId)) {
       return route;
     }
-    return { moduleId: 'dashboard', submoduleId: null };
+    const fallback = allowedModuleIds[0] ?? 'dashboard';
+    return { moduleId: fallback, submoduleId: getDefaultSubmodule(fallback) };
   }, [allowedModuleIds, route]);
 
   const isCurrentModuleReadOnly = useMemo(() => {
-    if (!isSupabaseConfigured || !userProfile) return false;
+    if (!userProfile) return false;
     const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === effectiveRoute.moduleId);
     if (!modMeta?.supportsWrite) return false;
     return getEffectiveModuleAccess(userProfile, rolesList, effectiveRoute.moduleId) === 'lectura';
   }, [effectiveRoute.moduleId, rolesList, userProfile]);
 
-  if (isSupabaseConfigured && (authLoading || (authSession && profileLoading && !userProfile))) {
+  if (authLoading || (authUser && profileLoading && !userProfile)) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-[#F4F6F9] text-slate-700">
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
           <Loader2 className="h-5 w-5 animate-spin text-[#1E3A5F]" aria-hidden="true" />
-          <span className="text-xs font-medium">Verificando sesión y permisos en Supabase...</span>
+          <span className="text-xs font-medium">Verificando sesión y permisos en Firebase...</span>
         </div>
       </div>
     );
   }
 
-  if (isSupabaseConfigured && !authSession) {
+  if (!authUser) {
     return (
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -248,30 +201,14 @@ export default function App() {
     );
   }
 
-  if (isSupabaseConfigured && securitySchemaMissing) {
-    return (
-      <div className="min-h-screen w-full">
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        <PendingAuthorizationScreen
-          mode="schema_missing"
-          profile={null}
-          userEmail={authSession?.user?.email ?? ''}
-          checking={profileLoading}
-          onRecheck={() => void verifyUserProfile()}
-          onSignOut={() => void handleSignOut()}
-        />
-      </div>
-    );
-  }
-
-  if (isSupabaseConfigured && profileError && !userProfile) {
+  if (profileError && !userProfile) {
     return (
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         <PendingAuthorizationScreen
           mode="error"
           profile={null}
-          userEmail={authSession?.user?.email ?? ''}
+          userEmail={authUser.email ?? ''}
           errorMessage={profileError}
           checking={profileLoading}
           onRecheck={() => void verifyUserProfile()}
@@ -281,14 +218,14 @@ export default function App() {
     );
   }
 
-  if (isSupabaseConfigured && !isUserAuthorized(userProfile, rolesList)) {
+  if (!isUserAuthorized(userProfile, rolesList)) {
     return (
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         <PendingAuthorizationScreen
           mode={userProfile?.estado === 'bloqueado' ? 'blocked' : 'pending'}
           profile={userProfile}
-          userEmail={authSession?.user?.email ?? ''}
+          userEmail={authUser.email ?? ''}
           checking={profileLoading}
           onRecheck={() => void verifyUserProfile()}
           onSignOut={() => void handleSignOut()}
@@ -298,7 +235,10 @@ export default function App() {
   }
 
   return (
-    <AppDataProvider authUserId={authSession?.user?.id ?? null}>
+    <AppDataProvider
+      authUserId={authUser.uid}
+      allowedModuleIds={allowedModuleIds}
+    >
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
@@ -311,7 +251,7 @@ export default function App() {
             allowedModuleIds={allowedModuleIds}
             onCloseMobile={() => setMobileMenuOpen(false)}
             onNavigate={navigate}
-            onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
+            onSignOut={() => void handleSignOut()}
           />
 
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -321,7 +261,7 @@ export default function App() {
               session={userSessionInfo}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onOpenSystemInfo={() => setSystemInfoOpen(true)}
-              onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
+              onSignOut={() => void handleSignOut()}
             />
 
             <main className="workspace-scroll flex-1 overflow-y-auto p-4 lg:p-6">
@@ -401,7 +341,7 @@ export default function App() {
 
                 {effectiveRoute.moduleId === 'usuarios' && isProfileAdmin(userProfile, rolesList) && (
                   <UsuariosView
-                    currentUserId={authSession?.user?.id ?? ''}
+                    currentUserId={authUser.uid}
                     onRolesChanged={setRolesList}
                     onNotify={notify}
                   />
@@ -429,8 +369,8 @@ export default function App() {
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
                 <p className="font-semibold text-slate-900">1. Implementado y conectado</p>
                 <ul className="mt-2 list-disc space-y-1 pl-4">
-                  <li>Autenticación con Supabase Auth (inicio de sesión, registro y cierre de sesión).</li>
-                  <li>Persistencia en Supabase para Generales (8 tablas) y capa de repositorio lista para Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
+                  <li>Autenticación dual (Google y usuario/contraseña administrado) mediante Firebase Auth y control de acceso por roles (RBAC).</li>
+                  <li>Persistencia en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
                   <li>Layout empresarial con barra lateral azul oscuro responsive, encabezado con ruta contextual y área de trabajo clara.</li>
                   <li>Componentes reutilizables: tablas con búsqueda/filtros, tarjetas KPI, modales accesibles y notificaciones toast.</li>
                 </ul>

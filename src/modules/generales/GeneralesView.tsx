@@ -15,25 +15,25 @@ import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
-import { GENERALES_DEMO_NOTICE } from '../../data/generalesDemoData';
 import {
-  createCombustibleSupabase,
-  deleteActividadSupabase,
-  deleteChoferSupabase,
-  deleteCombustibleSupabase,
-  deleteFincimexSupabase,
-  deleteServicioElectricoSupabase,
-  deleteTarjetaSupabase,
-  deleteVehiculoSupabase,
-  saveActividadSupabase,
-  saveChoferSupabase,
-  saveFincimexSupabase,
-  saveServicioElectricoSupabase,
-  saveTarjetaSupabase,
-  saveVehiculoSupabase,
-  updateCombustibleSupabase,
+  compareServiciosElectricos,
+  createCombustibleDb,
+  deleteActividadDb,
+  deleteChoferDb,
+  deleteCombustibleDb,
+  deleteFincimexDb,
+  deleteServicioElectricoDb,
+  deleteTarjetaDb,
+  deleteVehiculoDb,
+  saveActividadDb,
+  saveChoferDb,
+  saveFincimexDb,
+  saveServicioElectricoDb,
+  saveTarjetaDb,
+  saveVehiculoDb,
+  updateCombustibleDb,
 } from '../../services/generalesRepository';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
 import type {
   ActividadEstado,
@@ -146,10 +146,7 @@ export function GeneralesView({
     setCatalogs,
     generalesLoading,
     generalesError,
-    reloadGeneralesFromSupabase,
-    isDirtyGeneralesDemo: isDirtyDemo,
-    setIsDirtyGeneralesDemo: setIsDirtyDemo,
-    restoreGeneralesDemo,
+    reloadGenerales,
   } = useAppData();
 
   // Filtros secundarios específicos por sección
@@ -183,16 +180,6 @@ export function GeneralesView({
   const handleTabChange = (tabId: GeneralesSectionId) => {
     resetSecondaryFilters();
     onSelectSubmodule(tabId);
-  };
-
-  const handleRestoreDemo = () => {
-    restoreGeneralesDemo();
-    resetSecondaryFilters();
-    onNotify(
-      'Registros vaciados',
-      'Se limpiaron los registros en memoria en los 7 catálogos.',
-      'info'
-    );
   };
 
   // Mapas rápidos para resolver relaciones por ID
@@ -413,6 +400,7 @@ export function GeneralesView({
         { key: 'municipio', label: 'Municipio', sortable: true },
         { key: 'ruta', label: 'Ruta', mono: true, sortable: true },
         { key: 'folio', label: 'Folio', mono: true, sortable: true },
+        { key: 'codigoCliente', label: 'Código del Cliente', mono: true, sortable: true },
         { key: 'tipoConsumidor', label: 'Consumidor', sortable: true },
         { key: 'nombreServicio', label: 'Nombre del servicio', sortable: true },
         { key: 'tarifa', label: 'Tarifa', mono: true, sortable: true },
@@ -425,6 +413,7 @@ export function GeneralesView({
           sortType: 'number',
         },
         { key: 'numeroMetroActivo', label: 'No. Metro Activo', mono: true, sortable: true },
+        { key: 'actividad', label: 'Actividad', sortable: true },
       ];
 
       const rows: GeneralesRow[] = catalogs.servicios_electricos
@@ -435,17 +424,19 @@ export function GeneralesView({
           municipio: s.municipio,
           ruta: s.ruta,
           folio: s.folio,
+          codigoCliente: s.codigoCliente,
           tipoConsumidor: s.tipoConsumidor,
           nombreServicio: s.nombreServicio,
           tarifa: s.tarifa,
           demandaContratada: s.demandaContratada,
           numeroMetroActivo: s.numeroMetroActivo,
+          actividad: s.actividad ?? '',
         }));
 
       return {
         entityLabel: 'Servicio Eléctrico',
         primaryActionLabel: 'Nuevo Servicio',
-        searchPlaceholder: 'Buscar por nombre, municipio, folio o número de metro...',
+        searchPlaceholder: 'Buscar por nombre, municipio, folio, código de cliente o metro...',
         filterLabel: 'Tarifa',
         filterKey: 'tarifa',
         filterOptions: ['M1A', 'M1C', 'B1', 'B2'],
@@ -550,372 +541,184 @@ export function GeneralesView({
     return list.find((item) => item.id === row.id) ?? null;
   };
 
-  // Guardado de formularios (Crear / Editar) con persistencia en Supabase y preservación de historial
+  // Guardado de formularios (Crear / Editar) con persistencia en Firebase Firestore y preservación de historial
   const handleFormSubmit = async (payload: Record<string, unknown>) => {
     const isCreate = formState.mode === 'create';
     const editingId = formState.record?.id;
 
-    if (isSupabaseConfigured) {
-      try {
-        if (currentTab === 'tarjetas') {
-          const saved = await saveTarjetaSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              numeroTarjeta: payload.numeroTarjeta as string,
-              combustibleId: payload.combustibleId as string,
-              vehiculoId: (payload.vehiculoId as string | null) ?? null,
-              estado: payload.estado as TarjetaEstado,
-              fechaVencimiento: payload.fechaVencimiento as string,
-              saldoInicial: payload.saldoInicial as number,
-              observaciones: payload.observaciones as string,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            tarjetas: isCreate
-              ? [saved, ...prev.tarjetas]
-              : prev.tarjetas.map((t) => (t.id === saved.id ? saved : t)),
-          }));
-        } else if (currentTab === 'fincimex') {
-          const saved = await saveFincimexSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              identificacionCuenta: payload.identificacionCuenta as string,
-              combustibleId: payload.combustibleId as string,
-              informacionCuenta: payload.informacionCuenta as string,
-              saldoCorrespondiente: payload.saldoCorrespondiente as number,
-              estado: payload.estado as CuentaFincimexEstado,
-              observaciones: payload.observaciones as string,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            fincimex: isCreate
-              ? [saved, ...prev.fincimex]
-              : prev.fincimex.map((f) => (f.id === saved.id ? saved : f)),
-          }));
-        } else if (currentTab === 'vehiculos') {
-          const saved = await saveVehiculoSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              matricula: payload.matricula as string,
-              marca: payload.marca as string,
-              modelo: payload.modelo as string,
-              tipoVehiculo: payload.tipoVehiculo as string,
-              area: payload.area as string,
-              choferId: (payload.choferId as string | null) ?? null,
-              capacidadTanque: payload.capacidadTanque as number,
-              indiceConsumoKm: payload.indiceConsumoKm as number,
-              indiceConsumoHoras: payload.indiceConsumoHoras as number,
-              estado: payload.estado as VehiculoEstado,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            vehiculos: isCreate
-              ? [saved, ...prev.vehiculos]
-              : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v)),
-          }));
-        } else if (currentTab === 'choferes') {
-          const saved = await saveChoferSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              nombreApellidos: payload.nombreApellidos as string,
-              carneIdentidad: payload.carneIdentidad as string,
-              numeroLicencia: payload.numeroLicencia as string,
-              telefono: payload.telefono as string,
-              observaciones: payload.observaciones as string,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            choferes: isCreate
-              ? [saved, ...prev.choferes]
-              : prev.choferes.map((c) => (c.id === saved.id ? saved : c)),
-          }));
-        } else if (currentTab === 'servicios_electricos') {
-          const saved = await saveServicioElectricoSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              municipio: payload.municipio as string,
-              ruta: payload.ruta as string,
-              folio: payload.folio as string,
-              tipoConsumidor: payload.tipoConsumidor as TipoConsumidorElectrico,
-              nombreServicio: payload.nombreServicio as string,
-              tarifa: payload.tarifa as TarifaElectrica,
-              demandaContratada: payload.demandaContratada as number,
-              numeroMetroActivo: payload.numeroMetroActivo as string,
-              observaciones: payload.observaciones as string,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            servicios_electricos: isCreate
-              ? [saved, ...prev.servicios_electricos]
-              : prev.servicios_electricos.map((s) => (s.id === saved.id ? saved : s)),
-          }));
-        } else if (currentTab === 'combustible') {
-          const newPrice = payload.precioPorLitro as number;
-          const newDate = payload.fechaVigencia as string;
-          const obs = payload.observaciones as string;
-
-          if (isCreate) {
-            const saved = await createCombustibleSupabase({
-              nombre: payload.nombre as string,
-              precioPorLitro: newPrice,
-              fechaVigencia: newDate,
-              estado: payload.estado as CombustibleEstado,
-              observaciones: obs,
-            });
-            setCatalogs((prev) => ({ ...prev, combustible: [saved, ...prev.combustible] }));
-          } else {
-            const existing = catalogs.combustible.find((c) => c.id === editingId);
-            if (!existing) throw new Error('No se encontró el combustible a actualizar.');
-            const closedDate =
-              newDate > existing.fechaVigencia ? previousDayIso(newDate) : newDate;
-            const saved = await updateCombustibleSupabase(
-              existing,
-              {
-                nombre: payload.nombre as string,
-                precioPorLitro: newPrice,
-                fechaVigencia: newDate,
-                estado: payload.estado as CombustibleEstado,
-                observaciones: obs,
-              },
-              closedDate
-            );
-            setCatalogs((prev) => ({
-              ...prev,
-              combustible: prev.combustible.map((c) => (c.id === saved.id ? saved : c)),
-            }));
-          }
-        } else {
-          const saved = await saveActividadSupabase(
-            {
-              id: isCreate ? undefined : editingId,
-              codigo: payload.codigo as string,
-              nombre: payload.nombre as string,
-              descripcion: payload.descripcion as string,
-              estado: payload.estado as ActividadEstado,
-            },
-            isCreate
-          );
-          setCatalogs((prev) => ({
-            ...prev,
-            actividades: isCreate
-              ? [saved, ...prev.actividades]
-              : prev.actividades.map((a) => (a.id === saved.id ? saved : a)),
-          }));
-        }
-
-        setFormState({ open: false, mode: 'create', record: null });
-        onNotify(
-          isCreate ? `${sectionConfig.entityLabel} registrado` : `${sectionConfig.entityLabel} actualizado`,
-          'Los cambios se guardaron en Supabase y las relaciones están sincronizadas.',
-          'success'
-        );
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo persistir el registro.',
-          'error'
-        );
-      }
-      return;
-    }
-
-    setCatalogs((prev) => {
+    try {
       if (currentTab === 'tarjetas') {
-        const record: TarjetaCombustibleRecord = {
-          id: isCreate ? `tar-${Date.now()}` : (editingId as string),
-          numeroTarjeta: payload.numeroTarjeta as string,
-          combustibleId: payload.combustibleId as string,
-          vehiculoId: (payload.vehiculoId as string | null) ?? null,
-          estado: payload.estado as TarjetaEstado,
-          fechaVencimiento: payload.fechaVencimiento as string,
-          saldoInicial: payload.saldoInicial as number,
-          observaciones: payload.observaciones as string,
-        };
-        return {
+        const saved = await saveTarjetaDb(
+          {
+            id: isCreate ? undefined : editingId,
+            numeroTarjeta: payload.numeroTarjeta as string,
+            combustibleId: payload.combustibleId as string,
+            vehiculoId: (payload.vehiculoId as string | null) ?? null,
+            estado: payload.estado as TarjetaEstado,
+            fechaVencimiento: payload.fechaVencimiento as string,
+            saldoInicial: payload.saldoInicial as number,
+            observaciones: payload.observaciones as string,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
           ...prev,
           tarjetas: isCreate
-            ? [record, ...prev.tarjetas]
-            : prev.tarjetas.map((t) => (t.id === editingId ? record : t)),
-        };
-      }
-
-      if (currentTab === 'fincimex') {
-        const record: CuentaFincimexRecord = {
-          id: isCreate ? `fin-${Date.now()}` : (editingId as string),
-          identificacionCuenta: payload.identificacionCuenta as string,
-          combustibleId: payload.combustibleId as string,
-          informacionCuenta: payload.informacionCuenta as string,
-          saldoCorrespondiente: payload.saldoCorrespondiente as number,
-          estado: payload.estado as CuentaFincimexEstado,
-          observaciones: payload.observaciones as string,
-        };
-        return {
+            ? [saved, ...prev.tarjetas]
+            : prev.tarjetas.map((t) => (t.id === saved.id ? saved : t)),
+        }));
+      } else if (currentTab === 'fincimex') {
+        const saved = await saveFincimexDb(
+          {
+            id: isCreate ? undefined : editingId,
+            identificacionCuenta: payload.identificacionCuenta as string,
+            combustibleId: payload.combustibleId as string,
+            informacionCuenta: payload.informacionCuenta as string,
+            saldoCorrespondiente: payload.saldoCorrespondiente as number,
+            estado: payload.estado as CuentaFincimexEstado,
+            observaciones: payload.observaciones as string,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
           ...prev,
           fincimex: isCreate
-            ? [record, ...prev.fincimex]
-            : prev.fincimex.map((f) => (f.id === editingId ? record : f)),
-        };
-      }
-
-      if (currentTab === 'vehiculos') {
-        const record: VehiculoRecord = {
-          id: isCreate ? `veh-${Date.now()}` : (editingId as string),
-          matricula: payload.matricula as string,
-          marca: payload.marca as string,
-          modelo: payload.modelo as string,
-          tipoVehiculo: payload.tipoVehiculo as string,
-          area: payload.area as string,
-          choferId: (payload.choferId as string | null) ?? null,
-          capacidadTanque: payload.capacidadTanque as number,
-          indiceConsumoKm: payload.indiceConsumoKm as number,
-          indiceConsumoHoras: payload.indiceConsumoHoras as number,
-          estado: payload.estado as VehiculoEstado,
-        };
-        return {
+            ? [saved, ...prev.fincimex]
+            : prev.fincimex.map((f) => (f.id === saved.id ? saved : f)),
+        }));
+      } else if (currentTab === 'vehiculos') {
+        const saved = await saveVehiculoDb(
+          {
+            id: isCreate ? undefined : editingId,
+            matricula: payload.matricula as string,
+            marca: payload.marca as string,
+            modelo: payload.modelo as string,
+            tipoVehiculo: payload.tipoVehiculo as string,
+            area: payload.area as string,
+            choferId: (payload.choferId as string | null) ?? null,
+            capacidadTanque: payload.capacidadTanque as number,
+            indiceConsumoKm: payload.indiceConsumoKm as number,
+            indiceConsumoHoras: payload.indiceConsumoHoras as number,
+            estado: payload.estado as VehiculoEstado,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
           ...prev,
           vehiculos: isCreate
-            ? [record, ...prev.vehiculos]
-            : prev.vehiculos.map((v) => (v.id === editingId ? record : v)),
-        };
-      }
-
-      if (currentTab === 'choferes') {
-        const record: ChoferRecord = {
-          id: isCreate ? `chof-${Date.now()}` : (editingId as string),
-          nombreApellidos: payload.nombreApellidos as string,
-          carneIdentidad: payload.carneIdentidad as string,
-          numeroLicencia: payload.numeroLicencia as string,
-          telefono: payload.telefono as string,
-          observaciones: payload.observaciones as string,
-        };
-        return {
+            ? [saved, ...prev.vehiculos]
+            : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v)),
+        }));
+      } else if (currentTab === 'choferes') {
+        const saved = await saveChoferDb(
+          {
+            id: isCreate ? undefined : editingId,
+            nombreApellidos: payload.nombreApellidos as string,
+            carneIdentidad: payload.carneIdentidad as string,
+            numeroLicencia: payload.numeroLicencia as string,
+            telefono: payload.telefono as string,
+            observaciones: payload.observaciones as string,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
           ...prev,
           choferes: isCreate
-            ? [record, ...prev.choferes]
-            : prev.choferes.map((c) => (c.id === editingId ? record : c)),
-        };
-      }
-
-      if (currentTab === 'servicios_electricos') {
-        const record: ServicioElectricoRecord = {
-          id: isCreate ? `elec-${Date.now()}` : (editingId as string),
-          municipio: payload.municipio as string,
-          ruta: payload.ruta as string,
-          folio: payload.folio as string,
-          tipoConsumidor: payload.tipoConsumidor as TipoConsumidorElectrico,
-          nombreServicio: payload.nombreServicio as string,
-          tarifa: payload.tarifa as TarifaElectrica,
-          demandaContratada: payload.demandaContratada as number,
-          numeroMetroActivo: payload.numeroMetroActivo as string,
-          observaciones: payload.observaciones as string,
-        };
-        return {
+            ? [saved, ...prev.choferes]
+            : prev.choferes.map((c) => (c.id === saved.id ? saved : c)),
+        }));
+      } else if (currentTab === 'servicios_electricos') {
+        const saved = await saveServicioElectricoDb(
+          {
+            id: isCreate ? undefined : editingId,
+            municipio: payload.municipio as string,
+            ruta: payload.ruta as string,
+            folio: payload.folio as string,
+            codigoCliente: payload.codigoCliente as string,
+            tipoConsumidor: payload.tipoConsumidor as TipoConsumidorElectrico,
+            nombreServicio: payload.nombreServicio as string,
+            tarifa: payload.tarifa as TarifaElectrica,
+            demandaContratada: payload.demandaContratada as number,
+            numeroMetroActivo: payload.numeroMetroActivo as string,
+            actividad: payload.actividad as string,
+            observaciones: payload.observaciones as string,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
           ...prev,
-          servicios_electricos: isCreate
-            ? [record, ...prev.servicios_electricos]
-            : prev.servicios_electricos.map((s) => (s.id === editingId ? record : s)),
-        };
-      }
-
-      if (currentTab === 'combustible') {
+          servicios_electricos: (isCreate
+            ? [...prev.servicios_electricos, saved]
+            : prev.servicios_electricos.map((s) => (s.id === saved.id ? saved : s))
+          ).sort(compareServiciosElectricos),
+        }));
+      } else if (currentTab === 'combustible') {
         const newPrice = payload.precioPorLitro as number;
         const newDate = payload.fechaVigencia as string;
         const obs = payload.observaciones as string;
-        const todayIso = new Date().toISOString().slice(0, 10);
 
         if (isCreate) {
-          const record: CombustibleRecord = {
-            id: `comb-${Date.now()}`,
+          const saved = await createCombustibleDb({
             nombre: payload.nombre as string,
             precioPorLitro: newPrice,
             fechaVigencia: newDate,
             estado: payload.estado as CombustibleEstado,
             observaciones: obs,
-            historialPrecios: [
-              {
-                id: `hist-${Date.now()}`,
-                precio: newPrice,
-                fechaDesde: newDate,
-                fechaHasta: null,
-                observaciones: obs || 'Precio inicial registrado',
-                registradoEn: todayIso,
-              },
-            ],
-          };
-          return { ...prev, combustible: [record, ...prev.combustible] };
-        }
-
-        return {
-          ...prev,
-          combustible: prev.combustible.map((c) => {
-            if (c.id !== editingId) return c;
-
-            const priceChanged = Number(newPrice.toFixed(2)) !== Number(c.precioPorLitro.toFixed(2));
-            let updatedHistory = c.historialPrecios;
-
-            if (priceChanged) {
-              const closedDate = newDate > c.fechaVigencia ? previousDayIso(newDate) : newDate;
-              updatedHistory = [
-                ...c.historialPrecios.map((h) =>
-                  h.fechaHasta === null ? { ...h, fechaHasta: closedDate } : h
-                ),
-                {
-                  id: `hist-${Date.now()}`,
-                  precio: newPrice,
-                  fechaDesde: newDate,
-                  fechaHasta: null,
-                  observaciones: obs || 'Actualización de tarifa',
-                  registradoEn: todayIso,
-                },
-              ];
-            }
-
-            return {
-              ...c,
+          });
+          setCatalogs((prev) => ({ ...prev, combustible: [saved, ...prev.combustible] }));
+        } else {
+          const existing = catalogs.combustible.find((c) => c.id === editingId);
+          if (!existing) throw new Error('No se encontró el combustible a actualizar.');
+          const closedDate =
+            newDate > existing.fechaVigencia ? previousDayIso(newDate) : newDate;
+          const saved = await updateCombustibleDb(
+            existing,
+            {
               nombre: payload.nombre as string,
               precioPorLitro: newPrice,
               fechaVigencia: newDate,
               estado: payload.estado as CombustibleEstado,
               observaciones: obs,
-              historialPrecios: updatedHistory,
-            };
-          }),
-        };
+            },
+            closedDate
+          );
+          setCatalogs((prev) => ({
+            ...prev,
+            combustible: prev.combustible.map((c) => (c.id === saved.id ? saved : c)),
+          }));
+        }
+      } else {
+        const saved = await saveActividadDb(
+          {
+            id: isCreate ? undefined : editingId,
+            codigo: payload.codigo as string,
+            nombre: payload.nombre as string,
+            descripcion: payload.descripcion as string,
+            estado: payload.estado as ActividadEstado,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
+          ...prev,
+          actividades: isCreate
+            ? [saved, ...prev.actividades]
+            : prev.actividades.map((a) => (a.id === saved.id ? saved : a)),
+        }));
       }
 
-      // Actividades
-      const record: ActividadRecord = {
-        id: isCreate ? `act-${Date.now()}` : (editingId as string),
-        codigo: payload.codigo as string,
-        nombre: payload.nombre as string,
-        descripcion: payload.descripcion as string,
-        estado: payload.estado as ActividadEstado,
-      };
-      return {
-        ...prev,
-        actividades: isCreate
-          ? [record, ...prev.actividades]
-          : prev.actividades.map((a) => (a.id === editingId ? record : a)),
-      };
-    });
-
-    setIsDirtyDemo(true);
-    setFormState({ open: false, mode: 'create', record: null });
-    onNotify(
-      isCreate ? `${sectionConfig.entityLabel} registrado` : `${sectionConfig.entityLabel} actualizado`,
-      'Los cambios se guardaron en memoria y las relaciones están sincronizadas.',
-      'success'
-    );
+      setFormState({ open: false, mode: 'create', record: null });
+      onNotify(
+        isCreate ? `${sectionConfig.entityLabel} registrado` : `${sectionConfig.entityLabel} actualizado`,
+        'Los cambios se guardaron en Firebase Firestore y las relaciones están sincronizadas.',
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo persistir el registro.'),
+        'error'
+      );
+    }
   };
 
   // Análisis de dependencias antes de eliminar
@@ -1008,125 +811,71 @@ export function GeneralesView({
     if (!deleteTarget || deleteAnalysis.blockingReason) return;
     const idToDelete = deleteTarget.id;
 
-    if (isSupabaseConfigured) {
-      try {
-        if (currentTab === 'tarjetas') await deleteTarjetaSupabase(idToDelete);
-        else if (currentTab === 'fincimex') await deleteFincimexSupabase(idToDelete);
-        else if (currentTab === 'vehiculos') await deleteVehiculoSupabase(idToDelete);
-        else if (currentTab === 'choferes') await deleteChoferSupabase(idToDelete);
-        else if (currentTab === 'servicios_electricos') await deleteServicioElectricoSupabase(idToDelete);
-        else if (currentTab === 'combustible') await deleteCombustibleSupabase(idToDelete);
-        else await deleteActividadSupabase(idToDelete);
+    try {
+      if (currentTab === 'tarjetas') await deleteTarjetaDb(idToDelete);
+      else if (currentTab === 'fincimex') await deleteFincimexDb(idToDelete);
+      else if (currentTab === 'vehiculos') await deleteVehiculoDb(idToDelete);
+      else if (currentTab === 'choferes') await deleteChoferDb(idToDelete);
+      else if (currentTab === 'servicios_electricos') await deleteServicioElectricoDb(idToDelete);
+      else if (currentTab === 'combustible') await deleteCombustibleDb(idToDelete);
+      else await deleteActividadDb(idToDelete);
 
-        setCatalogs((prev) => {
-          if (currentTab === 'tarjetas') {
-            return { ...prev, tarjetas: prev.tarjetas.filter((t) => t.id !== idToDelete) };
-          }
-          if (currentTab === 'fincimex') {
-            return { ...prev, fincimex: prev.fincimex.filter((f) => f.id !== idToDelete) };
-          }
-          if (currentTab === 'vehiculos') {
-            return {
-              ...prev,
-              vehiculos: prev.vehiculos.filter((v) => v.id !== idToDelete),
-              tarjetas: prev.tarjetas.map((t) =>
-                t.vehiculoId === idToDelete ? { ...t, vehiculoId: null } : t
-              ),
-            };
-          }
-          if (currentTab === 'choferes') {
-            return {
-              ...prev,
-              choferes: prev.choferes.filter((c) => c.id !== idToDelete),
-              vehiculos: prev.vehiculos.map((v) =>
-                v.choferId === idToDelete ? { ...v, choferId: null } : v
-              ),
-            };
-          }
-          if (currentTab === 'servicios_electricos') {
-            return {
-              ...prev,
-              servicios_electricos: prev.servicios_electricos.filter((s) => s.id !== idToDelete),
-            };
-          }
-          if (currentTab === 'combustible') {
-            return {
-              ...prev,
-              combustible: prev.combustible.filter((c) => c.id !== idToDelete),
-            };
-          }
+      setCatalogs((prev) => {
+        if (currentTab === 'tarjetas') {
+          return { ...prev, tarjetas: prev.tarjetas.filter((t) => t.id !== idToDelete) };
+        }
+        if (currentTab === 'fincimex') {
+          return { ...prev, fincimex: prev.fincimex.filter((f) => f.id !== idToDelete) };
+        }
+        if (currentTab === 'vehiculos') {
           return {
             ...prev,
-            actividades: prev.actividades.filter((a) => a.id !== idToDelete),
+            vehiculos: prev.vehiculos.filter((v) => v.id !== idToDelete),
+            tarjetas: prev.tarjetas.map((t) =>
+              t.vehiculoId === idToDelete ? { ...t, vehiculoId: null } : t
+            ),
           };
-        });
+        }
+        if (currentTab === 'choferes') {
+          return {
+            ...prev,
+            choferes: prev.choferes.filter((c) => c.id !== idToDelete),
+            vehiculos: prev.vehiculos.map((v) =>
+              v.choferId === idToDelete ? { ...v, choferId: null } : v
+            ),
+          };
+        }
+        if (currentTab === 'servicios_electricos') {
+          return {
+            ...prev,
+            servicios_electricos: prev.servicios_electricos.filter((s) => s.id !== idToDelete),
+          };
+        }
+        if (currentTab === 'combustible') {
+          return {
+            ...prev,
+            combustible: prev.combustible.filter((c) => c.id !== idToDelete),
+          };
+        }
+        return {
+          ...prev,
+          actividades: prev.actividades.filter((a) => a.id !== idToDelete),
+        };
+      });
 
-        setDeleteTarget(null);
-        onNotify(
-          'Registro eliminado',
-          `Se eliminó ${deleteAnalysis.recordLabel} de Supabase.`,
-          'info'
-        );
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar',
-          err instanceof Error ? err.message : 'Error al eliminar el registro en Supabase.',
-          'error'
-        );
-      }
-      return;
+      setDeleteTarget(null);
+      onNotify(
+        'Registro eliminado',
+        `Se eliminó ${deleteAnalysis.recordLabel} de Firebase Firestore.`,
+        'info'
+      );
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar',
+        formatReadableFirebaseError(err, 'Error al eliminar el registro en Firebase Firestore.'),
+        'error'
+      );
     }
-
-    setCatalogs((prev) => {
-      if (currentTab === 'tarjetas') {
-        return { ...prev, tarjetas: prev.tarjetas.filter((t) => t.id !== idToDelete) };
-      }
-      if (currentTab === 'fincimex') {
-        return { ...prev, fincimex: prev.fincimex.filter((f) => f.id !== idToDelete) };
-      }
-      if (currentTab === 'vehiculos') {
-        return {
-          ...prev,
-          vehiculos: prev.vehiculos.filter((v) => v.id !== idToDelete),
-          tarjetas: prev.tarjetas.map((t) =>
-            t.vehiculoId === idToDelete ? { ...t, vehiculoId: null } : t
-          ),
-        };
-      }
-      if (currentTab === 'choferes') {
-        return {
-          ...prev,
-          choferes: prev.choferes.filter((c) => c.id !== idToDelete),
-          vehiculos: prev.vehiculos.map((v) =>
-            v.choferId === idToDelete ? { ...v, choferId: null } : v
-          ),
-        };
-      }
-      if (currentTab === 'servicios_electricos') {
-        return {
-          ...prev,
-          servicios_electricos: prev.servicios_electricos.filter((s) => s.id !== idToDelete),
-        };
-      }
-      if (currentTab === 'combustible') {
-        return {
-          ...prev,
-          combustible: prev.combustible.filter((c) => c.id !== idToDelete),
-        };
-      }
-      return {
-        ...prev,
-        actividades: prev.actividades.filter((a) => a.id !== idToDelete),
-      };
-    });
-
-    setIsDirtyDemo(true);
-    setDeleteTarget(null);
-    onNotify(
-      'Registro eliminado',
-      `Se eliminó ${deleteAnalysis.recordLabel} del catálogo en memoria.`,
-      'info'
-    );
   };
 
   // Exportación real CSV de los registros visibles del catálogo actual
@@ -1359,28 +1108,15 @@ export function GeneralesView({
           <p className="mt-1 text-xs text-slate-500">{currentMeta.description}</p>
         </div>
 
-        {isSupabaseConfigured ? (
-          <button
-            type="button"
-            disabled={generalesLoading}
-            onClick={() => void reloadGeneralesFromSupabase()}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
-          >
-            <RotateCcw className={`h-3.5 w-3.5 text-slate-500 ${generalesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {generalesLoading ? 'Sincronizando...' : 'Recargar desde Supabase'}
-          </button>
-        ) : (
-          isDirtyDemo && (
-            <button
-              type="button"
-              onClick={handleRestoreDemo}
-              className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              Vaciar registros
-            </button>
-          )
-        )}
+        <button
+          type="button"
+          disabled={generalesLoading}
+          onClick={() => void reloadGenerales()}
+          className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+        >
+          <RotateCcw className={`h-3.5 w-3.5 text-slate-500 ${generalesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {generalesLoading ? 'Sincronizando...' : 'Recargar desde Firebase'}
+        </button>
       </div>
 
       {/* Navegación entre las 7 secciones */}
@@ -1420,7 +1156,7 @@ export function GeneralesView({
           <span>{generalesError}</span>
           <button
             type="button"
-            onClick={() => void reloadGeneralesFromSupabase()}
+            onClick={() => void reloadGenerales()}
             className="self-start rounded-lg border border-red-300 bg-white px-3 py-1.5 font-medium text-red-800 hover:bg-red-100 sm:self-auto"
           >
             Reintentar
@@ -1430,17 +1166,9 @@ export function GeneralesView({
 
       {/* Aviso explícito de estado de persistencia */}
       <ModuleNotice
-        stage={isSupabaseConfigured ? 'estructura_visual' : 'pendiente_bd'}
-        implementedText={
-          isSupabaseConfigured
-            ? 'CRUD conectado a Supabase (combustibles, historial, choferes, vehículos, tarjetas, FINCIMEX, servicios eléctricos y actividades).'
-            : `CRUD interactivo completo en memoria · ${GENERALES_DEMO_NOTICE}`
-        }
-        pendingText={
-          isSupabaseConfigured
-            ? 'Autenticación por roles y conexión de los módulos operativos restantes.'
-            : 'Persistencia en Supabase, autenticación y políticas RLS.'
-        }
+        stage="estructura_visual"
+        implementedText="CRUD conectado a Firebase Firestore (combustibles, historial, choferes, vehículos, tarjetas, FINCIMEX, servicios eléctricos y actividades)."
+        pendingText="Reglas de seguridad activas por rol y sincronización con módulos operativos."
       />
 
       {/* Indicadores de sección */}
@@ -1537,6 +1265,9 @@ export function GeneralesView({
                 {str}
               </span>
             );
+          }
+          if (colKey === 'numeroMetroActivo' || colKey === 'actividad' || colKey === 'codigoCliente') {
+            return value ? String(value) : '—';
           }
           return value ?? '—';
         }}

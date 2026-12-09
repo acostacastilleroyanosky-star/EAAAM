@@ -70,5 +70,5 @@ export interface UserSessionInfo {
   email: string;
   displayName: string;
   roleLabel: string;
-  authMode: 'acceso_directo' | 'preview_visual' | 'supabase_pendiente';
+  authMode: 'acceso_directo' | 'preview_visual' | 'firebase_auth';
 }

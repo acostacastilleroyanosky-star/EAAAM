@@ -9,7 +9,7 @@ interface ModuleNoticeProps {
 
 const STAGE_LABEL: Record<FeatureStage, string> = {
   estructura_visual: 'Interfaz estructural activa',
-  pendiente_bd: 'Estructura visual · Conexión a Supabase pendiente',
+  pendiente_bd: 'Estructura visual · Conexión a Firebase Firestore pendiente',
   pendiente_definicion: 'Estructura base · Definición funcional pendiente',
 };
 

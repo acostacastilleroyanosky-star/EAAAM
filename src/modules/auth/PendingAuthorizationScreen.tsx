@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   Clock,
-  Database,
   LogOut,
   RefreshCw,
   ShieldAlert,
@@ -10,7 +9,7 @@ import {
 import type { UserProfileRecord } from '../../types/auth';
 
 interface PendingAuthorizationScreenProps {
-  mode: 'pending' | 'blocked' | 'schema_missing' | 'error';
+  mode: 'pending' | 'blocked' | 'error';
   profile: UserProfileRecord | null;
   userEmail: string;
   errorMessage?: string | null;
@@ -29,7 +28,6 @@ export function PendingAuthorizationScreen({
   onSignOut,
 }: PendingAuthorizationScreenProps) {
   const isBlocked = mode === 'blocked';
-  const isSchemaMissing = mode === 'schema_missing';
   const isError = mode === 'error';
 
   return (
@@ -67,15 +65,13 @@ export function PendingAuthorizationScreen({
             className={`flex h-12 w-12 items-center justify-center rounded-xl border ${
               isBlocked
                 ? 'border-red-200 bg-red-50 text-red-700'
-                : isSchemaMissing || isError
+                : isError
                   ? 'border-amber-200 bg-amber-50 text-amber-700'
                   : 'border-blue-200 bg-blue-50 text-[#1E3A5F]'
             }`}
           >
             {isBlocked ? (
               <ShieldAlert className="h-6 w-6" aria-hidden="true" />
-            ) : isSchemaMissing ? (
-              <Database className="h-6 w-6" aria-hidden="true" />
             ) : isError ? (
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             ) : (
@@ -87,20 +83,17 @@ export function PendingAuthorizationScreen({
             <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
               {isBlocked
                 ? 'Acceso suspendido por el administrador'
-                : isSchemaMissing
-                  ? 'Configuración de seguridad pendiente en Supabase'
-                  : isError
-                    ? 'No se pudo verificar tu autorización'
-                    : 'Cuenta en espera de autorización'}
+                : isError
+                  ? 'No se pudo verificar tu autorización'
+                  : 'Cuenta en espera de autorización'}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
               {isBlocked
                 ? 'Tu usuario se encuentra bloqueado actualmente y no tiene permisos para consultar información ni operar módulos del sistema.'
-                : isSchemaMissing
-                  ? 'Falta ejecutar el script supabase/seguridad_usuarios_rls.sql en el SQL Editor de tu proyecto Supabase para activar la tabla de roles y la protección RLS.'
-                  : isError
-                    ? errorMessage || 'Ocurrió un error al consultar tu perfil de acceso en Supabase.'
-                    : 'Tu sesión fue autenticada correctamente, pero tu cuenta aún está pendiente de autorización. Por seguridad, no tienes acceso a ningún módulo ni dato hasta que el administrador te asigne un rol.'}
+                : isError
+                  ? errorMessage ||
+                    'Ocurrió un error al consultar tu perfil de acceso en Firebase Firestore.'
+                  : 'Tu sesión fue autenticada correctamente, pero tu cuenta aún está pendiente de autorización. Por seguridad, no tienes acceso a ningún módulo ni dato hasta que el administrador te asigne un rol.'}
             </p>
           </div>
 
@@ -118,11 +111,9 @@ export function PendingAuthorizationScreen({
                 <dd className="mt-0.5 font-semibold text-slate-900">
                   {isBlocked
                     ? 'Bloqueado · Sin permisos'
-                    : isSchemaMissing
-                      ? 'Pendiente de script SQL'
-                      : isError
-                        ? 'Verificación fallida'
-                        : 'En espera · Sin rol asignado'}
+                    : isError
+                      ? 'Verificación fallida'
+                      : 'En espera · Sin rol asignado'}
                 </dd>
               </div>
               {profile?.nombreCompleto && (
@@ -147,9 +138,7 @@ export function PendingAuthorizationScreen({
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <ShieldCheck className="h-4 w-4 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 <span>
-                  {isSchemaMissing
-                    ? 'Ejecuta supabase/seguridad_usuarios_rls.sql y vuelve a comprobar.'
-                    : 'Solicita al administrador que autorice tu cuenta y asigne tu rol.'}
+                  Solicita al administrador que autorice tu cuenta y asigne tu rol.
                 </span>
               </div>
 

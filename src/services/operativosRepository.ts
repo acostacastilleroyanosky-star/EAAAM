@@ -1,4 +1,14 @@
-import { supabase } from './supabaseClient';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { createInitialDistribucionesAuxiliary } from '../data/distribucionesDefaults';
 import type {
   FincimexMovementRecord,
@@ -29,676 +39,700 @@ import type {
   OperationTypeConfig,
   ParameterChangeHistoryEntry,
 } from '../types/grupoElectrogeno';
+import {
+  OperationType,
+  clampStr,
+  db,
+  handleFirestoreError,
+  nonNegativeNum,
+  sanitizeDocId,
+} from './firebaseClient';
 
-function requireSupabase() {
-  if (!supabase) {
-    throw new Error('Supabase no está configurado en el entorno.');
+const COL = {
+  movCombustible: 'movimientos_combustible',
+  movFincimex: 'movimientos_fincimex',
+  autolecturas: 'autolecturas_electricas',
+  distPlanes: 'distribuciones_planes',
+  distAsignaciones: 'distribuciones_asignaciones',
+  distDiarias: 'distribuciones_diarias',
+  distDetalles: 'distribuciones_detalles',
+  otrosAbast: 'otros_abastecimientos',
+  distConfig: 'distribuciones_configuracion',
+  geeGeneradores: 'gee_generadores',
+  geeTiposOp: 'gee_tipos_operacion',
+  geeOperaciones: 'gee_operaciones',
+  geeUneMensual: 'gee_une_mensual',
+} as const;
+
+async function fetchList<T>(
+  collectionName: string,
+  mapper: (id: string, data: Record<string, unknown>) => T,
+  maxDocs = 2000
+): Promise<T[]> {
+  try {
+    const snap = await getDocs(query(collection(db, collectionName), limit(maxDocs)));
+    return snap.docs.map((d) => mapper(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, collectionName);
   }
-  return supabase;
 }
 
-export function isMissingTableError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const code = (error as { code?: string }).code;
-  const message = String((error as { message?: string }).message ?? '');
-  return (
-    code === 'PGRST205' ||
-    code === '42P01' ||
-    message.includes('Could not find the table') ||
-    message.includes('does not exist')
-  );
-}
-
-function formatOpError(error: { message?: string; code?: string }): Error {
-  if (isMissingTableError(error)) {
-    return new Error(
-      'Faltan las tablas operativas en Supabase. Ejecuta el archivo supabase/modulos_operativos.sql en el SQL Editor.'
-    );
+async function commitInChunks(
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>,
+  path: string
+): Promise<void> {
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + CHUNK_SIZE).forEach((fn) => fn(batch));
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
-  if (error.code === '42501') {
-    return new Error(
-      'Permiso denegado por RLS en Supabase. Verifica que hayas iniciado sesión y las políticas estén activas.'
-    );
-  }
-  if (error.code === '23503') {
-    return new Error(
-      'No se puede completar la operación por integridad referencial con otro registro.'
-    );
-  }
-  if (error.code === '23514') {
-    return new Error(`Validación de base de datos rechazada: ${error.message ?? 'CHECK'}`);
-  }
-  return new Error(error.message || 'Error al operar con Supabase.');
 }
 
 // ============================================================================
 // 1. CONTROL DE COMBUSTIBLE
 // ============================================================================
 
-export async function fetchCombustibleSupabase(): Promise<{
+export async function fetchCombustibleDb(): Promise<{
   fuelMovements: FuelMovementRecord[];
   fincimexMovements: FincimexMovementRecord[];
 }> {
-  const client = requireSupabase();
-  const [movRes, finRes] = await Promise.all([
-    client
-      .from('movimientos_combustible')
-      .select('*')
-      .order('fecha', { ascending: true })
-      .order('created_at', { ascending: true }),
-    client
-      .from('movimientos_fincimex')
-      .select('*')
-      .order('fecha', { ascending: true })
-      .order('created_at', { ascending: true }),
+  const [fuelMovements, fincimexMovements] = await Promise.all([
+    fetchList(COL.movCombustible, (id, r): FuelMovementRecord => ({
+      id: String(r.id ?? id),
+      fecha: String(r.fecha ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      tarjetaId: String(r.tarjetaId ?? ''),
+      vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+      choferId: r.choferId ? String(r.choferId) : null,
+      combustibleId: String(r.combustibleId ?? ''),
+      numeroComprobante: String(r.numeroComprobante ?? ''),
+      tipoOperacion: r.tipoOperacion as FuelOperationType,
+      litros: Number(r.litros ?? 0),
+      precioAplicado: Number(r.precioAplicado ?? 0),
+      importeCup: Number(r.importeCup ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+    })),
+    fetchList(COL.movFincimex, (id, r): FincimexMovementRecord => ({
+      id: String(r.id ?? id),
+      cuentaId: String(r.cuentaId ?? ''),
+      fecha: String(r.fecha ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      documento: String(r.documento ?? ''),
+      debito: Number(r.debito ?? 0),
+      credito: Number(r.credito ?? 0),
+      enganchePos: Number(r.enganchePos ?? 0),
+      devoluciones: Number(r.devoluciones ?? 0),
+      otrasEntradas: Number(r.otrasEntradas ?? 0),
+      otrasSalidas: Number(r.otrasSalidas ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+    })),
   ]);
 
-  if (movRes.error) throw formatOpError(movRes.error);
-  if (finRes.error) throw formatOpError(finRes.error);
-
-  const fuelMovements: FuelMovementRecord[] = (movRes.data ?? []).map((r) => ({
-    id: String(r.id),
-    fecha: String(r.fecha),
-    createdAt: String(r.created_at),
-    tarjetaId: String(r.tarjeta_id),
-    vehiculoId: r.vehiculo_id ? String(r.vehiculo_id) : null,
-    choferId: r.chofer_id ? String(r.chofer_id) : null,
-    combustibleId: String(r.combustible_id),
-    numeroComprobante: String(r.numero_comprobante ?? ''),
-    tipoOperacion: r.tipo_operacion as FuelOperationType,
-    litros: Number(r.litros ?? 0),
-    precioAplicado: Number(r.precio_aplicado ?? 0),
-    importeCup: Number(r.importe_cup ?? 0),
-    observaciones: String(r.observaciones ?? ''),
-  }));
-
-  const fincimexMovements: FincimexMovementRecord[] = (finRes.data ?? []).map((r) => ({
-    id: String(r.id),
-    cuentaId: String(r.cuenta_id),
-    fecha: String(r.fecha),
-    createdAt: String(r.created_at),
-    documento: String(r.documento ?? ''),
-    debito: Number(r.debito ?? 0),
-    credito: Number(r.credito ?? 0),
-    enganchePos: Number(r.enganche_pos ?? 0),
-    devoluciones: Number(r.devoluciones ?? 0),
-    otrasEntradas: Number(r.otras_entradas ?? 0),
-    otrasSalidas: Number(r.otras_salidas ?? 0),
-    observaciones: String(r.observaciones ?? ''),
-  }));
+  fuelMovements.sort((a, b) => {
+    const d = a.fecha.localeCompare(b.fecha);
+    return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+  });
+  fincimexMovements.sort((a, b) => {
+    const d = a.fecha.localeCompare(b.fecha);
+    return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+  });
 
   return { fuelMovements, fincimexMovements };
 }
 
-export async function upsertFuelMovementSupabase(record: FuelMovementRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('movimientos_combustible').upsert(
-    {
-      id: record.id,
-      fecha: record.fecha,
-      created_at: record.createdAt,
-      tarjeta_id: record.tarjetaId,
-      vehiculo_id: record.vehiculoId,
-      chofer_id: record.choferId,
-      combustible_id: record.combustibleId,
-      numero_comprobante: record.numeroComprobante,
-      tipo_operacion: record.tipoOperacion,
-      litros: record.litros,
-      precio_aplicado: record.precioAplicado,
-      importe_cup: record.importeCup,
-      observaciones: record.observaciones,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const payload: FuelMovementRecord = {
+    id,
+    fecha: clampStr(record.fecha, 20),
+    createdAt: clampStr(record.createdAt, 64),
+    tarjetaId: sanitizeDocId(record.tarjetaId),
+    vehiculoId: record.vehiculoId ? sanitizeDocId(record.vehiculoId) : null,
+    choferId: record.choferId ? sanitizeDocId(record.choferId) : null,
+    combustibleId: sanitizeDocId(record.combustibleId),
+    numeroComprobante: clampStr(record.numeroComprobante, 80),
+    tipoOperacion: record.tipoOperacion,
+    litros: nonNegativeNum(record.litros),
+    precioAplicado: nonNegativeNum(record.precioAplicado),
+    importeCup: nonNegativeNum(record.importeCup),
+    observaciones: clampStr(record.observaciones, 500),
+  };
+
+  try {
+    await setDoc(doc(db, COL.movCombustible, id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.movCombustible}/${id}`);
+  }
 }
 
-export async function deleteFuelMovementSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('movimientos_combustible').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function deleteFuelMovementDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.movCombustible, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.movCombustible}/${docId}`);
+  }
 }
 
-export async function upsertFincimexMovementSupabase(
-  record: FincimexMovementRecord
-): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('movimientos_fincimex').upsert(
-    {
-      id: record.id,
-      cuenta_id: record.cuentaId,
-      fecha: record.fecha,
-      created_at: record.createdAt,
-      documento: record.documento,
-      debito: record.debito,
-      credito: record.credito,
-      enganche_pos: record.enganchePos,
-      devoluciones: record.devoluciones,
-      otras_entradas: record.otrasEntradas,
-      otras_salidas: record.otrasSalidas,
-      observaciones: record.observaciones,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertFincimexMovementDb(record: FincimexMovementRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const payload: FincimexMovementRecord = {
+    id,
+    cuentaId: sanitizeDocId(record.cuentaId),
+    fecha: clampStr(record.fecha, 20),
+    createdAt: clampStr(record.createdAt, 64),
+    documento: clampStr(record.documento, 100),
+    debito: nonNegativeNum(record.debito),
+    credito: nonNegativeNum(record.credito),
+    enganchePos: nonNegativeNum(record.enganchePos),
+    devoluciones: nonNegativeNum(record.devoluciones),
+    otrasEntradas: nonNegativeNum(record.otrasEntradas),
+    otrasSalidas: nonNegativeNum(record.otrasSalidas),
+    observaciones: clampStr(record.observaciones, 500),
+  };
+
+  try {
+    await setDoc(doc(db, COL.movFincimex, id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.movFincimex}/${id}`);
+  }
 }
 
-export async function deleteFincimexMovementSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('movimientos_fincimex').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function deleteFincimexMovementDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.movFincimex, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.movFincimex}/${docId}`);
+  }
 }
 
 // ============================================================================
 // 2. ELECTRICIDAD (AUTOLECTURAS)
 // ============================================================================
 
-export async function fetchElectricidadSupabase(): Promise<AutolecturaRecord[]> {
-  const client = requireSupabase();
-  const { data, error } = await client
-    .from('autolecturas_electricas')
-    .select('*')
-    .order('fecha', { ascending: true })
-    .order('created_at', { ascending: true });
-
-  if (error) throw formatOpError(error);
-
-  return (data ?? []).map((r) => ({
-    id: String(r.id),
-    servicioId: String(r.servicio_id),
-    fecha: String(r.fecha),
-    createdAt: String(r.created_at),
-    lecturaPico: Number(r.lectura_pico ?? 0),
-    lecturaDia: Number(r.lectura_dia ?? 0),
-    lecturaMadrugada: Number(r.lectura_madrugada ?? 0),
-    lecturaReactivo: Number(r.lectura_reactivo ?? 0),
+export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
+  const readings = await fetchList(COL.autolecturas, (id, r): AutolecturaRecord => ({
+    id: String(r.id ?? id),
+    servicioId: String(r.servicioId ?? ''),
+    fecha: String(r.fecha ?? ''),
+    createdAt: String(r.createdAt ?? ''),
+    lecturaPico: Number(r.lecturaPico ?? 0),
+    lecturaDia: Number(r.lecturaDia ?? 0),
+    lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
+    lecturaReactivo: Number(r.lecturaReactivo ?? 0),
     observaciones: String(r.observaciones ?? ''),
   }));
+
+  readings.sort((a, b) => {
+    const d = a.fecha.localeCompare(b.fecha);
+    return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+  });
+
+  return readings;
 }
 
-export async function upsertAutolecturaSupabase(record: AutolecturaRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('autolecturas_electricas').upsert(
-    {
-      id: record.id,
-      servicio_id: record.servicioId,
-      fecha: record.fecha,
-      created_at: record.createdAt,
-      lectura_pico: record.lecturaPico,
-      lectura_dia: record.lecturaDia,
-      lectura_madrugada: record.lecturaMadrugada,
-      lectura_reactivo: record.lecturaReactivo,
-      observaciones: record.observaciones,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+function buildAutolecturaDoc(record: AutolecturaRecord): AutolecturaRecord {
+  return {
+    id: sanitizeDocId(record.id),
+    servicioId: sanitizeDocId(record.servicioId),
+    fecha: clampStr(record.fecha, 20),
+    createdAt: clampStr(record.createdAt, 64),
+    lecturaPico: nonNegativeNum(record.lecturaPico),
+    lecturaDia: nonNegativeNum(record.lecturaDia),
+    lecturaMadrugada: nonNegativeNum(record.lecturaMadrugada),
+    lecturaReactivo: nonNegativeNum(record.lecturaReactivo),
+    observaciones: clampStr(record.observaciones, 500),
+  };
 }
 
-export async function deleteAutolecturaSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('autolecturas_electricas').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function upsertAutolecturaDb(record: AutolecturaRecord): Promise<void> {
+  const payload = buildAutolecturaDoc(record);
+
+  try {
+    await setDoc(doc(db, COL.autolecturas, payload.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.autolecturas}/${payload.id}`);
+  }
+}
+
+export async function upsertAutolecturasBatchDb(records: AutolecturaRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const ops = records.map((record) => {
+    const payload = buildAutolecturaDoc(record);
+    return (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.autolecturas, payload.id), payload);
+  });
+  await commitInChunks(ops, COL.autolecturas);
+}
+
+export async function deleteAutolecturaDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.autolecturas, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.autolecturas}/${docId}`);
+  }
 }
 
 // ============================================================================
 // 3. DISTRIBUCIONES DE COMBUSTIBLE
 // ============================================================================
 
-export async function fetchDistribucionesSupabase(): Promise<DistribucionesPersistedState> {
-  const client = requireSupabase();
-  const [plansRes, asgRes, distRes, detRes, othRes, cfgRes] = await Promise.all([
-    client.from('distribuciones_planes').select('*').order('year', { ascending: false }),
-    client.from('distribuciones_asignaciones').select('*').order('created_at', { ascending: true }),
-    client.from('distribuciones_diarias').select('*').order('fecha', { ascending: false }),
-    client.from('distribuciones_detalles').select('*').order('fecha', { ascending: true }),
-    client.from('otros_abastecimientos').select('*').order('fecha', { ascending: false }),
-    client.from('distribuciones_configuracion').select('*').eq('id', 'default').maybeSingle(),
+export async function fetchDistribucionesDb(): Promise<DistribucionesPersistedState> {
+  const [plans, assignments, distributions, details, otherSupplies, cfgSnap] = await Promise.all([
+    fetchList(COL.distPlanes, (id, r): FuelPlanRecord => ({
+      id: String(r.id ?? id),
+      codigo: String(r.codigo ?? ''),
+      nombre: String(r.nombre ?? ''),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      combustibleId: String(r.combustibleId ?? ''),
+      cantidadPlanificadaLitros: Number(r.cantidadPlanificadaLitros ?? 0),
+      importePlanificadoCup: Number(r.importePlanificadoCup ?? 0),
+      estado: r.estado as PlanStatus,
+      observaciones: String(r.observaciones ?? ''),
+      modificationHistory: Array.isArray(r.modificationHistory)
+        ? (r.modificationHistory as PlanModificationLog[])
+        : [],
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.distAsignaciones, (id, r): FuelAssignmentRecord => ({
+      id: String(r.id ?? id),
+      planId: String(r.planId ?? ''),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      tarjetaId: String(r.tarjetaId ?? ''),
+      numeroTarjetaSnapshot: String(r.numeroTarjetaSnapshot ?? ''),
+      vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+      choferId: r.choferId ? String(r.choferId) : null,
+      combustibleId: String(r.combustibleId ?? ''),
+      area: String(r.area ?? ''),
+      cantidadAsignadaLitros: Number(r.cantidadAsignadaLitros ?? 0),
+      importeAsignadoCup: Number(r.importeAsignadoCup ?? 0),
+      estado: r.estado as AssignmentStatus,
+      observaciones: String(r.observaciones ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.distDiarias, (id, r): DailyDistributionRecord => ({
+      id: String(r.id ?? id),
+      codigo: String(r.codigo ?? ''),
+      fecha: String(r.fecha ?? ''),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      codigoEntidad: String(r.codigoEntidad ?? ''),
+      nombreEntidad: String(r.nombreEntidad ?? ''),
+      aprobadoPor: String(r.aprobadoPor ?? ''),
+      observaciones: String(r.observaciones ?? ''),
+      estado: r.estado as DistributionDocStatus,
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.distDetalles, (id, r): DailyDistributionDetailRecord => ({
+      id: String(r.id ?? id),
+      distributionId: String(r.distributionId ?? ''),
+      fecha: String(r.fecha ?? ''),
+      tarjetaId: String(r.tarjetaId ?? ''),
+      numeroTarjetaSnapshot: String(r.numeroTarjetaSnapshot ?? ''),
+      vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+      choferId: r.choferId ? String(r.choferId) : null,
+      combustibleId: String(r.combustibleId ?? ''),
+      planId: r.planId ? String(r.planId) : null,
+      assignmentId: r.assignmentId ? String(r.assignmentId) : null,
+      sourceMovementId: r.sourceMovementId ? String(r.sourceMovementId) : null,
+      numeroComprobante: String(r.numeroComprobante ?? ''),
+      origen: r.origen as DistributionDetailOrigin,
+      planLitros: Number(r.planLitros ?? 0),
+      litros: Number(r.litros ?? 0),
+      precioAplicado: Number(r.precioAplicado ?? 0),
+      importeCup: Number(r.importeCup ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.otrosAbast, (id, r): OtherFuelSupplyRecord => ({
+      id: String(r.id ?? id),
+      fecha: String(r.fecha ?? ''),
+      combustibleId: String(r.combustibleId ?? ''),
+      procedimiento: String(r.procedimiento ?? ''),
+      documento: String(r.documento ?? ''),
+      destino: String(r.destino ?? ''),
+      litros: Number(r.litros ?? 0),
+      precioAplicado: Number(r.precioAplicado ?? 0),
+      importeCup: Number(r.importeCup ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    (async () => {
+      try {
+        return await getDoc(doc(db, COL.distConfig, 'default'));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `${COL.distConfig}/default`);
+      }
+    })(),
   ]);
 
-  const firstError =
-    plansRes.error ??
-    asgRes.error ??
-    distRes.error ??
-    detRes.error ??
-    othRes.error ??
-    cfgRes.error;
-  if (firstError) throw formatOpError(firstError);
-
   const defaultsAux = createInitialDistribucionesAuxiliary();
-  const cfgRow = cfgRes.data;
+  const cfgRow = cfgSnap.exists() ? cfgSnap.data() : null;
   const auxiliary: DistribucionesAuxiliaryCatalogs = cfgRow
     ? {
-        codigoEntidad: String(cfgRow.codigo_entidad ?? defaultsAux.codigoEntidad),
-        nombreEntidad: String(cfgRow.nombre_entidad ?? defaultsAux.nombreEntidad),
-        aprobadoPorDefault: String(cfgRow.aprobado_por_default ?? defaultsAux.aprobadoPorDefault),
-        excluirTarjetasReservaEnDiaria: Boolean(cfgRow.excluir_tarjetas_reserva_en_diaria),
-        excluirSinVehiculoOperativoEnDiaria: Boolean(
-          cfgRow.excluir_sin_vehiculo_operativo_en_diaria
-        ),
+        codigoEntidad: String(cfgRow.codigoEntidad ?? defaultsAux.codigoEntidad),
+        nombreEntidad: String(cfgRow.nombreEntidad ?? defaultsAux.nombreEntidad),
+        aprobadoPorDefault: String(cfgRow.aprobadoPorDefault ?? defaultsAux.aprobadoPorDefault),
+        excluirTarjetasReservaEnDiaria: Boolean(cfgRow.excluirTarjetasReservaEnDiaria),
+        excluirSinVehiculoOperativoEnDiaria: Boolean(cfgRow.excluirSinVehiculoOperativoEnDiaria),
         fuelSlotMappings:
-          cfgRow.fuel_slot_mappings && typeof cfgRow.fuel_slot_mappings === 'object'
-            ? (cfgRow.fuel_slot_mappings as DistribucionesAuxiliaryCatalogs['fuelSlotMappings'])
+          cfgRow.fuelSlotMappings && typeof cfgRow.fuelSlotMappings === 'object'
+            ? (cfgRow.fuelSlotMappings as DistribucionesAuxiliaryCatalogs['fuelSlotMappings'])
             : defaultsAux.fuelSlotMappings,
-        procedimientosAbastecimiento: Array.isArray(cfgRow.procedimientos_abastecimiento)
-          ? (cfgRow.procedimientos_abastecimiento as string[])
+        procedimientosAbastecimiento: Array.isArray(cfgRow.procedimientosAbastecimiento)
+          ? (cfgRow.procedimientosAbastecimiento as string[])
           : defaultsAux.procedimientosAbastecimiento,
       }
     : defaultsAux;
 
+  plans.sort((a, b) => b.year - a.year || b.month - a.month);
+  assignments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  distributions.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  details.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  otherSupplies.sort((a, b) => b.fecha.localeCompare(a.fecha));
+
   return {
     version: 1,
-    plans: (plansRes.data ?? []).map(
-      (r): FuelPlanRecord => ({
-        id: String(r.id),
-        codigo: String(r.codigo),
-        nombre: String(r.nombre),
-        year: Number(r.year),
-        month: Number(r.month),
-        combustibleId: String(r.combustible_id),
-        cantidadPlanificadaLitros: Number(r.cantidad_planificada_litros ?? 0),
-        importePlanificadoCup: Number(r.importe_planificado_cup ?? 0),
-        estado: r.estado as PlanStatus,
-        observaciones: String(r.observaciones ?? ''),
-        modificationHistory: Array.isArray(r.modification_history)
-          ? (r.modification_history as PlanModificationLog[])
-          : [],
-        createdAt: String(r.created_at),
-        createdBy: String(r.created_by ?? ''),
-        updatedAt: String(r.updated_at),
-        updatedBy: String(r.updated_by ?? ''),
-      })
-    ),
-    assignments: (asgRes.data ?? []).map(
-      (r): FuelAssignmentRecord => ({
-        id: String(r.id),
-        planId: String(r.plan_id),
-        year: Number(r.year),
-        month: Number(r.month),
-        tarjetaId: String(r.tarjeta_id),
-        numeroTarjetaSnapshot: String(r.numero_tarjeta_snapshot),
-        vehiculoId: r.vehiculo_id ? String(r.vehiculo_id) : null,
-        choferId: r.chofer_id ? String(r.chofer_id) : null,
-        combustibleId: String(r.combustible_id),
-        area: String(r.area ?? ''),
-        cantidadAsignadaLitros: Number(r.cantidad_asignada_litros ?? 0),
-        importeAsignadoCup: Number(r.importe_asignado_cup ?? 0),
-        estado: r.estado as AssignmentStatus,
-        observaciones: String(r.observaciones ?? ''),
-        createdAt: String(r.created_at),
-        createdBy: String(r.created_by ?? ''),
-        updatedAt: String(r.updated_at),
-        updatedBy: String(r.updated_by ?? ''),
-      })
-    ),
-    distributions: (distRes.data ?? []).map(
-      (r): DailyDistributionRecord => ({
-        id: String(r.id),
-        codigo: String(r.codigo),
-        fecha: String(r.fecha),
-        year: Number(r.year),
-        month: Number(r.month),
-        codigoEntidad: String(r.codigo_entidad ?? ''),
-        nombreEntidad: String(r.nombre_entidad ?? ''),
-        aprobadoPor: String(r.aprobado_por ?? ''),
-        observaciones: String(r.observaciones ?? ''),
-        estado: r.estado as DistributionDocStatus,
-        createdAt: String(r.created_at),
-        createdBy: String(r.created_by ?? ''),
-        updatedAt: String(r.updated_at),
-        updatedBy: String(r.updated_by ?? ''),
-      })
-    ),
-    details: (detRes.data ?? []).map(
-      (r): DailyDistributionDetailRecord => ({
-        id: String(r.id),
-        distributionId: String(r.distribution_id),
-        fecha: String(r.fecha),
-        tarjetaId: String(r.tarjeta_id),
-        numeroTarjetaSnapshot: String(r.numero_tarjeta_snapshot),
-        vehiculoId: r.vehiculo_id ? String(r.vehiculo_id) : null,
-        choferId: r.chofer_id ? String(r.chofer_id) : null,
-        combustibleId: String(r.combustible_id),
-        planId: r.plan_id ? String(r.plan_id) : null,
-        assignmentId: r.assignment_id ? String(r.assignment_id) : null,
-        sourceMovementId: r.source_movement_id ? String(r.source_movement_id) : null,
-        numeroComprobante: String(r.numero_comprobante ?? ''),
-        origen: r.origen as DistributionDetailOrigin,
-        planLitros: Number(r.plan_litros ?? 0),
-        litros: Number(r.litros ?? 0),
-        precioAplicado: Number(r.precio_aplicado ?? 0),
-        importeCup: Number(r.importe_cup ?? 0),
-        observaciones: String(r.observaciones ?? ''),
-        createdAt: String(r.created_at),
-        createdBy: String(r.created_by ?? ''),
-        updatedAt: String(r.updated_at),
-        updatedBy: String(r.updated_by ?? ''),
-      })
-    ),
-    otherSupplies: (othRes.data ?? []).map(
-      (r): OtherFuelSupplyRecord => ({
-        id: String(r.id),
-        fecha: String(r.fecha),
-        combustibleId: String(r.combustible_id),
-        procedimiento: String(r.procedimiento),
-        documento: String(r.documento ?? ''),
-        destino: String(r.destino ?? ''),
-        litros: Number(r.litros ?? 0),
-        precioAplicado: Number(r.precio_aplicado ?? 0),
-        importeCup: Number(r.importe_cup ?? 0),
-        observaciones: String(r.observaciones ?? ''),
-        createdAt: String(r.created_at),
-        createdBy: String(r.created_by ?? ''),
-        updatedAt: String(r.updated_at),
-        updatedBy: String(r.updated_by ?? ''),
-      })
-    ),
+    plans,
+    assignments,
+    distributions,
+    details,
+    otherSupplies,
     auxiliary,
   };
 }
 
-function mapPlanRow(record: FuelPlanRecord) {
+function buildPlanDoc(record: FuelPlanRecord): FuelPlanRecord {
   return {
-    id: record.id,
-    codigo: record.codigo,
-    nombre: record.nombre,
-    year: record.year,
-    month: record.month,
-    combustible_id: record.combustibleId,
-    cantidad_planificada_litros: record.cantidadPlanificadaLitros,
-    importe_planificado_cup: record.importePlanificadoCup,
+    id: sanitizeDocId(record.id),
+    codigo: clampStr(record.codigo, 60),
+    nombre: clampStr(record.nombre, 160),
+    year: Number(record.year),
+    month: Number(record.month),
+    combustibleId: sanitizeDocId(record.combustibleId),
+    cantidadPlanificadaLitros: nonNegativeNum(record.cantidadPlanificadaLitros),
+    importePlanificadoCup: nonNegativeNum(record.importePlanificadoCup),
     estado: record.estado,
-    observaciones: record.observaciones,
-    modification_history: record.modificationHistory,
-    created_at: record.createdAt,
-    created_by: record.createdBy,
-    updated_at: record.updatedAt,
-    updated_by: record.updatedBy,
+    observaciones: clampStr(record.observaciones, 500),
+    modificationHistory: (record.modificationHistory ?? []).slice(-200),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
   };
 }
 
-function mapAssignmentRow(record: FuelAssignmentRecord) {
+function buildAssignmentDoc(record: FuelAssignmentRecord): FuelAssignmentRecord {
   return {
-    id: record.id,
-    plan_id: record.planId,
-    year: record.year,
-    month: record.month,
-    tarjeta_id: record.tarjetaId,
-    numero_tarjeta_snapshot: record.numeroTarjetaSnapshot,
-    vehiculo_id: record.vehiculoId,
-    chofer_id: record.choferId,
-    combustible_id: record.combustibleId,
-    area: record.area,
-    cantidad_asignada_litros: record.cantidadAsignadaLitros,
-    importe_asignado_cup: record.importeAsignadoCup,
+    id: sanitizeDocId(record.id),
+    planId: sanitizeDocId(record.planId),
+    year: Number(record.year),
+    month: Number(record.month),
+    tarjetaId: sanitizeDocId(record.tarjetaId),
+    numeroTarjetaSnapshot: clampStr(record.numeroTarjetaSnapshot, 60),
+    vehiculoId: record.vehiculoId ? sanitizeDocId(record.vehiculoId) : null,
+    choferId: record.choferId ? sanitizeDocId(record.choferId) : null,
+    combustibleId: sanitizeDocId(record.combustibleId),
+    area: clampStr(record.area, 120),
+    cantidadAsignadaLitros: nonNegativeNum(record.cantidadAsignadaLitros),
+    importeAsignadoCup: nonNegativeNum(record.importeAsignadoCup),
     estado: record.estado,
-    observaciones: record.observaciones,
-    created_at: record.createdAt,
-    created_by: record.createdBy,
-    updated_at: record.updatedAt,
-    updated_by: record.updatedBy,
+    observaciones: clampStr(record.observaciones, 500),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
   };
 }
 
-function mapDistributionRow(record: DailyDistributionRecord) {
+function buildDistributionDoc(record: DailyDistributionRecord): DailyDistributionRecord {
   return {
-    id: record.id,
-    codigo: record.codigo,
-    fecha: record.fecha,
-    year: record.year,
-    month: record.month,
-    codigo_entidad: record.codigoEntidad,
-    nombre_entidad: record.nombreEntidad,
-    aprobado_por: record.aprobadoPor,
-    observaciones: record.observaciones,
+    id: sanitizeDocId(record.id),
+    codigo: clampStr(record.codigo, 60),
+    fecha: clampStr(record.fecha, 20),
+    year: Number(record.year),
+    month: Number(record.month),
+    codigoEntidad: clampStr(record.codigoEntidad, 60),
+    nombreEntidad: clampStr(record.nombreEntidad, 160),
+    aprobadoPor: clampStr(record.aprobadoPor, 150),
+    observaciones: clampStr(record.observaciones, 500),
     estado: record.estado,
-    created_at: record.createdAt,
-    created_by: record.createdBy,
-    updated_at: record.updatedAt,
-    updated_by: record.updatedBy,
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
   };
 }
 
-function mapDetailRow(record: DailyDistributionDetailRecord) {
+function buildDetailDoc(record: DailyDistributionDetailRecord): DailyDistributionDetailRecord {
   return {
-    id: record.id,
-    distribution_id: record.distributionId,
-    fecha: record.fecha,
-    tarjeta_id: record.tarjetaId,
-    numero_tarjeta_snapshot: record.numeroTarjetaSnapshot,
-    vehiculo_id: record.vehiculoId,
-    chofer_id: record.choferId,
-    combustible_id: record.combustibleId,
-    plan_id: record.planId,
-    assignment_id: record.assignmentId,
-    source_movement_id: record.sourceMovementId,
-    numero_comprobante: record.numeroComprobante,
+    id: sanitizeDocId(record.id),
+    distributionId: sanitizeDocId(record.distributionId),
+    fecha: clampStr(record.fecha, 20),
+    tarjetaId: sanitizeDocId(record.tarjetaId),
+    numeroTarjetaSnapshot: clampStr(record.numeroTarjetaSnapshot, 60),
+    vehiculoId: record.vehiculoId ? sanitizeDocId(record.vehiculoId) : null,
+    choferId: record.choferId ? sanitizeDocId(record.choferId) : null,
+    combustibleId: sanitizeDocId(record.combustibleId),
+    planId: record.planId ? sanitizeDocId(record.planId) : null,
+    assignmentId: record.assignmentId ? sanitizeDocId(record.assignmentId) : null,
+    sourceMovementId: record.sourceMovementId ? sanitizeDocId(record.sourceMovementId) : null,
+    numeroComprobante: clampStr(record.numeroComprobante, 80),
     origen: record.origen,
-    plan_litros: record.planLitros,
-    litros: record.litros,
-    precio_aplicado: record.precioAplicado,
-    importe_cup: record.importeCup,
-    observaciones: record.observaciones,
-    created_at: record.createdAt,
-    created_by: record.createdBy,
-    updated_at: record.updatedAt,
-    updated_by: record.updatedBy,
+    planLitros: nonNegativeNum(record.planLitros),
+    litros: nonNegativeNum(record.litros),
+    precioAplicado: nonNegativeNum(record.precioAplicado),
+    importeCup: nonNegativeNum(record.importeCup),
+    observaciones: clampStr(record.observaciones, 500),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
   };
 }
 
-export async function upsertPlanSupabase(record: FuelPlanRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client
-    .from('distribuciones_planes')
-    .upsert(mapPlanRow(record), { onConflict: 'id' });
-  if (error) throw formatOpError(error);
-}
-
-export async function deletePlanSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('distribuciones_planes').delete().eq('id', id);
-  if (error) throw formatOpError(error);
-}
-
-export async function upsertAssignmentSupabase(record: FuelAssignmentRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client
-    .from('distribuciones_asignaciones')
-    .upsert(mapAssignmentRow(record), { onConflict: 'id' });
-  if (error) throw formatOpError(error);
-}
-
-export async function deleteAssignmentSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('distribuciones_asignaciones').delete().eq('id', id);
-  if (error) throw formatOpError(error);
-}
-
-export async function upsertDailyDistributionWithDetailsSupabase(
-  distribution: DailyDistributionRecord,
-  detailsToUpsert: DailyDistributionDetailRecord[]
-): Promise<void> {
-  const client = requireSupabase();
-  const { error: distErr } = await client
-    .from('distribuciones_diarias')
-    .upsert(mapDistributionRow(distribution), { onConflict: 'id' });
-  if (distErr) throw formatOpError(distErr);
-
-  if (detailsToUpsert.length > 0) {
-    const { error: detErr } = await client
-      .from('distribuciones_detalles')
-      .upsert(detailsToUpsert.map(mapDetailRow), { onConflict: 'id' });
-    if (detErr) throw formatOpError(detErr);
+export async function upsertPlanDb(record: FuelPlanRecord): Promise<void> {
+  const payload = buildPlanDoc(record);
+  try {
+    await setDoc(doc(db, COL.distPlanes, payload.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.distPlanes}/${payload.id}`);
   }
 }
 
-export async function deleteDistributionDetailSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('distribuciones_detalles').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function deletePlanDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.distPlanes, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.distPlanes}/${docId}`);
+  }
 }
 
-export async function upsertOtherSupplySupabase(record: OtherFuelSupplyRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('otros_abastecimientos').upsert(
-    {
-      id: record.id,
-      fecha: record.fecha,
-      combustible_id: record.combustibleId,
-      procedimiento: record.procedimiento,
-      documento: record.documento,
-      destino: record.destino,
-      litros: record.litros,
-      precio_aplicado: record.precioAplicado,
-      importe_cup: record.importeCup,
-      observaciones: record.observaciones,
-      created_at: record.createdAt,
-      created_by: record.createdBy,
-      updated_at: record.updatedAt,
-      updated_by: record.updatedBy,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertAssignmentDb(record: FuelAssignmentRecord): Promise<void> {
+  const payload = buildAssignmentDoc(record);
+  try {
+    await setDoc(doc(db, COL.distAsignaciones, payload.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.distAsignaciones}/${payload.id}`);
+  }
 }
 
-export async function deleteOtherSupplySupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('otros_abastecimientos').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function deleteAssignmentDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.distAsignaciones, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.distAsignaciones}/${docId}`);
+  }
 }
 
-export async function saveDistribucionesAuxSupabase(
+export async function upsertDailyDistributionWithDetailsDb(
+  distribution: DailyDistributionRecord,
+  detailsToUpsert: DailyDistributionDetailRecord[]
+): Promise<void> {
+  const distDoc = buildDistributionDoc(distribution);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+    (batch) => batch.set(doc(db, COL.distDiarias, distDoc.id), distDoc),
+    ...detailsToUpsert.map((d) => {
+      const detDoc = buildDetailDoc(d);
+      return (batch: ReturnType<typeof writeBatch>) =>
+        batch.set(doc(db, COL.distDetalles, detDoc.id), detDoc);
+    }),
+  ];
+  await commitInChunks(ops, `${COL.distDiarias}/${distDoc.id}`);
+}
+
+export async function deleteDistributionDetailDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.distDetalles, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.distDetalles}/${docId}`);
+  }
+}
+
+export async function upsertOtherSupplyDb(record: OtherFuelSupplyRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const payload: OtherFuelSupplyRecord = {
+    id,
+    fecha: clampStr(record.fecha, 20),
+    combustibleId: sanitizeDocId(record.combustibleId),
+    procedimiento: clampStr(record.procedimiento, 120),
+    documento: clampStr(record.documento, 100),
+    destino: clampStr(record.destino, 160),
+    litros: nonNegativeNum(record.litros),
+    precioAplicado: nonNegativeNum(record.precioAplicado),
+    importeCup: nonNegativeNum(record.importeCup),
+    observaciones: clampStr(record.observaciones, 500),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
+  };
+
+  try {
+    await setDoc(doc(db, COL.otrosAbast, id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.otrosAbast}/${id}`);
+  }
+}
+
+export async function deleteOtherSupplyDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.otrosAbast, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.otrosAbast}/${docId}`);
+  }
+}
+
+export async function saveDistribucionesAuxDb(
   auxiliary: DistribucionesAuxiliaryCatalogs
 ): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('distribuciones_configuracion').upsert(
-    {
-      id: 'default',
-      codigo_entidad: auxiliary.codigoEntidad,
-      nombre_entidad: auxiliary.nombreEntidad,
-      aprobado_por_default: auxiliary.aprobadoPorDefault,
-      excluir_tarjetas_reserva_en_diaria: auxiliary.excluirTarjetasReservaEnDiaria,
-      excluir_sin_vehiculo_operativo_en_diaria: auxiliary.excluirSinVehiculoOperativoEnDiaria,
-      fuel_slot_mappings: auxiliary.fuelSlotMappings,
-      procedimientos_abastecimiento: auxiliary.procedimientosAbastecimiento,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+  const payload = {
+    id: 'default',
+    codigoEntidad: clampStr(auxiliary.codigoEntidad, 60),
+    nombreEntidad: clampStr(auxiliary.nombreEntidad, 160),
+    aprobadoPorDefault: clampStr(auxiliary.aprobadoPorDefault, 150),
+    excluirTarjetasReservaEnDiaria: Boolean(auxiliary.excluirTarjetasReservaEnDiaria),
+    excluirSinVehiculoOperativoEnDiaria: Boolean(auxiliary.excluirSinVehiculoOperativoEnDiaria),
+    fuelSlotMappings: auxiliary.fuelSlotMappings ?? {},
+    procedimientosAbastecimiento: (auxiliary.procedimientosAbastecimiento ?? [])
+      .map((s) => clampStr(s, 120))
+      .slice(0, 50),
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await setDoc(doc(db, COL.distConfig, 'default'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.distConfig}/default`);
+  }
 }
 
-export async function importDistribucionesBatchSupabase(batch: {
+export async function importDistribucionesBatchDb(batchData: {
   plans: FuelPlanRecord[];
   assignments: FuelAssignmentRecord[];
   distributions: DailyDistributionRecord[];
   details: DailyDistributionDetailRecord[];
 }): Promise<void> {
-  const client = requireSupabase();
-  if (batch.plans.length > 0) {
-    const { error } = await client
-      .from('distribuciones_planes')
-      .upsert(batch.plans.map(mapPlanRow), { onConflict: 'id' });
-    if (error) throw formatOpError(error);
-  }
-  if (batch.assignments.length > 0) {
-    const { error } = await client
-      .from('distribuciones_asignaciones')
-      .upsert(batch.assignments.map(mapAssignmentRow), { onConflict: 'id' });
-    if (error) throw formatOpError(error);
-  }
-  if (batch.distributions.length > 0) {
-    const { error } = await client
-      .from('distribuciones_diarias')
-      .upsert(batch.distributions.map(mapDistributionRow), { onConflict: 'id' });
-    if (error) throw formatOpError(error);
-  }
-  if (batch.details.length > 0) {
-    const { error } = await client
-      .from('distribuciones_detalles')
-      .upsert(batch.details.map(mapDetailRow), { onConflict: 'id' });
-    if (error) throw formatOpError(error);
-  }
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+    ...batchData.plans.map((p) => {
+      const d = buildPlanDoc(p);
+      return (b: ReturnType<typeof writeBatch>) => b.set(doc(db, COL.distPlanes, d.id), d);
+    }),
+    ...batchData.assignments.map((a) => {
+      const d = buildAssignmentDoc(a);
+      return (b: ReturnType<typeof writeBatch>) => b.set(doc(db, COL.distAsignaciones, d.id), d);
+    }),
+    ...batchData.distributions.map((dist) => {
+      const d = buildDistributionDoc(dist);
+      return (b: ReturnType<typeof writeBatch>) => b.set(doc(db, COL.distDiarias, d.id), d);
+    }),
+    ...batchData.details.map((det) => {
+      const d = buildDetailDoc(det);
+      return (b: ReturnType<typeof writeBatch>) => b.set(doc(db, COL.distDetalles, d.id), d);
+    }),
+  ];
+
+  await commitInChunks(ops, COL.distPlanes);
 }
 
 // ============================================================================
 // 4. GRUPO ELECTRÓGENO (GEE)
 // ============================================================================
 
-export async function fetchGrupoElectrogenoSupabase(): Promise<GrupoElectrogenoPersistedState> {
-  const client = requireSupabase();
-  const [genRes, typesRes, opsRes, uneRes] = await Promise.all([
-    client.from('gee_generadores').select('*').order('idgee', { ascending: true }),
-    client.from('gee_tipos_operacion').select('*').order('codigo', { ascending: true }),
-    client.from('gee_operaciones').select('*').order('fecha', { ascending: true }),
-    client.from('gee_une_mensual').select('*').order('year', { ascending: false }),
+export async function fetchGrupoElectrogenoDb(): Promise<GrupoElectrogenoPersistedState> {
+  const [generators, operationTypes, operations, uneMonthly] = await Promise.all([
+    fetchList(COL.geeGeneradores, (id, r): GeneratorRecord => ({
+      id: String(r.id ?? id),
+      provincia: String(r.provincia ?? ''),
+      municipio: String(r.municipio ?? ''),
+      organismo: String(r.organismo ?? ''),
+      empresa: String(r.empresa ?? ''),
+      entidadObjetivo: String(r.entidadObjetivo ?? ''),
+      marca: String(r.marca ?? ''),
+      capacidadKva: Number(r.capacidadKva ?? 0),
+      idgee: String(r.idgee ?? ''),
+      estado: r.estado as GeneratorRecord['estado'],
+      parameters: (r.parameters ?? {}) as GeneratorParameters,
+      parameterHistory: Array.isArray(r.parameterHistory)
+        ? (r.parameterHistory as ParameterChangeHistoryEntry[])
+        : [],
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.geeTiposOp, (id, r): OperationTypeConfig => ({
+      codigo: String(r.codigo ?? id),
+      descripcion: String(r.descripcion ?? ''),
+      protectedCode: Boolean(r.protectedCode),
+    })),
+    fetchList(COL.geeOperaciones, (id, r): GeneratorOperationRecord => ({
+      id: String(r.id ?? id),
+      generatorId: String(r.generatorId ?? ''),
+      fecha: String(r.fecha ?? ''),
+      tipoOperacion: String(r.tipoOperacion ?? ''),
+      horaInicial: String(r.horaInicial ?? ''),
+      horaFinal: String(r.horaFinal ?? ''),
+      horometroInicial: Number(r.horometroInicial ?? 0),
+      horometroFinal: Number(r.horometroFinal ?? 0),
+      combustibleAbastecido: Number(r.combustibleAbastecido ?? 0),
+      combustibleConsumido: Number(r.combustibleConsumido ?? 0),
+      existenciaInicialManual:
+        r.existenciaInicialManual === null || r.existenciaInicialManual === undefined
+          ? null
+          : Number(r.existenciaInicialManual),
+      coeficienteEnergiaAplicado: Number(r.coeficienteEnergiaAplicado ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+      firmaSupervisor: String(r.firmaSupervisor ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.geeUneMensual, (id, r): GeneratorUneMonthlyRecord => ({
+      id: String(r.id ?? id),
+      generatorId: String(r.generatorId ?? ''),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      combustibleCertificadoUne: Number(r.combustibleCertificadoUne ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
   ]);
 
-  const firstError = genRes.error ?? typesRes.error ?? opsRes.error ?? uneRes.error;
-  if (firstError) throw formatOpError(firstError);
-
-  const generators: GeneratorRecord[] = (genRes.data ?? []).map((r) => ({
-    id: String(r.id),
-    provincia: String(r.provincia),
-    municipio: String(r.municipio),
-    organismo: String(r.organismo),
-    empresa: String(r.empresa),
-    entidadObjetivo: String(r.entidad_objetivo),
-    marca: String(r.marca),
-    capacidadKva: Number(r.capacidad_kva ?? 0),
-    idgee: String(r.idgee),
-    estado: r.estado as GeneratorRecord['estado'],
-    parameters: (r.parameters ?? {}) as GeneratorParameters,
-    parameterHistory: Array.isArray(r.parameter_history)
-      ? (r.parameter_history as ParameterChangeHistoryEntry[])
-      : [],
-    createdAt: String(r.created_at),
-    createdBy: String(r.created_by ?? ''),
-    updatedAt: String(r.updated_at),
-    updatedBy: String(r.updated_by ?? ''),
-  }));
-
-  const operationTypes: OperationTypeConfig[] = (typesRes.data ?? []).map((r) => ({
-    codigo: String(r.codigo),
-    descripcion: String(r.descripcion ?? ''),
-    protectedCode: Boolean(r.protected_code),
-  }));
-
-  const operations: GeneratorOperationRecord[] = (opsRes.data ?? []).map((r) => ({
-    id: String(r.id),
-    generatorId: String(r.generator_id),
-    fecha: String(r.fecha),
-    tipoOperacion: String(r.tipo_operacion),
-    horaInicial: String(r.hora_inicial ?? ''),
-    horaFinal: String(r.hora_final ?? ''),
-    horometroInicial: Number(r.horometro_inicial ?? 0),
-    horometroFinal: Number(r.horometro_final ?? 0),
-    combustibleAbastecido: Number(r.combustible_abastecido ?? 0),
-    combustibleConsumido: Number(r.combustible_consumido ?? 0),
-    existenciaInicialManual:
-      r.existencia_inicial_manual === null || r.existencia_inicial_manual === undefined
-        ? null
-        : Number(r.existencia_inicial_manual),
-    coeficienteEnergiaAplicado: Number(r.coeficiente_energia_aplicado ?? 0),
-    observaciones: String(r.observaciones ?? ''),
-    firmaSupervisor: String(r.firma_supervisor ?? ''),
-    createdAt: String(r.created_at),
-    createdBy: String(r.created_by ?? ''),
-    updatedAt: String(r.updated_at),
-    updatedBy: String(r.updated_by ?? ''),
-  }));
-
-  const uneMonthly: GeneratorUneMonthlyRecord[] = (uneRes.data ?? []).map((r) => ({
-    id: String(r.id),
-    generatorId: String(r.generator_id),
-    year: Number(r.year),
-    month: Number(r.month),
-    combustibleCertificadoUne: Number(r.combustible_certificado_une ?? 0),
-    observaciones: String(r.observaciones ?? ''),
-    updatedAt: String(r.updated_at),
-    updatedBy: String(r.updated_by ?? ''),
-  }));
+  generators.sort((a, b) => a.idgee.localeCompare(b.idgee, 'es'));
+  operationTypes.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es'));
+  operations.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  uneMonthly.sort((a, b) => b.year - a.year || b.month - a.month);
 
   return {
     version: 1,
@@ -711,126 +745,121 @@ export async function fetchGrupoElectrogenoSupabase(): Promise<GrupoElectrogenoP
   };
 }
 
-export async function upsertGeneratorSupabase(record: GeneratorRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('gee_generadores').upsert(
-    {
-      id: record.id,
-      provincia: record.provincia,
-      municipio: record.municipio,
-      organismo: record.organismo,
-      empresa: record.empresa,
-      entidad_objetivo: record.entidadObjetivo,
-      marca: record.marca,
-      capacidad_kva: record.capacidadKva,
-      idgee: record.idgee,
-      estado: record.estado,
-      parameters: record.parameters,
-      parameter_history: record.parameterHistory,
-      created_at: record.createdAt,
-      created_by: record.createdBy,
-      updated_at: record.updatedAt,
-      updated_by: record.updatedBy,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertGeneratorDb(record: GeneratorRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const payload: GeneratorRecord = {
+    id,
+    provincia: clampStr(record.provincia, 80),
+    municipio: clampStr(record.municipio, 80),
+    organismo: clampStr(record.organismo, 120),
+    empresa: clampStr(record.empresa, 120),
+    entidadObjetivo: clampStr(record.entidadObjetivo, 120),
+    marca: clampStr(record.marca, 80),
+    capacidadKva: nonNegativeNum(record.capacidadKva),
+    idgee: clampStr(record.idgee, 60),
+    estado: record.estado,
+    parameters: record.parameters,
+    parameterHistory: (record.parameterHistory ?? []).slice(-200),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
+  };
+
+  try {
+    await setDoc(doc(db, COL.geeGeneradores, id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.geeGeneradores}/${id}`);
+  }
 }
 
-export async function upsertOperationTypeSupabase(record: OperationTypeConfig): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('gee_tipos_operacion').upsert(
-    {
-      codigo: record.codigo,
-      descripcion: record.descripcion,
-      protected_code: record.protectedCode,
-    },
-    { onConflict: 'codigo' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertOperationTypeDb(record: OperationTypeConfig): Promise<void> {
+  const cleanCode = sanitizeDocId(record.codigo);
+  const payload: OperationTypeConfig = {
+    codigo: cleanCode,
+    descripcion: clampStr(record.descripcion, 200),
+    protectedCode: Boolean(record.protectedCode),
+  };
+
+  try {
+    await setDoc(doc(db, COL.geeTiposOp, cleanCode), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.geeTiposOp}/${cleanCode}`);
+  }
 }
 
-export async function upsertGeneratorOperationSupabase(
-  record: GeneratorOperationRecord
-): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('gee_operaciones').upsert(
-    {
-      id: record.id,
-      generator_id: record.generatorId,
-      fecha: record.fecha,
-      tipo_operacion: record.tipoOperacion,
-      hora_inicial: record.horaInicial,
-      hora_final: record.horaFinal,
-      horometro_inicial: record.horometroInicial,
-      horometro_final: record.horometroFinal,
-      combustible_abastecido: record.combustibleAbastecido,
-      combustible_consumido: record.combustibleConsumido,
-      existencia_inicial_manual: record.existenciaInicialManual ?? null,
-      coeficiente_energia_aplicado: record.coeficienteEnergiaAplicado,
-      observaciones: record.observaciones,
-      firma_supervisor: record.firmaSupervisor,
-      created_at: record.createdAt,
-      created_by: record.createdBy,
-      updated_at: record.updatedAt,
-      updated_by: record.updatedBy,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+function buildGeeOperationDoc(record: GeneratorOperationRecord): GeneratorOperationRecord {
+  return {
+    id: sanitizeDocId(record.id),
+    generatorId: sanitizeDocId(record.generatorId),
+    fecha: clampStr(record.fecha, 20),
+    tipoOperacion: sanitizeDocId(record.tipoOperacion),
+    horaInicial: clampStr(record.horaInicial, 16),
+    horaFinal: clampStr(record.horaFinal, 16),
+    horometroInicial: nonNegativeNum(record.horometroInicial),
+    horometroFinal: nonNegativeNum(record.horometroFinal),
+    combustibleAbastecido: nonNegativeNum(record.combustibleAbastecido),
+    combustibleConsumido: nonNegativeNum(record.combustibleConsumido),
+    existenciaInicialManual:
+      record.existenciaInicialManual === null || record.existenciaInicialManual === undefined
+        ? null
+        : Number(record.existenciaInicialManual),
+    coeficienteEnergiaAplicado: nonNegativeNum(record.coeficienteEnergiaAplicado),
+    observaciones: clampStr(record.observaciones, 500),
+    firmaSupervisor: clampStr(record.firmaSupervisor, 150),
+    createdAt: clampStr(record.createdAt, 64),
+    createdBy: clampStr(record.createdBy, 150),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
+  };
 }
 
-export async function upsertGeneratorOperationsBatchSupabase(
+export async function upsertGeneratorOperationDb(record: GeneratorOperationRecord): Promise<void> {
+  const payload = buildGeeOperationDoc(record);
+  try {
+    await setDoc(doc(db, COL.geeOperaciones, payload.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.geeOperaciones}/${payload.id}`);
+  }
+}
+
+export async function upsertGeneratorOperationsBatchDb(
   records: GeneratorOperationRecord[]
 ): Promise<void> {
   if (records.length === 0) return;
-  const client = requireSupabase();
-  const { error } = await client.from('gee_operaciones').upsert(
-    records.map((record) => ({
-      id: record.id,
-      generator_id: record.generatorId,
-      fecha: record.fecha,
-      tipo_operacion: record.tipoOperacion,
-      hora_inicial: record.horaInicial,
-      hora_final: record.horaFinal,
-      horometro_inicial: record.horometroInicial,
-      horometro_final: record.horometroFinal,
-      combustible_abastecido: record.combustibleAbastecido,
-      combustible_consumido: record.combustibleConsumido,
-      existencia_inicial_manual: record.existenciaInicialManual ?? null,
-      coeficiente_energia_aplicado: record.coeficienteEnergiaAplicado,
-      observaciones: record.observaciones,
-      firma_supervisor: record.firmaSupervisor,
-      created_at: record.createdAt,
-      created_by: record.createdBy,
-      updated_at: record.updatedAt,
-      updated_by: record.updatedBy,
-    })),
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+  const ops = records.map((record) => {
+    const docData = buildGeeOperationDoc(record);
+    return (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.geeOperaciones, docData.id), docData);
+  });
+  await commitInChunks(ops, COL.geeOperaciones);
 }
 
-export async function deleteGeneratorOperationSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('gee_operaciones').delete().eq('id', id);
-  if (error) throw formatOpError(error);
+export async function deleteGeneratorOperationDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.geeOperaciones, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.geeOperaciones}/${docId}`);
+  }
 }
 
-export async function upsertUneMonthlySupabase(record: GeneratorUneMonthlyRecord): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('gee_une_mensual').upsert(
-    {
-      id: record.id,
-      generator_id: record.generatorId,
-      year: record.year,
-      month: record.month,
-      combustible_certificado_une: record.combustibleCertificadoUne,
-      observaciones: record.observaciones ?? '',
-      updated_at: record.updatedAt,
-      updated_by: record.updatedBy,
-    },
-    { onConflict: 'id' }
-  );
-  if (error) throw formatOpError(error);
+export async function upsertUneMonthlyDb(record: GeneratorUneMonthlyRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const payload: GeneratorUneMonthlyRecord = {
+    id,
+    generatorId: sanitizeDocId(record.generatorId),
+    year: Number(record.year),
+    month: Number(record.month),
+    combustibleCertificadoUne: nonNegativeNum(record.combustibleCertificadoUne),
+    observaciones: clampStr(record.observaciones ?? '', 500),
+    updatedAt: clampStr(record.updatedAt, 64),
+    updatedBy: clampStr(record.updatedBy, 150),
+  };
+
+  try {
+    await setDoc(doc(db, COL.geeUneMensual, id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.geeUneMensual}/${id}`);
+  }
 }

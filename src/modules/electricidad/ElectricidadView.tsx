@@ -8,8 +8,8 @@ import {
   Download,
   Plus,
   Printer,
-  RotateCcw,
   Settings,
+  Upload,
   Zap,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
@@ -17,7 +17,6 @@ import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
-import { ELECTRICIDAD_DEMO_NOTICE } from '../../data/electricidadDemoData';
 import {
   compareTwoReadings,
   computeAllReadingsWithVariations,
@@ -25,15 +24,18 @@ import {
   round2,
 } from '../../services/electricidadEngine';
 import {
-  deleteAutolecturaSupabase,
-  upsertAutolecturaSupabase,
+  deleteAutolecturaDb,
+  upsertAutolecturaDb,
+  upsertAutolecturasBatchDb,
 } from '../../services/operativosRepository';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { compareServiciosElectricos } from '../../services/generalesRepository';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
 import type { AutolecturaRecord, ComputedAutolectura } from '../../types/electricidad';
 import type { SubmoduleId } from '../../types/navigation';
 import { AutolecturaDetailModal } from './components/AutolecturaDetailModal';
 import { AutolecturaFormModal } from './components/AutolecturaFormModal';
+import { AutolecturasImportModal } from './components/AutolecturasImportModal';
 import {
   MunicipalityDistributionCard,
   ReadingsEvolutionChart,
@@ -107,12 +109,8 @@ export function ElectricidadView({
 }: ElectricidadViewProps) {
   const {
     catalogs,
-    operativosTablesMissing,
     electricidadReadings,
     setElectricidadReadings,
-    isDirtyElectricidadDemo,
-    setIsDirtyElectricidadDemo,
-    restoreElectricidadDemo,
   } = useAppData();
 
   const currentSub: ElectricidadSubId =
@@ -120,7 +118,10 @@ export function ElectricidadView({
       ? (activeSubmodule as ElectricidadSubId)
       : 'dashboard_electrico';
 
-  const services = catalogs.servicios_electricos;
+  const services = useMemo(
+    () => [...catalogs.servicios_electricos].sort(compareServiciosElectricos),
+    [catalogs.servicios_electricos]
+  );
   const serviceById = useMemo(
     () => new Map(services.map((s) => [s.id, s])),
     [services]
@@ -172,6 +173,7 @@ export function ElectricidadView({
 
   const [detailReading, setDetailReading] = useState<ComputedAutolectura | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AutolecturaRecord | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // ==========================================================
   // ESTADO SECCIÓN HISTORIAL Y COMPARACIÓN
@@ -340,7 +342,9 @@ export function ElectricidadView({
       pendingServices,
       periodReadingsCount: periodReadings.length,
       evolutionPoints,
-      municipalitySummary: Array.from(munMap.values()),
+      municipalitySummary: Array.from(munMap.values()).sort((a, b) =>
+        a.municipio.localeCompare(b.municipio, 'es', { sensitivity: 'base', numeric: true })
+      ),
       serviceVariations,
     };
   }, [
@@ -451,19 +455,15 @@ export function ElectricidadView({
 
   const handleSaveReading = async (record: AutolecturaRecord) => {
     const isEdit = formState.mode === 'edit';
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertAutolecturaSupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar la autolectura.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyElectricidadDemo(true);
+    try {
+      await upsertAutolecturaDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la autolectura.'),
+        'error'
+      );
+      return;
     }
     setElectricidadReadings((prev) =>
       isEdit ? prev.map((r) => (r.id === record.id ? record : r)) : [...prev, record]
@@ -471,28 +471,22 @@ export function ElectricidadView({
     setFormState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Autolectura actualizada' : 'Autolectura registrada',
-      isSupabaseConfigured && !operativosTablesMissing
-        ? `Lectura del ${record.fecha} guardada en Supabase.`
-        : `Lectura del ${record.fecha} guardada en el historial en memoria.`,
+      `Lectura del ${record.fecha} guardada en Firebase Firestore.`,
       'success'
     );
   };
 
   const handleConfirmDeleteReading = async () => {
     if (!deleteTarget) return;
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteAutolecturaSupabase(deleteTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar la autolectura.',
-          'error'
-        );
-        return;
-      }
-    } else {
-      setIsDirtyElectricidadDemo(true);
+    try {
+      await deleteAutolecturaDb(deleteTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar la autolectura.'),
+        'error'
+      );
+      return;
     }
     setElectricidadReadings((prev) => prev.filter((r) => r.id !== deleteTarget.id));
     setDeleteTarget(null);
@@ -500,6 +494,36 @@ export function ElectricidadView({
       'Autolectura eliminada',
       'El historial y las variaciones consecutivas se han recalculado.',
       'info'
+    );
+  };
+
+  const handleImportReadingsBatch = async (
+    recordsToSave: AutolecturaRecord[],
+    summary: { created: number; updated: number; serviceName: string }
+  ) => {
+    try {
+      await upsertAutolecturasBatchDb(recordsToSave);
+    } catch (err) {
+      onNotify(
+        'Error al importar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudieron guardar las autolecturas importadas.'),
+        'error'
+      );
+      return;
+    }
+
+    setElectricidadReadings((prev) => {
+      const byId = new Map(prev.map((r) => [r.id, r]));
+      recordsToSave.forEach((rec) => {
+        byId.set(rec.id, rec);
+      });
+      return Array.from(byId.values());
+    });
+    setImportModalOpen(false);
+    onNotify(
+      'Importación eléctrica completada',
+      `${summary.serviceName}: ${summary.created} nuevas y ${summary.updated} actualizadas en Firebase Firestore.`,
+      'success'
     );
   };
 
@@ -759,24 +783,15 @@ export function ElectricidadView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(!isSupabaseConfigured || operativosTablesMissing) && isDirtyElectricidadDemo && (
-            <button
-              type="button"
-              onClick={() => {
-                restoreElectricidadDemo();
-                onNotify(
-                  'Autolecturas vaciadas',
-                  'Se limpiaron las autolecturas registradas en memoria.',
-                  'info'
-                );
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              Vaciar lecturas
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-blue-50/70 px-3 py-2 text-xs font-medium text-[#1E3A5F] hover:bg-blue-100/70"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+            Importar CSV / Excel
+          </button>
           <button
             type="button"
             onClick={onGoToMasterCatalog}
@@ -811,19 +826,9 @@ export function ElectricidadView({
 
       <div className="no-print">
         <ModuleNotice
-          stage={isSupabaseConfigured && !operativosTablesMissing ? 'estructura_visual' : 'pendiente_bd'}
-          implementedText={
-            isSupabaseConfigured && !operativosTablesMissing
-              ? 'Autolecturas vinculadas a Generales, prevención de duplicados, historial y persistencia activa en Supabase.'
-              : `Autolecturas vinculadas a Generales, prevención de duplicados e historial · ${ELECTRICIDAD_DEMO_NOTICE}`
-          }
-          pendingText={
-            isSupabaseConfigured && operativosTablesMissing
-              ? 'Ejecuta supabase/modulos_operativos.sql en el SQL Editor de Supabase para habilitar la persistencia de autolecturas.'
-              : isSupabaseConfigured
-                ? 'Fórmulas de facturación eléctrica si aplican.'
-                : 'Persistencia en Supabase y definición de fórmulas de facturación eléctrica si aplican.'
-          }
+          stage="estructura_visual"
+          implementedText="Autolecturas vinculadas a Generales, prevención de duplicados, historial y persistencia activa en Firebase Firestore."
+          pendingText="Fórmulas de facturación eléctrica si aplican."
         />
       </div>
 
@@ -1028,8 +1033,12 @@ export function ElectricidadView({
                         <p className="font-semibold text-slate-900">{s.nombreServicio}</p>
                         <p className="text-[11px] text-slate-500">
                           {s.municipio} · Ruta <span className="font-mono">{s.ruta}</span> · Folio{' '}
-                          <span className="font-mono">{s.folio}</span> · Metro{' '}
-                          <span className="font-mono">{s.numeroMetroActivo}</span>
+                          <span className="font-mono">{s.folio}</span>
+                          {s.numeroMetroActivo ? (
+                            <>
+                              {' '}· Metro <span className="font-mono">{s.numeroMetroActivo}</span>
+                            </>
+                          ) : null}
                         </p>
                       </div>
                       <button
@@ -1795,7 +1804,7 @@ export function ElectricidadView({
                           <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                             {formatNumber(s.demandaContratada)}
                           </td>
-                          <td className="px-4 py-2.5 font-mono">{s.numeroMetroActivo}</td>
+                          <td className="px-4 py-2.5 font-mono">{s.numeroMetroActivo || '—'}</td>
                           <td className="no-print px-4 py-2 text-center">
                             <button
                               type="button"
@@ -1866,7 +1875,7 @@ export function ElectricidadView({
       <Modal
         open={deleteTarget !== null}
         title="Confirmar eliminación de autolectura"
-        subtitle="Esta acción elimina el registro del historial en memoria"
+        subtitle="Esta acción elimina el registro en Firebase Firestore"
         onClose={() => setDeleteTarget(null)}
         maxWidthClass="max-w-md"
         footer={
@@ -1906,6 +1915,14 @@ export function ElectricidadView({
           </div>
         )}
       </Modal>
+
+      <AutolecturasImportModal
+        open={importModalOpen}
+        services={services}
+        existingReadings={electricidadReadings}
+        onClose={() => setImportModalOpen(false)}
+        onConfirmImport={handleImportReadingsBatch}
+      />
     </div>
   );
 }

@@ -1,0 +1,817 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PRIMITIVE HELPERS
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSignedInAndVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'password'
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    function hasProfileDoc() {
+      return exists(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid)).data;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'yanoskyacosta@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail() || (
+        isSignedInAndVerified() &&
+        hasProfileDoc() &&
+        myProfile().estado == 'activo' &&
+        (
+          myProfile().rol == 'administrador' ||
+          (
+            exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
+            get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase == 'administrador'
+          )
+        )
+      );
+    }
+
+    function isActiveUser() {
+      return isSignedInAndVerified() &&
+        hasProfileDoc() &&
+        myProfile().estado == 'activo' &&
+        myProfile().rol != 'pendiente';
+    }
+
+    function hasModuleRead(mod) {
+      return isAdmin() || (
+        isActiveUser() &&
+        myProfile().permisosModulos is map &&
+        (
+          (mod in myProfile().permisosModulos && myProfile().permisosModulos[mod] in ['lectura', 'escritura']) ||
+          (
+            !(mod in myProfile().permisosModulos) &&
+            exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
+            mod in get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.permisosPorDefecto &&
+            get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.permisosPorDefecto[mod] in ['lectura', 'escritura']
+          )
+        )
+      );
+    }
+
+    function hasModuleWrite(mod) {
+      return isAdmin() || (
+        isActiveUser() &&
+        myProfile().permisosModulos is map &&
+        myProfile().permisosModulos.get(mod, 'ninguno') == 'escritura' &&
+        myProfile().rol != 'consultor' &&
+        (
+          !exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) ||
+          get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase != 'consultor'
+        )
+      );
+    }
+
+    function canReadGeneralesCatalogs() {
+      return isAdmin() || (
+        isActiveUser() && (
+          hasModuleRead('generales') ||
+          hasModuleRead('control_combustible') ||
+          hasModuleRead('distribuciones') ||
+          hasModuleRead('electricidad') ||
+          hasModuleRead('grupo_electrogeno') ||
+          hasModuleRead('dashboard') ||
+          hasModuleRead('reportes')
+        )
+      );
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidBootstrapSentinel(data) {
+      return data.keys().hasAll(['adminUid', 'adminEmail', 'createdAt']) &&
+        data.keys().hasOnly(['adminUid', 'adminEmail', 'createdAt']) &&
+        data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+        data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidRoleDefinition(data) {
+      return data.keys().hasAll(['codigo', 'nombre', 'descripcion', 'nivelBase', 'permisosPorDefecto', 'esSistema', 'creadoEn', 'actualizadoEn']) &&
+        data.keys().hasOnly(['codigo', 'nombre', 'descripcion', 'nivelBase', 'permisosPorDefecto', 'esSistema', 'creadoEn', 'actualizadoEn']) &&
+        data.codigo is string && data.codigo.size() >= 2 && data.codigo.size() <= 64 && data.codigo.matches('^[a-z0-9_\\-]+$') &&
+        data.nombre is string && data.nombre.size() >= 2 && data.nombre.size() <= 100 &&
+        data.descripcion is string && data.descripcion.size() <= 500 &&
+        data.nivelBase in ['pendiente', 'administrador', 'operador', 'consultor'] &&
+        data.permisosPorDefecto is map &&
+        data.esSistema is bool &&
+        data.creadoEn is string && data.creadoEn.size() <= 64 &&
+        data.actualizadoEn is string && data.actualizadoEn.size() <= 64;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['id', 'email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'creadoEn', 'actualizadoEn']) &&
+        data.keys().hasOnly(['id', 'email', 'username', 'authMethod', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'creadoEn', 'actualizadoEn']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        isOptString(data, 'username', 80) &&
+        (!('authMethod' in data) || data.authMethod == null || data.authMethod in ['google', 'password']) &&
+        data.nombreCompleto is string && data.nombreCompleto.size() <= 150 &&
+        data.rol is string && data.rol.size() >= 2 && data.rol.size() <= 64 &&
+        data.estado in ['pendiente', 'activo', 'bloqueado'] &&
+        data.permisosModulos is map &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'autorizadoPor', 128) &&
+        isOptString(data, 'autorizadoEn', 64) &&
+        data.creadoEn is string && data.creadoEn.size() <= 64 &&
+        data.actualizadoEn is string && data.actualizadoEn.size() <= 64;
+    }
+
+    function isValidCombustible(data) {
+      return data.keys().hasAll(['id', 'nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+        data.precioPorLitro is number && data.precioPorLitro >= 0 &&
+        data.fechaVigencia is string && data.fechaVigencia.size() <= 20 &&
+        data.estado in ['Vigente', 'Inactivo'] &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidFuelPriceHistory(data) {
+      return data.keys().hasAll(['id', 'combustibleId', 'precio', 'fechaDesde', 'observaciones', 'registradoEn']) &&
+        data.keys().hasOnly(['id', 'combustibleId', 'precio', 'fechaDesde', 'fechaHasta', 'observaciones', 'registradoEn']) &&
+        isValidId(data.id) &&
+        isValidId(data.combustibleId) &&
+        data.precio is number && data.precio >= 0 &&
+        data.fechaDesde is string && data.fechaDesde.size() <= 20 &&
+        isOptString(data, 'fechaHasta', 20) &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.registradoEn is string && data.registradoEn.size() <= 64;
+    }
+
+    function isValidChofer(data) {
+      return data.keys().hasAll(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.nombreApellidos is string && data.nombreApellidos.size() >= 1 && data.nombreApellidos.size() <= 160 &&
+        data.carneIdentidad is string && data.carneIdentidad.size() <= 40 &&
+        data.numeroLicencia is string && data.numeroLicencia.size() <= 40 &&
+        data.telefono is string && data.telefono.size() <= 40 &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidVehiculo(data) {
+      return data.keys().hasAll(['id', 'matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) &&
+        data.keys().hasOnly(['id', 'matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) &&
+        isValidId(data.id) &&
+        data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 40 &&
+        data.marca is string && data.marca.size() <= 80 &&
+        data.modelo is string && data.modelo.size() <= 80 &&
+        data.tipoVehiculo is string && data.tipoVehiculo.size() <= 80 &&
+        data.area is string && data.area.size() <= 120 &&
+        isOptString(data, 'choferId', 128) &&
+        data.capacidadTanque is number && data.capacidadTanque >= 0 &&
+        data.indiceConsumoKm is number && data.indiceConsumoKm >= 0 &&
+        data.indiceConsumoHoras is number && data.indiceConsumoHoras >= 0 &&
+        data.estado in ['Activo', 'Paralizado', 'En mantenimiento', 'En proceso de traslado o baja'];
+    }
+
+    function isValidTarjetaCombustible(data) {
+      return data.keys().hasAll(['id', 'numeroTarjeta', 'combustibleId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.numeroTarjeta is string && data.numeroTarjeta.size() >= 1 && data.numeroTarjeta.size() <= 60 &&
+        isValidId(data.combustibleId) &&
+        isOptString(data, 'vehiculoId', 128) &&
+        data.estado in ['Activa', 'Inactiva', 'Vencida', 'Reserva', 'Bloqueada'] &&
+        data.fechaVencimiento is string && data.fechaVencimiento.size() <= 20 &&
+        data.saldoInicial is number && data.saldoInicial >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidCuentaFincimex(data) {
+      return data.keys().hasAll(['id', 'identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.identificacionCuenta is string && data.identificacionCuenta.size() >= 1 && data.identificacionCuenta.size() <= 100 &&
+        isValidId(data.combustibleId) &&
+        data.informacionCuenta is string && data.informacionCuenta.size() <= 200 &&
+        data.saldoCorrespondiente is number &&
+        data.estado in ['Activa', 'Inactiva', 'Suspendida'] &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidServicioElectrico(data) {
+      return data.keys().hasAll(['id', 'municipio', 'ruta', 'folio', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.municipio is string && data.municipio.size() <= 80 &&
+        data.ruta is string && data.ruta.size() <= 40 &&
+        data.folio is string && data.folio.size() <= 40 &&
+        (!('codigoCliente' in data) || (data.codigoCliente is string && data.codigoCliente.size() >= 1 && data.codigoCliente.size() <= 60)) &&
+        data.tipoConsumidor in ['MAYOR', 'MENOR'] &&
+        data.nombreServicio is string && data.nombreServicio.size() >= 1 && data.nombreServicio.size() <= 160 &&
+        data.tarifa in ['M1A', 'M1C', 'B1', 'B2'] &&
+        data.demandaContratada is number && data.demandaContratada >= 0 &&
+        data.numeroMetroActivo is string && data.numeroMetroActivo.size() <= 60 &&
+        (!('actividad' in data) || data.actividad == null || data.actividad == '' || data.actividad in [
+          'Estaciones de Bombeo',
+          'Estaciones de Rebombeo',
+          'Plantas Potabilizadoras',
+          'Plantas de Tratamiento a Residuales',
+          'Rebombeo de Residuales',
+          'Estación de Cloración',
+          'Desalinizadoras',
+          'Actividad Administrativa',
+          'Servicios Administrativos Combinados',
+          'Aseguramiento Productivo'
+        ]) &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidActividad(data) {
+      return data.keys().hasAll(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        isValidId(data.id) &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 140 &&
+        data.descripcion is string && data.descripcion.size() <= 500 &&
+        data.estado in ['Activa', 'Inactiva'];
+    }
+
+    function isValidFuelMovement(data) {
+      return data.keys().hasAll(['id', 'fecha', 'createdAt', 'tarjetaId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'fecha', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
+        isValidId(data.id) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidId(data.tarjetaId) &&
+        isOptString(data, 'vehiculoId', 128) &&
+        isOptString(data, 'choferId', 128) &&
+        isValidId(data.combustibleId) &&
+        data.numeroComprobante is string && data.numeroComprobante.size() <= 80 &&
+        data.tipoOperacion in ['Carga', 'Consumo'] &&
+        data.litros is number && data.litros >= 0 &&
+        data.precioAplicado is number && data.precioAplicado >= 0 &&
+        data.importeCup is number && data.importeCup >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidFincimexMovement(data) {
+      return data.keys().hasAll(['id', 'cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) &&
+        isValidId(data.id) &&
+        isValidId(data.cuentaId) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.documento is string && data.documento.size() <= 100 &&
+        data.debito is number && data.debito >= 0 &&
+        data.credito is number && data.credito >= 0 &&
+        data.enganchePos is number && data.enganchePos >= 0 &&
+        data.devoluciones is number && data.devoluciones >= 0 &&
+        data.otrasEntradas is number && data.otrasEntradas >= 0 &&
+        data.otrasSalidas is number && data.otrasSalidas >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidAutolectura(data) {
+      return data.keys().hasAll(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) &&
+        isValidId(data.id) &&
+        isValidId(data.servicioId) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.lecturaPico is number && data.lecturaPico >= 0 &&
+        data.lecturaDia is number && data.lecturaDia >= 0 &&
+        data.lecturaMadrugada is number && data.lecturaMadrugada >= 0 &&
+        data.lecturaReactivo is number && data.lecturaReactivo >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500;
+    }
+
+    function isValidFuelPlan(data) {
+      return data.keys().hasAll(['id', 'codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 60 &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 160 &&
+        data.year is number && data.month is number &&
+        isValidId(data.combustibleId) &&
+        data.cantidadPlanificadaLitros is number && data.cantidadPlanificadaLitros >= 0 &&
+        data.importePlanificadoCup is number && data.importePlanificadoCup >= 0 &&
+        data.estado in ['Borrador', 'Aprobado', 'En ejecución', 'Cumplido', 'Cerrado', 'Anulado'] &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.modificationHistory is list && data.modificationHistory.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidFuelAssignment(data) {
+      return data.keys().hasAll(['id', 'planId', 'year', 'month', 'tarjetaId', 'numeroTarjetaSnapshot', 'combustibleId', 'area', 'cantidadAsignadaLitros', 'importeAsignadoCup', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'planId', 'year', 'month', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'area', 'cantidadAsignadaLitros', 'importeAsignadoCup', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.planId) &&
+        data.year is number && data.month is number &&
+        isValidId(data.tarjetaId) &&
+        data.numeroTarjetaSnapshot is string && data.numeroTarjetaSnapshot.size() <= 60 &&
+        isOptString(data, 'vehiculoId', 128) &&
+        isOptString(data, 'choferId', 128) &&
+        isValidId(data.combustibleId) &&
+        data.area is string && data.area.size() <= 120 &&
+        data.cantidadAsignadaLitros is number && data.cantidadAsignadaLitros >= 0 &&
+        data.importeAsignadoCup is number && data.importeAsignadoCup >= 0 &&
+        data.estado in ['Activa', 'Suspendida', 'Completada'] &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidDailyDistribution(data) {
+      return data.keys().hasAll(['id', 'codigo', 'fecha', 'year', 'month', 'codigoEntidad', 'nombreEntidad', 'aprobadoPor', 'observaciones', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'codigo', 'fecha', 'year', 'month', 'codigoEntidad', 'nombreEntidad', 'aprobadoPor', 'observaciones', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.codigo is string && data.codigo.size() <= 60 &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        data.year is number && data.month is number &&
+        data.codigoEntidad is string && data.codigoEntidad.size() <= 60 &&
+        data.nombreEntidad is string && data.nombreEntidad.size() <= 160 &&
+        data.aprobadoPor is string && data.aprobadoPor.size() <= 150 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.estado in ['Borrador', 'Confirmada', 'Cerrada'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidDailyDistributionDetail(data) {
+      return data.keys().hasAll(['id', 'distributionId', 'fecha', 'tarjetaId', 'numeroTarjetaSnapshot', 'combustibleId', 'numeroComprobante', 'origen', 'planLitros', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'distributionId', 'fecha', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'planId', 'assignmentId', 'sourceMovementId', 'numeroComprobante', 'origen', 'planLitros', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.distributionId) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        isValidId(data.tarjetaId) &&
+        data.numeroTarjetaSnapshot is string && data.numeroTarjetaSnapshot.size() <= 60 &&
+        isOptString(data, 'vehiculoId', 128) &&
+        isOptString(data, 'choferId', 128) &&
+        isValidId(data.combustibleId) &&
+        isOptString(data, 'planId', 128) &&
+        isOptString(data, 'assignmentId', 128) &&
+        isOptString(data, 'sourceMovementId', 128) &&
+        data.numeroComprobante is string && data.numeroComprobante.size() <= 80 &&
+        data.origen in ['movimientos_combustible', 'registro_manual', 'importado_excel'] &&
+        data.planLitros is number && data.planLitros >= 0 &&
+        data.litros is number && data.litros >= 0 &&
+        data.precioAplicado is number && data.precioAplicado >= 0 &&
+        data.importeCup is number && data.importeCup >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidOtherFuelSupply(data) {
+      return data.keys().hasAll(['id', 'fecha', 'combustibleId', 'procedimiento', 'documento', 'destino', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'fecha', 'combustibleId', 'procedimiento', 'documento', 'destino', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        isValidId(data.combustibleId) &&
+        data.procedimiento is string && data.procedimiento.size() <= 120 &&
+        data.documento is string && data.documento.size() <= 100 &&
+        data.destino is string && data.destino.size() <= 160 &&
+        data.litros is number && data.litros >= 0 &&
+        data.precioAplicado is number && data.precioAplicado >= 0 &&
+        data.importeCup is number && data.importeCup >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidDistribucionesConfig(data) {
+      return data.keys().hasAll(['id', 'codigoEntidad', 'nombreEntidad', 'aprobadoPorDefault', 'excluirTarjetasReservaEnDiaria', 'excluirSinVehiculoOperativoEnDiaria', 'fuelSlotMappings', 'procedimientosAbastecimiento', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'codigoEntidad', 'nombreEntidad', 'aprobadoPorDefault', 'excluirTarjetasReservaEnDiaria', 'excluirSinVehiculoOperativoEnDiaria', 'fuelSlotMappings', 'procedimientosAbastecimiento', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.codigoEntidad is string && data.codigoEntidad.size() <= 60 &&
+        data.nombreEntidad is string && data.nombreEntidad.size() <= 160 &&
+        data.aprobadoPorDefault is string && data.aprobadoPorDefault.size() <= 150 &&
+        data.excluirTarjetasReservaEnDiaria is bool &&
+        data.excluirSinVehiculoOperativoEnDiaria is bool &&
+        data.fuelSlotMappings is map &&
+        data.procedimientosAbastecimiento is list && data.procedimientosAbastecimiento.size() <= 50 &&
+        (data.procedimientosAbastecimiento.size() == 0 || data.procedimientosAbastecimiento[0] is string) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidGeeGenerator(data) {
+      return data.keys().hasAll(['id', 'provincia', 'municipio', 'organismo', 'empresa', 'entidadObjetivo', 'marca', 'capacidadKva', 'idgee', 'estado', 'parameters', 'parameterHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'provincia', 'municipio', 'organismo', 'empresa', 'entidadObjetivo', 'marca', 'capacidadKva', 'idgee', 'estado', 'parameters', 'parameterHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.provincia is string && data.provincia.size() <= 80 &&
+        data.municipio is string && data.municipio.size() <= 80 &&
+        data.organismo is string && data.organismo.size() <= 120 &&
+        data.empresa is string && data.empresa.size() <= 120 &&
+        data.entidadObjetivo is string && data.entidadObjetivo.size() <= 120 &&
+        data.marca is string && data.marca.size() <= 80 &&
+        data.capacidadKva is number && data.capacidadKva >= 0 &&
+        data.idgee is string && data.idgee.size() <= 60 &&
+        data.estado in ['Activo', 'En mantenimiento', 'Inactivo'] &&
+        data.parameters is map &&
+        data.parameterHistory is list && data.parameterHistory.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidGeeOperationType(data) {
+      return data.keys().hasAll(['codigo', 'descripcion', 'protectedCode']) &&
+        data.keys().hasOnly(['codigo', 'descripcion', 'protectedCode']) &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.descripcion is string && data.descripcion.size() <= 200 &&
+        data.protectedCode is bool;
+    }
+
+    function isValidGeeOperation(data) {
+      return data.keys().hasAll(['id', 'generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'existenciaInicialManual', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.generatorId) &&
+        data.fecha is string && data.fecha.size() <= 20 &&
+        data.tipoOperacion is string && data.tipoOperacion.size() >= 1 && data.tipoOperacion.size() <= 40 &&
+        data.horaInicial is string && data.horaInicial.size() <= 16 &&
+        data.horaFinal is string && data.horaFinal.size() <= 16 &&
+        data.horometroInicial is number && data.horometroInicial >= 0 &&
+        data.horometroFinal is number && data.horometroFinal >= 0 &&
+        data.combustibleAbastecido is number && data.combustibleAbastecido >= 0 &&
+        data.combustibleConsumido is number && data.combustibleConsumido >= 0 &&
+        isOptNumber(data, 'existenciaInicialManual') &&
+        data.coeficienteEnergiaAplicado is number && data.coeficienteEnergiaAplicado >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.firmaSupervisor is string && data.firmaSupervisor.size() <= 150 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidGeeUneMonthly(data) {
+      return data.keys().hasAll(['id', 'generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.generatorId) &&
+        data.year is number && data.month is number &&
+        data.combustibleCertificadoUne is number && data.combustibleCertificadoUne >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    // =========================================================================
+    // CONNECTION TEST DOCUMENT
+    // =========================================================================
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // =========================================================================
+    // BOOTSTRAP & RBAC COLLECTIONS
+    // =========================================================================
+    match /config_sistema/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId);
+      allow create: if isSignedInAndVerified() &&
+        docId == 'bootstrap' &&
+        isValidBootstrapSentinel(incoming()) &&
+        incoming().adminUid == request.auth.uid &&
+        !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
+        existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid));
+      allow update, delete, list: if false;
+    }
+
+    match /roles_sistema/{roleCode} {
+      allow get: if isSignedInAndVerified() && isValidId(roleCode) && (
+        isAdmin() ||
+        isActiveUser() ||
+        (hasProfileDoc() && myProfile().rol == roleCode)
+      );
+      allow list: if isSignedInAndVerified() && (isAdmin() || isActiveUser());
+      allow create, update: if isSignedInAndVerified() &&
+        isValidId(roleCode) &&
+        isValidRoleDefinition(incoming()) &&
+        incoming().codigo == roleCode &&
+        isAdmin();
+      allow delete: if isSignedInAndVerified() &&
+        isValidId(roleCode) &&
+        !(roleCode in ['pendiente', 'administrador', 'consultor', 'operador']) &&
+        isAdmin();
+    }
+
+    match /perfiles_usuario/{userId} {
+      allow get: if isSignedInAndVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedInAndVerified() && isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().id == userId &&
+        (
+          (
+            isAdmin() &&
+            incoming().rol != 'pendiente'
+          ) ||
+          (
+            request.auth.token.email_verified == true &&
+            isOwner(userId) &&
+            (
+              (
+                isBootstrappedAdminEmail() &&
+                incoming().rol == 'administrador' &&
+                incoming().estado == 'activo'
+              ) ||
+              (
+                !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
+                existsAfter(/databases/$(database)/documents/config_sistema/bootstrap) &&
+                incoming().rol == 'administrador' &&
+                incoming().estado == 'activo'
+              ) ||
+              (
+                incoming().rol == 'pendiente' &&
+                incoming().estado == 'pendiente' &&
+                incoming().permisosModulos.size() == 0
+              )
+            )
+          )
+        );
+
+      allow update: if isSignedInAndVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().creadoEn == existing().creadoEn &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'actualizadoEn'])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'actualizadoEn']) &&
+            incoming().rol == existing().rol &&
+            incoming().estado == existing().estado &&
+            incoming().permisosModulos == existing().permisosModulos
+          )
+        );
+
+      allow delete: if isSignedInAndVerified() && isValidId(userId) && userId != request.auth.uid && isAdmin();
+    }
+
+    // =========================================================================
+    // GENERALES CATALOGS
+    // =========================================================================
+    match /combustibles/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidCombustible(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidCombustible(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /historial_precios_combustible/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPriceHistory(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPriceHistory(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fechaHasta', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /choferes/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /vehiculos/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidVehiculo(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidVehiculo(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /tarjetas_combustible/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidTarjetaCombustible(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidTarjetaCombustible(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /cuentas_fincimex/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidCuentaFincimex(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidCuentaFincimex(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /servicios_electricos/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == docId && 'codigoCliente' in incoming() && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /actividades/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    // =========================================================================
+    // CONTROL DE COMBUSTIBLE
+    // =========================================================================
+    match /movimientos_combustible/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) && hasModuleWrite('control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+    }
+
+    match /movimientos_fincimex/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) && hasModuleWrite('control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+    }
+
+    // =========================================================================
+    // ELECTRICIDAD
+    // =========================================================================
+    match /autolecturas_electricas/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) && hasModuleWrite('electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+    }
+
+    // =========================================================================
+    // DISTRIBUCIONES
+    // =========================================================================
+    match /distribuciones_planes/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPlan(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPlan(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    match /distribuciones_asignaciones/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelAssignment(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelAssignment(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'year', 'month', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'area', 'cantidadAsignadaLitros', 'importeAsignadoCup', 'estado', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    match /distribuciones_diarias/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistribution(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistribution(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'fecha', 'year', 'month', 'codigoEntidad', 'nombreEntidad', 'aprobadoPor', 'observaciones', 'estado', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    match /distribuciones_detalles/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistributionDetail(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistributionDetail(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['distributionId', 'fecha', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'planId', 'assignmentId', 'sourceMovementId', 'numeroComprobante', 'origen', 'planLitros', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    match /otros_abastecimientos/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidOtherFuelSupply(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidOtherFuelSupply(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'combustibleId', 'procedimiento', 'documento', 'destino', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    match /distribuciones_configuracion/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDistribucionesConfig(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidDistribucionesConfig(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigoEntidad', 'nombreEntidad', 'aprobadoPorDefault', 'excluirTarjetasReservaEnDiaria', 'excluirSinVehiculoOperativoEnDiaria', 'fuelSlotMappings', 'procedimientosAbastecimiento', 'updatedAt']) && hasModuleWrite('distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+    }
+
+    // =========================================================================
+    // GRUPO ELECTROGENO (GEE)
+    // =========================================================================
+    match /gee_generadores/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeGenerator(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeGenerator(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['provincia', 'municipio', 'organismo', 'empresa', 'entidadObjetivo', 'marca', 'capacidadKva', 'idgee', 'estado', 'parameters', 'parameterHistory', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+    }
+
+    match /gee_tipos_operacion/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperationType(incoming()) && incoming().codigo == docId && hasModuleWrite('grupo_electrogeno');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperationType(incoming()) && incoming().codigo == existing().codigo &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['descripcion', 'protectedCode']) && hasModuleWrite('grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+    }
+
+    match /gee_operaciones/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'existenciaInicialManual', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+    }
+
+    match /gee_une_mensual/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+    }
+  }
+}

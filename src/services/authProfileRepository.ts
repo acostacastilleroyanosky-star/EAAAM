@@ -1,37 +1,72 @@
-import { supabase } from './supabaseClient';
-import type {
-  ModuleAccessLevel,
-  ModulePermissionsMap,
-  RoleBaseLevel,
-  RoleDefinitionRecord,
-  UserAccountStatus,
-  UserProfileRecord,
+import {
+  createUserWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  DEFAULT_ROLE_FALLBACKS,
+  isProfileAdmin,
+  type ModuleAccessLevel,
+  type ModulePermissionsMap,
+  type RoleBaseLevel,
+  type RoleDefinitionRecord,
+  type UserAccountStatus,
+  type UserProfileRecord,
 } from '../types/auth';
 import type { ModuleId } from '../types/navigation';
+import {
+  OperationType,
+  clampOptStr,
+  clampStr,
+  db,
+  getSecondaryProvisionerAuth,
+  handleFirestoreError,
+  sanitizeDocId,
+} from './firebaseClient';
 
-interface RoleRow {
-  codigo: string;
-  nombre: string;
-  descripcion: string | null;
-  nivel_base: string;
-  permisos_por_defecto: Record<string, unknown> | null;
-  es_sistema: boolean;
-  creado_en: string;
-  actualizado_en: string;
-}
+const BOOTSTRAP_ADMIN_EMAIL = 'yanoskyacosta@gmail.com';
+const INTERNAL_USERNAME_DOMAIN = 'usuarios.eaaam.local';
+const ROLES_COLLECTION = 'roles_sistema';
+const PROFILES_COLLECTION = 'perfiles_usuario';
+const CONFIG_COLLECTION = 'config_sistema';
 
-interface PerfilRow {
-  id: string;
-  email: string;
-  nombre_completo: string | null;
-  rol: string;
-  estado: string;
-  permisos_modulos: Record<string, unknown> | null;
-  observaciones: string | null;
-  autorizado_por: string | null;
-  autorizado_en: string | null;
-  creado_en: string;
-  actualizado_en: string;
+export function resolveLoginIdentifierToEmail(identifier: string): {
+  authEmail: string;
+  username: string | null;
+} {
+  const trimmed = identifier.trim().toLowerCase();
+  if (!trimmed) {
+    throw new Error('Ingresa un nombre de usuario o correo electrónico.');
+  }
+  if (trimmed.includes('@')) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      throw new Error('El formato del correo electrónico no es válido.');
+    }
+    return { authEmail: trimmed, username: null };
+  }
+  if (!/^[a-z0-9._-]{3,50}$/.test(trimmed)) {
+    throw new Error(
+      'El nombre de usuario debe tener entre 3 y 50 caracteres (solo letras, números, punto, guion o guion bajo, sin espacios).'
+    );
+  }
+  return {
+    authEmail: `${trimmed}@${INTERNAL_USERNAME_DOMAIN}`,
+    username: trimmed,
+  };
 }
 
 function normalizePermissionsMap(raw: unknown): ModulePermissionsMap {
@@ -45,104 +80,226 @@ function normalizePermissionsMap(raw: unknown): ModulePermissionsMap {
   return result;
 }
 
-function mapRoleRow(row: RoleRow): RoleDefinitionRecord {
+function mapRoleDoc(codigo: string, raw: Record<string, unknown>): RoleDefinitionRecord {
   return {
-    codigo: row.codigo,
-    nombre: row.nombre,
-    descripcion: row.descripcion ?? '',
-    nivelBase: (row.nivel_base as RoleBaseLevel) || 'pendiente',
-    permisosPorDefecto: normalizePermissionsMap(row.permisos_por_defecto),
-    esSistema: Boolean(row.es_sistema),
-    creadoEn: row.creado_en,
-    actualizadoEn: row.actualizado_en,
+    codigo: String(raw.codigo ?? codigo),
+    nombre: String(raw.nombre ?? codigo),
+    descripcion: String(raw.descripcion ?? ''),
+    nivelBase: (raw.nivelBase as RoleBaseLevel) || 'pendiente',
+    permisosPorDefecto: normalizePermissionsMap(raw.permisosPorDefecto),
+    esSistema: Boolean(raw.esSistema),
+    creadoEn: String(raw.creadoEn ?? ''),
+    actualizadoEn: String(raw.actualizadoEn ?? ''),
   };
 }
 
-function mapPerfilRow(row: PerfilRow): UserProfileRecord {
+function mapPerfilDoc(id: string, raw: Record<string, unknown>): UserProfileRecord {
+  const rawAuthMethod = raw.authMethod === 'password' ? 'password' : 'google';
   return {
-    id: row.id,
-    email: row.email ?? '',
-    nombreCompleto: row.nombre_completo ?? '',
-    rol: row.rol || 'pendiente',
-    estado: (row.estado as UserAccountStatus) || 'pendiente',
-    permisosModulos: normalizePermissionsMap(row.permisos_modulos),
-    observaciones: row.observaciones ?? '',
-    autorizadoPor: row.autorizado_por ?? null,
-    autorizadoEn: row.autorizado_en ?? null,
-    creadoEn: row.creado_en,
-    actualizadoEn: row.actualizado_en,
+    id: String(raw.id ?? id),
+    email: String(raw.email ?? ''),
+    username: raw.username ? String(raw.username) : null,
+    authMethod: raw.authMethod ? rawAuthMethod : undefined,
+    nombreCompleto: String(raw.nombreCompleto ?? ''),
+    rol: String(raw.rol ?? 'pendiente'),
+    estado: (raw.estado as UserAccountStatus) || 'pendiente',
+    permisosModulos: normalizePermissionsMap(raw.permisosModulos),
+    observaciones: String(raw.observaciones ?? ''),
+    autorizadoPor: raw.autorizadoPor ? String(raw.autorizadoPor) : null,
+    autorizadoEn: raw.autorizadoEn ? String(raw.autorizadoEn) : null,
+    creadoEn: String(raw.creadoEn ?? ''),
+    actualizadoEn: String(raw.actualizadoEn ?? ''),
   };
 }
 
-export function isSecuritySchemaMissingError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const e = error as { code?: string; message?: string };
-  const code = String(e.code ?? '');
-  const msg = String(e.message ?? '').toLowerCase();
-  return (
-    code === 'PGRST202' ||
-    code === 'PGRST205' ||
-    code === '42P01' ||
-    code === '42883' ||
-    (msg.includes('perfiles_usuario') &&
-      (msg.includes('does not exist') || msg.includes('schema cache'))) ||
-    (msg.includes('roles_sistema') &&
-      (msg.includes('does not exist') || msg.includes('schema cache'))) ||
-    (msg.includes('asegurar_perfil_usuario') &&
-      (msg.includes('does not exist') ||
-        msg.includes('schema cache') ||
-        msg.includes('could not find')))
+function mergeWithDefaultRoles(remoteRoles: RoleDefinitionRecord[]): RoleDefinitionRecord[] {
+  const byCode = new Map<string, RoleDefinitionRecord>();
+  Object.values(DEFAULT_ROLE_FALLBACKS).forEach((role) => {
+    byCode.set(role.codigo, role);
+  });
+  remoteRoles.forEach((role) => {
+    byCode.set(role.codigo, role);
+  });
+  return Array.from(byCode.values()).sort((a, b) => {
+    if (a.esSistema !== b.esSistema) return a.esSistema ? -1 : 1;
+    return a.nombre.localeCompare(b.nombre, 'es');
+  });
+}
+
+async function seedDefaultSystemRolesIfNeeded(existingRoles: RoleDefinitionRecord[]): Promise<void> {
+  const existingCodes = new Set(existingRoles.map((r) => r.codigo));
+  const defaults = Object.values(DEFAULT_ROLE_FALLBACKS).filter(
+    (def) => !existingCodes.has(def.codigo)
   );
-}
+  if (defaults.length === 0) return;
 
-function requireClient() {
-  if (!supabase) {
-    throw new Error('El cliente de Supabase no está configurado.');
+  const nowIso = new Date().toISOString();
+  const batch = writeBatch(db);
+  defaults.forEach((def) => {
+    const ref = doc(db, ROLES_COLLECTION, def.codigo);
+    batch.set(ref, {
+      codigo: def.codigo,
+      nombre: def.nombre,
+      descripcion: def.descripcion,
+      nivelBase: def.nivelBase,
+      permisosPorDefecto: def.permisosPorDefecto,
+      esSistema: true,
+      creadoEn: nowIso,
+      actualizadoEn: nowIso,
+    });
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, ROLES_COLLECTION);
   }
-  return supabase;
 }
 
 export async function fetchAllRoles(): Promise<RoleDefinitionRecord[]> {
-  const client = requireClient();
-  const { data, error } = await client
-    .from('roles_sistema')
-    .select('*')
-    .order('es_sistema', { ascending: false })
-    .order('nombre', { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map((r) => mapRoleRow(r as RoleRow));
+  try {
+    const snap = await getDocs(query(collection(db, ROLES_COLLECTION), limit(100)));
+    const list = snap.docs.map((d) => mapRoleDoc(d.id, d.data()));
+    return mergeWithDefaultRoles(list);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, ROLES_COLLECTION);
+  }
 }
 
-export async function ensureCurrentUserProfile(): Promise<{
+export async function ensureCurrentUserProfile(user: User): Promise<{
   profile: UserProfileRecord;
   roles: RoleDefinitionRecord[];
 }> {
-  const client = requireClient();
-  const [{ data: profileData, error: profileError }, roles] = await Promise.all([
-    client.rpc('asegurar_perfil_usuario'),
-    fetchAllRoles(),
-  ]);
+  const userEmail = clampStr(user.email ?? '', 200);
+  const displayName = clampStr(user.displayName || userEmail.split('@')[0] || 'Usuario EAAAM', 150);
+  const nowIso = new Date().toISOString();
+  const profileRef = doc(db, PROFILES_COLLECTION, user.uid);
+  const bootstrapRef = doc(db, CONFIG_COLLECTION, 'bootstrap');
 
-  if (profileError) throw profileError;
-  if (!profileData) {
-    throw new Error('No se pudo obtener el perfil de autorización del usuario.');
+  let profile: UserProfileRecord;
+  try {
+    profile = await runTransaction(db, async (tx) => {
+      const [profileSnap, bootstrapSnap] = await Promise.all([
+        tx.get(profileRef),
+        tx.get(bootstrapRef),
+      ]);
+
+      if (profileSnap.exists()) {
+        const existing = mapPerfilDoc(profileSnap.id, profileSnap.data());
+        const nextEmail = userEmail || existing.email;
+        const nextName = displayName || existing.nombreCompleto;
+        if (nextEmail !== existing.email || nextName !== existing.nombreCompleto) {
+          tx.update(profileRef, {
+            email: nextEmail,
+            nombreCompleto: nextName,
+            actualizadoEn: nowIso,
+          });
+          return {
+            ...existing,
+            email: nextEmail,
+            nombreCompleto: nextName,
+            actualizadoEn: nowIso,
+          };
+        }
+        return existing;
+      }
+
+      const isPasswordOnly =
+        !user.emailVerified &&
+        user.providerData.some((p) => p.providerId === 'password');
+      if (isPasswordOnly) {
+        throw new Error(
+          'Esta cuenta no tiene un perfil autorizado activo en el sistema. Solicita al administrador que la cree o autorice.'
+        );
+      }
+
+      const isBootstrappedEmail = userEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+      const isFirstBootstrap = !bootstrapSnap.exists();
+      const shouldBeAdmin = isFirstBootstrap || isBootstrappedEmail;
+
+      const newProfilePayload = shouldBeAdmin
+        ? {
+            id: user.uid,
+            email: userEmail,
+            nombreCompleto: displayName,
+            rol: 'administrador',
+            estado: 'activo' as UserAccountStatus,
+            permisosModulos: DEFAULT_ROLE_FALLBACKS.administrador.permisosPorDefecto,
+            observaciones: isFirstBootstrap
+              ? 'Administrador principal inicializado automáticamente.'
+              : 'Administrador principal verificado.',
+            autorizadoPor: user.uid,
+            autorizadoEn: nowIso,
+            creadoEn: nowIso,
+            actualizadoEn: nowIso,
+          }
+        : {
+            id: user.uid,
+            email: userEmail,
+            nombreCompleto: displayName,
+            rol: 'pendiente',
+            estado: 'pendiente' as UserAccountStatus,
+            permisosModulos: {},
+            observaciones: '',
+            autorizadoPor: null,
+            autorizadoEn: null,
+            creadoEn: nowIso,
+            actualizadoEn: nowIso,
+          };
+
+      tx.set(profileRef, newProfilePayload);
+
+      if (isFirstBootstrap && shouldBeAdmin) {
+        tx.set(bootstrapRef, {
+          adminUid: user.uid,
+          adminEmail: userEmail,
+          createdAt: nowIso,
+        });
+      }
+
+      return mapPerfilDoc(user.uid, newProfilePayload);
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${PROFILES_COLLECTION}/${user.uid}`);
   }
 
-  return {
-    profile: mapPerfilRow(profileData as PerfilRow),
-    roles,
-  };
+  let roles: RoleDefinitionRecord[] = mergeWithDefaultRoles([]);
+  if (profile.estado === 'activo' && profile.rol !== 'pendiente') {
+    roles = await fetchAllRoles();
+    if (isProfileAdmin(profile, roles)) {
+      const missingDefaults = Object.values(DEFAULT_ROLE_FALLBACKS).some(
+        (def) => !roles.some((r) => r.codigo === def.codigo && r.creadoEn)
+      );
+      if (missingDefaults) {
+        await seedDefaultSystemRolesIfNeeded(
+          roles.filter((r) => Boolean(r.creadoEn))
+        );
+        roles = await fetchAllRoles();
+      }
+    }
+  } else {
+    try {
+      const roleSnap = await getDoc(doc(db, ROLES_COLLECTION, sanitizeDocId(profile.rol)));
+      if (roleSnap.exists()) {
+        roles = mergeWithDefaultRoles([mapRoleDoc(roleSnap.id, roleSnap.data())]);
+      }
+    } catch {
+      // Fallback a DEFAULT_ROLE_FALLBACKS para usuarios pendientes/bloqueados
+    }
+  }
+
+  return { profile, roles };
 }
 
 export async function fetchAllUserProfiles(): Promise<UserProfileRecord[]> {
-  const client = requireClient();
-  const { data, error } = await client
-    .from('perfiles_usuario')
-    .select('*')
-    .order('creado_en', { ascending: true });
-
-  if (error) throw error;
-  return (data ?? []).map((r) => mapPerfilRow(r as PerfilRow));
+  try {
+    const snap = await getDocs(query(collection(db, PROFILES_COLLECTION), limit(300)));
+    return snap.docs
+      .map((d) => mapPerfilDoc(d.id, d.data()))
+      .sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, PROFILES_COLLECTION);
+  }
 }
 
 export async function adminUpdateUserProfile(params: {
@@ -151,17 +308,32 @@ export async function adminUpdateUserProfile(params: {
   estado: UserAccountStatus;
   permisosModulos: ModulePermissionsMap;
   observaciones?: string;
+  actorUserId?: string;
 }): Promise<UserProfileRecord> {
-  const client = requireClient();
-  const { data, error } = await client.rpc('admin_actualizar_perfil', {
-    p_user_id: params.userId,
-    p_rol: params.rol,
-    p_estado: params.estado,
-    p_permisos_modulos: params.permisosModulos,
-    p_observaciones: params.observaciones ?? null,
-  });
-  if (error) throw error;
-  return mapPerfilRow(data as PerfilRow);
+  const path = `${PROFILES_COLLECTION}/${params.userId}`;
+  const ref = doc(db, PROFILES_COLLECTION, params.userId);
+  const nowIso = new Date().toISOString();
+
+  try {
+    const updatePayload = {
+      rol: clampStr(params.rol, 64),
+      estado: params.estado,
+      permisosModulos: normalizePermissionsMap(params.permisosModulos),
+      observaciones: clampStr(params.observaciones ?? '', 500),
+      autorizadoPor: params.estado === 'activo' ? clampOptStr(params.actorUserId ?? null, 128) : null,
+      autorizadoEn: params.estado === 'activo' ? nowIso : null,
+      actualizadoEn: nowIso,
+    };
+
+    await updateDoc(ref, updatePayload);
+    const updatedSnap = await getDoc(ref);
+    if (!updatedSnap.exists()) {
+      throw new Error('El perfil de usuario actualizado no fue encontrado.');
+    }
+    return mapPerfilDoc(updatedSnap.id, updatedSnap.data());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function adminSaveRole(params: {
@@ -171,28 +343,136 @@ export async function adminSaveRole(params: {
   nivelBase: Exclude<RoleBaseLevel, 'pendiente'>;
   permisosPorDefecto: ModulePermissionsMap;
 }): Promise<RoleDefinitionRecord> {
-  const client = requireClient();
-  const { data, error } = await client.rpc('admin_guardar_rol', {
-    p_codigo: params.codigo,
-    p_nombre: params.nombre,
-    p_descripcion: params.descripcion,
-    p_nivel_base: params.nivelBase,
-    p_permisos_por_defecto: params.permisosPorDefecto,
-  });
-  if (error) throw error;
-  return mapRoleRow(data as RoleRow);
+  const cleanCode = sanitizeDocId(params.codigo.toLowerCase());
+  const path = `${ROLES_COLLECTION}/${cleanCode}`;
+  const ref = doc(db, ROLES_COLLECTION, cleanCode);
+  const nowIso = new Date().toISOString();
+
+  try {
+    const existingSnap = await getDoc(ref);
+    const existingData = existingSnap.exists() ? existingSnap.data() : null;
+    const isSystemRole =
+      Boolean(existingData?.esSistema) ||
+      ['pendiente', 'administrador', 'consultor', 'operador'].includes(cleanCode);
+
+    const payload = {
+      codigo: cleanCode,
+      nombre: clampStr(params.nombre, 100),
+      descripcion: clampStr(params.descripcion, 500),
+      nivelBase: params.nivelBase,
+      permisosPorDefecto: normalizePermissionsMap(params.permisosPorDefecto),
+      esSistema: isSystemRole,
+      creadoEn: existingData?.creadoEn ? String(existingData.creadoEn) : nowIso,
+      actualizadoEn: nowIso,
+    };
+
+    await setDoc(ref, payload);
+    return mapRoleDoc(cleanCode, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function adminDeleteRole(codigo: string): Promise<void> {
-  const client = requireClient();
-  const { error } = await client.rpc('admin_eliminar_rol', {
-    p_codigo: codigo,
-  });
-  if (error) throw error;
+  const cleanCode = sanitizeDocId(codigo.toLowerCase());
+  if (['pendiente', 'administrador', 'consultor', 'operador'].includes(cleanCode)) {
+    throw new Error('Los roles base del sistema no pueden eliminarse.');
+  }
+
+  const profiles = await fetchAllUserProfiles();
+  if (profiles.some((p) => p.rol === cleanCode)) {
+    throw new Error('No se puede eliminar un rol que está asignado a uno o más usuarios.');
+  }
+
+  const path = `${ROLES_COLLECTION}/${cleanCode}`;
+  try {
+    await deleteDoc(doc(db, ROLES_COLLECTION, cleanCode));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminCreatePasswordUser(params: {
+  identifier: string;
+  password: string;
+  nombreCompleto: string;
+  rol: string;
+  estado: UserAccountStatus;
+  permisosModulos: ModulePermissionsMap;
+  observaciones?: string;
+  actorUserId: string;
+}): Promise<UserProfileRecord> {
+  const { authEmail, username } = resolveLoginIdentifierToEmail(params.identifier);
+  const cleanName = clampStr(params.nombreCompleto, 150);
+  if (cleanName.length < 2) {
+    throw new Error('Ingresa el nombre completo del usuario (mínimo 2 caracteres).');
+  }
+  if (params.password.length < 6) {
+    throw new Error('La contraseña debe tener al menos 6 caracteres.');
+  }
+
+  const secAuth = getSecondaryProvisionerAuth();
+  let newUid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, authEmail, params.password);
+    newUid = cred.user.uid;
+    try {
+      await updateProfile(cred.user, { displayName: cleanName });
+    } catch {
+      // No es bloqueante si falla actualizar displayName en Auth
+    }
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error('Ese usuario o correo ya existe en Firebase Authentication.');
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'El método Correo/Contraseña aún no está habilitado en Firebase Console (Authentication → Sign-in method → Email/Password).'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('La contraseña es demasiado débil; utiliza al menos 6 caracteres.');
+    }
+    if (code === 'auth/invalid-email') {
+      throw new Error('El identificador de usuario o correo no tiene un formato válido.');
+    }
+    throw err instanceof Error ? err : new Error('No se pudo crear la cuenta en Firebase Authentication.');
+  } finally {
+    await signOut(secAuth).catch(() => undefined);
+  }
+
+  const nowIso = new Date().toISOString();
+  const payload: UserProfileRecord = {
+    id: newUid,
+    email: authEmail,
+    username,
+    authMethod: 'password',
+    nombreCompleto: cleanName,
+    rol: clampStr(params.rol, 64),
+    estado: params.estado,
+    permisosModulos: normalizePermissionsMap(params.permisosModulos),
+    observaciones: clampStr(params.observaciones ?? '', 500),
+    autorizadoPor: params.estado === 'activo' ? clampOptStr(params.actorUserId, 128) : null,
+    autorizadoEn: params.estado === 'activo' ? nowIso : null,
+    creadoEn: nowIso,
+    actualizadoEn: nowIso,
+  };
+
+  try {
+    await setDoc(doc(db, PROFILES_COLLECTION, newUid), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${PROFILES_COLLECTION}/${newUid}`);
+  }
 }
 
 export async function adminDeleteUserProfile(userId: string): Promise<void> {
-  const client = requireClient();
-  const { error } = await client.from('perfiles_usuario').delete().eq('id', userId);
-  if (error) throw error;
+  const path = `${PROFILES_COLLECTION}/${userId}`;
+  try {
+    await deleteDoc(doc(db, PROFILES_COLLECTION, userId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }

@@ -1,0 +1,566 @@
+{
+  "entities": {
+    "BootstrapSentinel": {
+      "title": "BootstrapSentinel",
+      "description": "Documento único de control atómico para la inicialización del primer administrador del sistema.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["adminUid", "adminEmail", "createdAt"]
+    },
+    "RoleDefinition": {
+      "title": "RoleDefinition",
+      "description": "Definición de rol del sistema (administrador, consultor, operador, pendiente o personalizado).",
+      "type": "object",
+      "properties": {
+        "codigo": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "nombre": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "descripcion": { "type": "string", "maxLength": 500 },
+        "nivelBase": { "type": "string", "enum": ["pendiente", "administrador", "operador", "consultor"] },
+        "permisosPorDefecto": { "type": "object" },
+        "esSistema": { "type": "boolean" },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "actualizadoEn": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["codigo", "nombre", "descripcion", "nivelBase", "permisosPorDefecto", "esSistema", "creadoEn", "actualizadoEn"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil de autorización y permisos por módulo de un usuario autenticado.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "username": { "type": "string", "maxLength": 80 },
+        "authMethod": { "type": "string", "enum": ["google", "password"] },
+        "nombreCompleto": { "type": "string", "maxLength": 150 },
+        "rol": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "estado": { "type": "string", "enum": ["pendiente", "activo", "bloqueado"] },
+        "permisosModulos": { "type": "object" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "autorizadoPor": { "type": "string", "maxLength": 128 },
+        "autorizadoEn": { "type": "string", "maxLength": 64 },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "actualizadoEn": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "nombreCompleto", "rol", "estado", "permisosModulos", "observaciones", "creadoEn", "actualizadoEn"]
+    },
+    "Combustible": {
+      "title": "Combustible",
+      "description": "Catálogo maestro de tipos de combustible y tarifa vigente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "precioPorLitro": { "type": "number" },
+        "fechaVigencia": { "type": "string", "maxLength": 20 },
+        "estado": { "type": "string", "enum": ["Vigente", "Inactivo"] },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "nombre", "precioPorLitro", "fechaVigencia", "estado", "observaciones"]
+    },
+    "FuelPriceHistory": {
+      "title": "FuelPriceHistory",
+      "description": "Historial cronológico de precios por litro de combustible.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "precio": { "type": "number" },
+        "fechaDesde": { "type": "string", "maxLength": 20 },
+        "fechaHasta": { "type": "string", "maxLength": 20 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "registradoEn": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "combustibleId", "precio", "fechaDesde", "observaciones", "registradoEn"]
+    },
+    "Chofer": {
+      "title": "Chofer",
+      "description": "Catálogo de choferes responsables.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nombreApellidos": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "carneIdentidad": { "type": "string", "maxLength": 40 },
+        "numeroLicencia": { "type": "string", "maxLength": 40 },
+        "telefono": { "type": "string", "maxLength": 40 },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "nombreApellidos", "carneIdentidad", "numeroLicencia", "telefono", "observaciones"]
+    },
+    "Vehiculo": {
+      "title": "Vehiculo",
+      "description": "Catálogo maestro de vehículos y equipos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "marca": { "type": "string", "maxLength": 80 },
+        "modelo": { "type": "string", "maxLength": 80 },
+        "tipoVehiculo": { "type": "string", "maxLength": 80 },
+        "area": { "type": "string", "maxLength": 120 },
+        "choferId": { "type": "string", "maxLength": 128 },
+        "capacidadTanque": { "type": "number" },
+        "indiceConsumoKm": { "type": "number" },
+        "indiceConsumoHoras": { "type": "number" },
+        "estado": { "type": "string", "enum": ["Activo", "Paralizado", "En mantenimiento", "En proceso de traslado o baja"] }
+      },
+      "required": ["id", "matricula", "marca", "modelo", "tipoVehiculo", "area", "capacidadTanque", "indiceConsumoKm", "indiceConsumoHoras", "estado"]
+    },
+    "TarjetaCombustible": {
+      "title": "TarjetaCombustible",
+      "description": "Catálogo de tarjetas magnéticas de combustible.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "numeroTarjeta": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehiculoId": { "type": "string", "maxLength": 128 },
+        "estado": { "type": "string", "enum": ["Activa", "Inactiva", "Vencida", "Reserva", "Bloqueada"] },
+        "fechaVencimiento": { "type": "string", "maxLength": 20 },
+        "saldoInicial": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "numeroTarjeta", "combustibleId", "estado", "fechaVencimiento", "saldoInicial", "observaciones"]
+    },
+    "CuentaFincimex": {
+      "title": "CuentaFincimex",
+      "description": "Catálogo de cuentas FINCIMEX.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "identificacionCuenta": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "informacionCuenta": { "type": "string", "maxLength": 200 },
+        "saldoCorrespondiente": { "type": "number" },
+        "estado": { "type": "string", "enum": ["Activa", "Inactiva", "Suspendida"] },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "identificacionCuenta", "combustibleId", "informacionCuenta", "saldoCorrespondiente", "estado", "observaciones"]
+    },
+    "ServicioElectrico": {
+      "title": "ServicioElectrico",
+      "description": "Catálogo de servicios eléctricos y metros contadores.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "municipio": { "type": "string", "maxLength": 80 },
+        "ruta": { "type": "string", "maxLength": 40 },
+        "folio": { "type": "string", "maxLength": 40 },
+        "codigoCliente": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tipoConsumidor": { "type": "string", "enum": ["MAYOR", "MENOR"] },
+        "nombreServicio": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tarifa": { "type": "string", "enum": ["M1A", "M1C", "B1", "B2"] },
+        "demandaContratada": { "type": "number" },
+        "numeroMetroActivo": { "type": "string", "maxLength": 60 },
+        "actividad": {
+          "type": "string",
+          "enum": [
+            "",
+            "Estaciones de Bombeo",
+            "Estaciones de Rebombeo",
+            "Plantas Potabilizadoras",
+            "Plantas de Tratamiento a Residuales",
+            "Rebombeo de Residuales",
+            "Estación de Cloración",
+            "Desalinizadoras",
+            "Actividad Administrativa",
+            "Servicios Administrativos Combinados",
+            "Aseguramiento Productivo"
+          ]
+        },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "municipio", "ruta", "folio", "tipoConsumidor", "nombreServicio", "tarifa", "demandaContratada", "numeroMetroActivo", "observaciones"]
+    },
+    "Actividad": {
+      "title": "Actividad",
+      "description": "Catálogo de actividades operativas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "descripcion": { "type": "string", "maxLength": 500 },
+        "estado": { "type": "string", "enum": ["Activa", "Inactiva"] }
+      },
+      "required": ["id", "codigo", "nombre", "descripcion", "estado"]
+    },
+    "FuelMovement": {
+      "title": "FuelMovement",
+      "description": "Movimientos de carga y consumo por tarjeta de combustible.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "tarjetaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehiculoId": { "type": "string", "maxLength": 128 },
+        "choferId": { "type": "string", "maxLength": 128 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "numeroComprobante": { "type": "string", "maxLength": 80 },
+        "tipoOperacion": { "type": "string", "enum": ["Carga", "Consumo"] },
+        "litros": { "type": "number" },
+        "precioAplicado": { "type": "number" },
+        "importeCup": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "fecha", "createdAt", "tarjetaId", "combustibleId", "numeroComprobante", "tipoOperacion", "litros", "precioAplicado", "importeCup", "observaciones"]
+    },
+    "FincimexMovement": {
+      "title": "FincimexMovement",
+      "description": "Movimientos contables de cuentas FINCIMEX.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cuentaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "documento": { "type": "string", "maxLength": 100 },
+        "debito": { "type": "number" },
+        "credito": { "type": "number" },
+        "enganchePos": { "type": "number" },
+        "devoluciones": { "type": "number" },
+        "otrasEntradas": { "type": "number" },
+        "otrasSalidas": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "cuentaId", "fecha", "createdAt", "documento", "debito", "credito", "enganchePos", "devoluciones", "otrasEntradas", "otrasSalidas", "observaciones"]
+    },
+    "AutolecturaElectrica": {
+      "title": "AutolecturaElectrica",
+      "description": "Registro diario de autolectura eléctrica por servicio.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "servicioId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lecturaPico": { "type": "number" },
+        "lecturaDia": { "type": "number" },
+        "lecturaMadrugada": { "type": "number" },
+        "lecturaReactivo": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "servicioId", "fecha", "createdAt", "lecturaPico", "lecturaDia", "lecturaMadrugada", "lecturaReactivo", "observaciones"]
+    },
+    "FuelPlan": {
+      "title": "FuelPlan",
+      "description": "Plan mensual de combustible para distribuciones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cantidadPlanificadaLitros": { "type": "number" },
+        "importePlanificadoCup": { "type": "number" },
+        "estado": { "type": "string", "enum": ["Borrador", "Aprobado", "En ejecución", "Cumplido", "Cerrado", "Anulado"] },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "modificationHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "codigo", "nombre", "year", "month", "combustibleId", "cantidadPlanificadaLitros", "importePlanificadoCup", "estado", "observaciones", "modificationHistory", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "FuelAssignment": {
+      "title": "FuelAssignment",
+      "description": "Asignación de combustible a tarjeta dentro de un plan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "tarjetaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "numeroTarjetaSnapshot": { "type": "string", "maxLength": 60 },
+        "vehiculoId": { "type": "string", "maxLength": 128 },
+        "choferId": { "type": "string", "maxLength": 128 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "area": { "type": "string", "maxLength": 120 },
+        "cantidadAsignadaLitros": { "type": "number" },
+        "importeAsignadoCup": { "type": "number" },
+        "estado": { "type": "string", "enum": ["Activa", "Suspendida", "Completada"] },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "planId", "year", "month", "tarjetaId", "numeroTarjetaSnapshot", "combustibleId", "area", "cantidadAsignadaLitros", "importeAsignadoCup", "estado", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "DailyDistribution": {
+      "title": "DailyDistribution",
+      "description": "Cabecera documental de distribución diaria de combustible.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codigo": { "type": "string", "maxLength": 60 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "codigoEntidad": { "type": "string", "maxLength": 60 },
+        "nombreEntidad": { "type": "string", "maxLength": 160 },
+        "aprobadoPor": { "type": "string", "maxLength": 150 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "estado": { "type": "string", "enum": ["Borrador", "Confirmada", "Cerrada"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "codigo", "fecha", "year", "month", "codigoEntidad", "nombreEntidad", "aprobadoPor", "observaciones", "estado", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "DailyDistributionDetail": {
+      "title": "DailyDistributionDetail",
+      "description": "Línea de detalle de distribución diaria de combustible.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "distributionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "tarjetaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "numeroTarjetaSnapshot": { "type": "string", "maxLength": 60 },
+        "vehiculoId": { "type": "string", "maxLength": 128 },
+        "choferId": { "type": "string", "maxLength": 128 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "assignmentId": { "type": "string", "maxLength": 128 },
+        "sourceMovementId": { "type": "string", "maxLength": 128 },
+        "numeroComprobante": { "type": "string", "maxLength": 80 },
+        "origen": { "type": "string", "enum": ["movimientos_combustible", "registro_manual", "importado_excel"] },
+        "planLitros": { "type": "number" },
+        "litros": { "type": "number" },
+        "precioAplicado": { "type": "number" },
+        "importeCup": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "distributionId", "fecha", "tarjetaId", "numeroTarjetaSnapshot", "combustibleId", "numeroComprobante", "origen", "planLitros", "litros", "precioAplicado", "importeCup", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "OtherFuelSupply": {
+      "title": "OtherFuelSupply",
+      "description": "Abastecimientos por otros procedimientos fuera de tarjetas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "combustibleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "procedimiento": { "type": "string", "maxLength": 120 },
+        "documento": { "type": "string", "maxLength": 100 },
+        "destino": { "type": "string", "maxLength": 160 },
+        "litros": { "type": "number" },
+        "precioAplicado": { "type": "number" },
+        "importeCup": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "fecha", "combustibleId", "procedimiento", "documento", "destino", "litros", "precioAplicado", "importeCup", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "DistribucionesConfig": {
+      "title": "DistribucionesConfig",
+      "description": "Configuración auxiliar de Distribuciones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "codigoEntidad": { "type": "string", "maxLength": 60 },
+        "nombreEntidad": { "type": "string", "maxLength": 160 },
+        "aprobadoPorDefault": { "type": "string", "maxLength": 150 },
+        "excluirTarjetasReservaEnDiaria": { "type": "boolean" },
+        "excluirSinVehiculoOperativoEnDiaria": { "type": "boolean" },
+        "fuelSlotMappings": { "type": "object" },
+        "procedimientosAbastecimiento": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "codigoEntidad", "nombreEntidad", "aprobadoPorDefault", "excluirTarjetasReservaEnDiaria", "excluirSinVehiculoOperativoEnDiaria", "fuelSlotMappings", "procedimientosAbastecimiento", "updatedAt"]
+    },
+    "GeeGenerator": {
+      "title": "GeeGenerator",
+      "description": "Registro de Grupo Electrógeno de Emergencia y sus parámetros.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "provincia": { "type": "string", "maxLength": 80 },
+        "municipio": { "type": "string", "maxLength": 80 },
+        "organismo": { "type": "string", "maxLength": 120 },
+        "empresa": { "type": "string", "maxLength": 120 },
+        "entidadObjetivo": { "type": "string", "maxLength": 120 },
+        "marca": { "type": "string", "maxLength": 80 },
+        "capacidadKva": { "type": "number" },
+        "idgee": { "type": "string", "maxLength": 60 },
+        "estado": { "type": "string", "enum": ["Activo", "En mantenimiento", "Inactivo"] },
+        "parameters": { "type": "object" },
+        "parameterHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "provincia", "municipio", "organismo", "empresa", "entidadObjetivo", "marca", "capacidadKva", "idgee", "estado", "parameters", "parameterHistory", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "GeeOperationType": {
+      "title": "GeeOperationType",
+      "description": "Catálogo de tipos de operación de GEE.",
+      "type": "object",
+      "properties": {
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "descripcion": { "type": "string", "maxLength": 200 },
+        "protectedCode": { "type": "boolean" }
+      },
+      "required": ["codigo", "descripcion", "protectedCode"]
+    },
+    "GeeOperation": {
+      "title": "GeeOperation",
+      "description": "Registro operativo ANEXO 1 de Grupo Electrógeno.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "generatorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "tipoOperacion": { "type": "string", "maxLength": 40 },
+        "horaInicial": { "type": "string", "maxLength": 16 },
+        "horaFinal": { "type": "string", "maxLength": 16 },
+        "horometroInicial": { "type": "number" },
+        "horometroFinal": { "type": "number" },
+        "combustibleAbastecido": { "type": "number" },
+        "combustibleConsumido": { "type": "number" },
+        "existenciaInicialManual": { "type": "number" },
+        "coeficienteEnergiaAplicado": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "firmaSupervisor": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "generatorId", "fecha", "tipoOperacion", "horaInicial", "horaFinal", "horometroInicial", "horometroFinal", "combustibleAbastecido", "combustibleConsumido", "coeficienteEnergiaAplicado", "observaciones", "firmaSupervisor", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "GeeUneMonthly": {
+      "title": "GeeUneMonthly",
+      "description": "Certificación mensual UNE de combustible para GEE.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "generatorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "combustibleCertificadoUne": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "generatorId", "year", "month", "combustibleCertificadoUne", "observaciones", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/config_sistema/{docId}": {
+      "schema": { "$ref": "#/entities/BootstrapSentinel" },
+      "description": "Documento de control atómico de bootstrap del primer administrador."
+    },
+    "/roles_sistema/{roleCode}": {
+      "schema": { "$ref": "#/entities/RoleDefinition" },
+      "description": "Roles del sistema y permisos predeterminados por módulo."
+    },
+    "/perfiles_usuario/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles de usuario, rol asignado y matriz de permisos por módulo."
+    },
+    "/combustibles/{docId}": {
+      "schema": { "$ref": "#/entities/Combustible" },
+      "description": "Catálogo de combustibles."
+    },
+    "/historial_precios_combustible/{docId}": {
+      "schema": { "$ref": "#/entities/FuelPriceHistory" },
+      "description": "Historial de tarifas por combustible."
+    },
+    "/choferes/{docId}": {
+      "schema": { "$ref": "#/entities/Chofer" },
+      "description": "Catálogo de choferes."
+    },
+    "/vehiculos/{docId}": {
+      "schema": { "$ref": "#/entities/Vehiculo" },
+      "description": "Catálogo de vehículos."
+    },
+    "/tarjetas_combustible/{docId}": {
+      "schema": { "$ref": "#/entities/TarjetaCombustible" },
+      "description": "Catálogo de tarjetas de combustible."
+    },
+    "/cuentas_fincimex/{docId}": {
+      "schema": { "$ref": "#/entities/CuentaFincimex" },
+      "description": "Catálogo de cuentas FINCIMEX."
+    },
+    "/servicios_electricos/{docId}": {
+      "schema": { "$ref": "#/entities/ServicioElectrico" },
+      "description": "Catálogo de servicios eléctricos."
+    },
+    "/actividades/{docId}": {
+      "schema": { "$ref": "#/entities/Actividad" },
+      "description": "Catálogo de actividades."
+    },
+    "/movimientos_combustible/{docId}": {
+      "schema": { "$ref": "#/entities/FuelMovement" },
+      "description": "Movimientos de carga y consumo de tarjetas."
+    },
+    "/movimientos_fincimex/{docId}": {
+      "schema": { "$ref": "#/entities/FincimexMovement" },
+      "description": "Movimientos contables FINCIMEX."
+    },
+    "/autolecturas_electricas/{docId}": {
+      "schema": { "$ref": "#/entities/AutolecturaElectrica" },
+      "description": "Autolecturas diarias de servicios eléctricos."
+    },
+    "/distribuciones_planes/{docId}": {
+      "schema": { "$ref": "#/entities/FuelPlan" },
+      "description": "Planes mensuales de combustible."
+    },
+    "/distribuciones_asignaciones/{docId}": {
+      "schema": { "$ref": "#/entities/FuelAssignment" },
+      "description": "Asignaciones de tarjetas por plan."
+    },
+    "/distribuciones_diarias/{docId}": {
+      "schema": { "$ref": "#/entities/DailyDistribution" },
+      "description": "Cabeceras de distribución diaria."
+    },
+    "/distribuciones_detalles/{docId}": {
+      "schema": { "$ref": "#/entities/DailyDistributionDetail" },
+      "description": "Detalles de distribución diaria."
+    },
+    "/otros_abastecimientos/{docId}": {
+      "schema": { "$ref": "#/entities/OtherFuelSupply" },
+      "description": "Otros abastecimientos de combustible."
+    },
+    "/distribuciones_configuracion/{docId}": {
+      "schema": { "$ref": "#/entities/DistribucionesConfig" },
+      "description": "Configuración auxiliar de Distribuciones."
+    },
+    "/gee_generadores/{docId}": {
+      "schema": { "$ref": "#/entities/GeeGenerator" },
+      "description": "Catálogo de grupos electrógenos."
+    },
+    "/gee_tipos_operacion/{docId}": {
+      "schema": { "$ref": "#/entities/GeeOperationType" },
+      "description": "Tipos de operación GEE."
+    },
+    "/gee_operaciones/{docId}": {
+      "schema": { "$ref": "#/entities/GeeOperation" },
+      "description": "Operaciones ANEXO 1 de grupos electrógenos."
+    },
+    "/gee_une_mensual/{docId}": {
+      "schema": { "$ref": "#/entities/GeeUneMonthly" },
+      "description": "Certificación mensual UNE de grupos electrógenos."
+    }
+  }
+}

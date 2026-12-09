@@ -71,7 +71,7 @@ export function ReportesView({ onNavigateModule, onNotify }: ReportesViewProps) 
   const notifyPending = () =>
     onNotify(
       'Generación de reporte pendiente',
-      'La exportación global unificada se habilitará una vez conectados los datos reales desde Supabase.',
+      'La exportación global unificada de este módulo se habilitará al completar su definición funcional en Firebase Firestore.',
       'info'
     );
 
@@ -89,7 +89,7 @@ export function ReportesView({ onNavigateModule, onNotify }: ReportesViewProps) 
       <ModuleNotice
         stage="pendiente_bd"
         implementedText="Catálogo general de reportes del sistema y enlace directo a los módulos operativos especializados."
-        pendingText="Exportación masiva consolidada al conectar Supabase."
+        pendingText="Exportación masiva consolidada en Firebase Firestore."
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

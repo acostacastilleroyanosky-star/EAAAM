@@ -1,27 +1,27 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, History, Info } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import type {
-  ActividadEstado,
-  ActividadRecord,
-  AnyGeneralesRecord,
-  ChoferRecord,
-  CombustibleEstado,
-  CombustibleRecord,
-  CuentaFincimexEstado,
-  CuentaFincimexRecord,
-  GeneralesCatalogState,
-  GeneralesSectionId,
-  ServicioElectricoRecord,
-  TarifaElectrica,
-  TarjetaCombustibleRecord,
-  TarjetaEstado,
-  TipoConsumidorElectrico,
-  VehiculoEstado,
-  VehiculoRecord,
+import {
+  SERVICIO_ELECTRICO_ACTIVIDADES,
+  type ActividadEstado,
+  type ActividadRecord,
+  type AnyGeneralesRecord,
+  type ChoferRecord,
+  type CombustibleEstado,
+  type CombustibleRecord,
+  type CuentaFincimexEstado,
+  type CuentaFincimexRecord,
+  type GeneralesCatalogState,
+  type GeneralesSectionId,
+  type ServicioElectricoRecord,
+  type TarifaElectrica,
+  type TarjetaCombustibleRecord,
+  type TarjetaEstado,
+  type TipoConsumidorElectrico,
+  type VehiculoEstado,
+  type VehiculoRecord,
 } from '../../../types/generales';
 import { formatMoney } from '../../../utils/numberFormat';
-import { isSupabaseConfigured } from '../../../services/supabaseClient';
 
 interface CatalogFormModalProps {
   open: boolean;
@@ -191,11 +191,13 @@ export function CatalogFormModal({
             municipio: r.municipio,
             ruta: r.ruta,
             folio: r.folio,
+            codigoCliente: r.codigoCliente ?? '',
             tipoConsumidor: r.tipoConsumidor,
             nombreServicio: r.nombreServicio,
             tarifa: r.tarifa,
             demandaContratada: String(r.demandaContratada),
             numeroMetroActivo: r.numeroMetroActivo,
+            actividad: r.actividad ?? '',
             observaciones: r.observaciones,
           });
           break;
@@ -276,14 +278,16 @@ export function CatalogFormModal({
         break;
       case 'servicios_electricos':
         setForm({
-          municipio: 'Mariel',
+          municipio: '',
           ruta: '',
           folio: '',
+          codigoCliente: '',
           tipoConsumidor: 'MAYOR' satisfies TipoConsumidorElectrico,
           nombreServicio: '',
           tarifa: 'M1A' satisfies TarifaElectrica,
           demandaContratada: '0',
           numeroMetroActivo: '',
+          actividad: '',
           observaciones: '',
         });
         break;
@@ -498,6 +502,7 @@ export function CatalogFormModal({
       const municipio = (form.municipio ?? '').trim();
       const ruta = (form.ruta ?? '').trim().toUpperCase();
       const folio = (form.folio ?? '').trim();
+      const codigoCliente = (form.codigoCliente ?? '').trim();
       const nombreServicio = (form.nombreServicio ?? '').trim();
       const demanda = Number(form.demandaContratada);
       const metro = (form.numeroMetroActivo ?? '').trim().toUpperCase();
@@ -513,13 +518,13 @@ export function CatalogFormModal({
       ) {
         nextErrors.folio = 'Ya existe un servicio con la misma ruta y folio.';
       }
+      if (!codigoCliente) nextErrors.codigoCliente = 'El código del cliente es obligatorio.';
       if (!nombreServicio) nextErrors.nombreServicio = 'El nombre del servicio es obligatorio.';
       if (form.demandaContratada === '' || Number.isNaN(demanda) || demanda < 0) {
         nextErrors.demandaContratada = 'La demanda contratada debe ser mayor o igual a 0 kW.';
       }
-      if (!metro) {
-        nextErrors.numeroMetroActivo = 'El número de metro activo es obligatorio.';
-      } else if (
+      if (
+        metro &&
         catalogs.servicios_electricos.some(
           (s) => s.id !== editingId && s.numeroMetroActivo.toUpperCase() === metro
         )
@@ -536,11 +541,13 @@ export function CatalogFormModal({
         municipio,
         ruta,
         folio,
+        codigoCliente,
         tipoConsumidor: form.tipoConsumidor as TipoConsumidorElectrico,
         nombreServicio,
         tarifa: form.tarifa as TarifaElectrica,
         demandaContratada: Number(demanda.toFixed(2)),
         numeroMetroActivo: metro,
+        actividad: (form.actividad ?? '').trim(),
         observaciones: (form.observaciones ?? '').trim(),
       };
     }
@@ -646,9 +653,7 @@ export function CatalogFormModal({
       title={`${titlePrefix} ${SECTION_TITLES[section]}`}
       subtitle={
         mode === 'create'
-          ? isSupabaseConfigured
-            ? 'Completa los campos obligatorios para guardar el registro en Supabase.'
-            : 'Completa los campos obligatorios para incorporar el registro al catálogo en memoria.'
+          ? 'Completa los campos obligatorios para guardar el registro en Firebase Firestore.'
           : 'Actualiza la información del registro. Las relaciones se mantienen sincronizadas por identificador.'
       }
       onClose={onClose}
@@ -1176,7 +1181,7 @@ export function CatalogFormModal({
                   type="text"
                   value={form.municipio ?? ''}
                   onChange={(e) => setField('municipio', e.target.value)}
-                  placeholder="Ej. Mariel"
+                  placeholder="Escriba el municipio"
                   className={inputClass(!!errors.municipio)}
                 />
               </FieldWrapper>
@@ -1204,9 +1209,24 @@ export function CatalogFormModal({
               </FieldWrapper>
 
               <FieldWrapper
+                htmlFor="elec-codigo-cliente"
+                label="Código del Cliente"
+                required
+                error={errors.codigoCliente}
+              >
+                <input
+                  id="elec-codigo-cliente"
+                  type="text"
+                  value={form.codigoCliente ?? ''}
+                  onChange={(e) => setField('codigoCliente', e.target.value)}
+                  placeholder="Ej. 102485"
+                  className={`${inputClass(!!errors.codigoCliente)} font-mono`}
+                />
+              </FieldWrapper>
+
+              <FieldWrapper
                 htmlFor="elec-metro"
                 label="Número de metro activo"
-                required
                 error={errors.numeroMetroActivo}
               >
                 <input
@@ -1214,7 +1234,7 @@ export function CatalogFormModal({
                   type="text"
                   value={form.numeroMetroActivo ?? ''}
                   onChange={(e) => setField('numeroMetroActivo', e.target.value)}
-                  placeholder="Ej. MT-884120"
+                  placeholder="Ej. MT-884120 (opcional)"
                   className={`${inputClass(!!errors.numeroMetroActivo)} font-mono uppercase`}
                 />
               </FieldWrapper>
@@ -1281,6 +1301,22 @@ export function CatalogFormModal({
                   placeholder="Ej. 240.00"
                   className={`${inputClass(!!errors.demandaContratada)} font-mono`}
                 />
+              </FieldWrapper>
+
+              <FieldWrapper htmlFor="elec-actividad" label="Actividad" fullWidth>
+                <select
+                  id="elec-actividad"
+                  value={form.actividad ?? ''}
+                  onChange={(e) => setField('actividad', e.target.value)}
+                  className={inputClass(false)}
+                >
+                  <option value="">Seleccione la actividad correspondiente</option>
+                  {SERVICIO_ELECTRICO_ACTIVIDADES.map((actividad) => (
+                    <option key={actividad} value={actividad}>
+                      {actividad}
+                    </option>
+                  ))}
+                </select>
               </FieldWrapper>
 
               <FieldWrapper htmlFor="elec-obs" label="Observaciones" fullWidth>
@@ -1457,9 +1493,7 @@ export function CatalogFormModal({
         <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           <span>
-            {isSupabaseConfigured
-              ? 'Persistencia activa: el registro se validará y guardará directamente en la base de datos Supabase.'
-              : 'Entorno de demostración: el registro se validará y actualizará inmediatamente en la tabla en memoria sin enviarse aún a Supabase.'}
+            Persistencia activa: el registro se validará y guardará directamente en Firebase Firestore.
           </span>
         </div>
       </form>

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import { isSupabaseConfigured } from '../../../services/supabaseClient';
 
 interface DeleteConfirmModalProps {
   open: boolean;
@@ -89,9 +88,7 @@ export function DeleteConfirmModal({
               </div>
             )}
             <p className="text-[11px] text-slate-500">
-              {isSupabaseConfigured
-                ? 'Esta acción eliminará el registro permanentemente en Supabase.'
-                : 'Esta acción actualiza únicamente los datos de demostración en memoria.'}
+              Esta acción eliminará el registro permanentemente en Firebase Firestore.
             </p>
           </>
         )}

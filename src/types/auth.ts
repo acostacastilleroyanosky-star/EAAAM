@@ -22,6 +22,8 @@ export interface RoleDefinitionRecord {
 export interface UserProfileRecord {
   id: string;
   email: string;
+  username?: string | null;
+  authMethod?: 'google' | 'password';
   nombreCompleto: string;
   rol: string;
   estado: UserAccountStatus;

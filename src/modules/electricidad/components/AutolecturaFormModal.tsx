@@ -251,7 +251,9 @@ export function AutolecturaFormModal({
               <p className="text-[11px] font-medium text-slate-500">Metro activo / Tarifa</p>
               <p className="mt-0.5 font-mono text-xs font-semibold text-slate-900">
                 {selectedService
-                  ? `${selectedService.numeroMetroActivo} · ${selectedService.tarifa}`
+                  ? selectedService.numeroMetroActivo
+                    ? `${selectedService.numeroMetroActivo} · ${selectedService.tarifa}`
+                    : selectedService.tarifa
                   : '—'}
               </p>
             </div>

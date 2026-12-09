@@ -82,16 +82,33 @@ export interface CuentaFincimexRecord {
   observaciones: string;
 }
 
+export const SERVICIO_ELECTRICO_ACTIVIDADES = [
+  'Estaciones de Bombeo',
+  'Estaciones de Rebombeo',
+  'Plantas Potabilizadoras',
+  'Plantas de Tratamiento a Residuales',
+  'Rebombeo de Residuales',
+  'Estación de Cloración',
+  'Desalinizadoras',
+  'Actividad Administrativa',
+  'Servicios Administrativos Combinados',
+  'Aseguramiento Productivo',
+] as const;
+
+export type ServicioElectricoActividad = (typeof SERVICIO_ELECTRICO_ACTIVIDADES)[number];
+
 export interface ServicioElectricoRecord {
   id: string;
   municipio: string;
   ruta: string;
   folio: string;
+  codigoCliente: string;
   tipoConsumidor: TipoConsumidorElectrico;
   nombreServicio: string;
   tarifa: TarifaElectrica;
   demandaContratada: number;
   numeroMetroActivo: string;
+  actividad?: string;
   observaciones: string;
 }
 

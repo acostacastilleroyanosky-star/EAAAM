@@ -5,29 +5,19 @@ import {
   createInitialFuelMovementsDemoData,
 } from '../data/combustibleDemoData';
 import { createInitialGeneralesDemoData } from '../data/generalesDemoData';
-import {
-  loadDistribucionesState,
-  saveDistribucionesState,
-} from '../data/distribucionesDefaults';
+import { createInitialDistribucionesAuxiliary } from '../data/distribucionesDefaults';
 import {
   createInitialOperationTypes,
   createInitialReferenceGenerator,
-  loadGrupoElectrogenoState,
-  saveGrupoElectrogenoState,
 } from '../data/grupoElectrogenoDefaults';
+import { formatReadableFirebaseError } from '../services/firebaseClient';
 import { fetchAllGeneralesCatalogs } from '../services/generalesRepository';
 import {
-  ANEXO1_IMPORT_ASSET_PATH,
-  mapAnexo1JsonToGeeRecords,
-  type Anexo1ImportJsonPayload,
-} from '../services/grupoElectrogenoImport';
-import {
-  fetchCombustibleSupabase,
-  fetchDistribucionesSupabase,
-  fetchElectricidadSupabase,
-  fetchGrupoElectrogenoSupabase,
+  fetchCombustibleDb,
+  fetchDistribucionesDb,
+  fetchElectricidadDb,
+  fetchGrupoElectrogenoDb,
 } from '../services/operativosRepository';
-import { isSupabaseConfigured } from '../services/supabaseClient';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 import type {
   DistribucionesPeriodFilter,
@@ -39,32 +29,23 @@ import type {
   GeePeriodFilter,
   GrupoElectrogenoPersistedState,
 } from '../types/grupoElectrogeno';
+import type { ModuleId } from '../types/navigation';
 
 interface AppDataContextValue {
   catalogs: GeneralesCatalogState;
   setCatalogs: React.Dispatch<React.SetStateAction<GeneralesCatalogState>>;
   generalesLoading: boolean;
   generalesError: string | null;
-  operativosTablesMissing: boolean;
-  reloadGeneralesFromSupabase: () => Promise<void>;
-  reloadAllFromSupabase: () => Promise<void>;
-  isDirtyGeneralesDemo: boolean;
-  setIsDirtyGeneralesDemo: React.Dispatch<React.SetStateAction<boolean>>;
-  restoreGeneralesDemo: () => void;
+  reloadGenerales: () => Promise<void>;
+  reloadAll: () => Promise<void>;
 
   fuelMovements: FuelMovementRecord[];
   setFuelMovements: React.Dispatch<React.SetStateAction<FuelMovementRecord[]>>;
   fincimexMovements: FincimexMovementRecord[];
   setFincimexMovements: React.Dispatch<React.SetStateAction<FincimexMovementRecord[]>>;
-  isDirtyCombustibleDemo: boolean;
-  setIsDirtyCombustibleDemo: React.Dispatch<React.SetStateAction<boolean>>;
-  restoreCombustibleDemo: () => void;
 
   electricidadReadings: AutolecturaRecord[];
   setElectricidadReadings: React.Dispatch<React.SetStateAction<AutolecturaRecord[]>>;
-  isDirtyElectricidadDemo: boolean;
-  setIsDirtyElectricidadDemo: React.Dispatch<React.SetStateAction<boolean>>;
-  restoreElectricidadDemo: () => void;
 
   grupoElectrogeno: GrupoElectrogenoPersistedState;
   setGrupoElectrogeno: React.Dispatch<React.SetStateAction<GrupoElectrogenoPersistedState>>;
@@ -79,20 +60,44 @@ interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
+function createEmptyDistribucionesState(): DistribucionesPersistedState {
+  return {
+    version: 1,
+    plans: [],
+    assignments: [],
+    distributions: [],
+    details: [],
+    otherSupplies: [],
+    auxiliary: createInitialDistribucionesAuxiliary(),
+  };
+}
+
+function createDefaultGeeState(): GrupoElectrogenoPersistedState {
+  return {
+    version: 1,
+    anexo1Seed2026Applied: true,
+    anexo1TimeSync2026Applied: true,
+    generators: [createInitialReferenceGenerator()],
+    operationTypes: createInitialOperationTypes(),
+    operations: [],
+    uneMonthly: [],
+  };
+}
+
 export function AppDataProvider({
   children,
   authUserId = null,
+  allowedModuleIds = [],
 }: {
   children: ReactNode;
   authUserId?: string | null;
+  allowedModuleIds?: ModuleId[];
 }) {
   const [catalogs, setCatalogs] = useState<GeneralesCatalogState>(() =>
     createInitialGeneralesDemoData()
   );
-  const [generalesLoading, setGeneralesLoading] = useState<boolean>(isSupabaseConfigured);
+  const [generalesLoading, setGeneralesLoading] = useState<boolean>(Boolean(authUserId));
   const [generalesError, setGeneralesError] = useState<string | null>(null);
-  const [operativosTablesMissing, setOperativosTablesMissing] = useState<boolean>(false);
-  const [isDirtyGeneralesDemo, setIsDirtyGeneralesDemo] = useState(false);
 
   const [fuelMovements, setFuelMovements] = useState<FuelMovementRecord[]>(() =>
     createInitialFuelMovementsDemoData()
@@ -100,15 +105,13 @@ export function AppDataProvider({
   const [fincimexMovements, setFincimexMovements] = useState<FincimexMovementRecord[]>(() =>
     createInitialFincimexMovementsDemoData()
   );
-  const [isDirtyCombustibleDemo, setIsDirtyCombustibleDemo] = useState(false);
 
   const [electricidadReadings, setElectricidadReadings] = useState<AutolecturaRecord[]>(() =>
     createInitialAutolecturasDemoData()
   );
-  const [isDirtyElectricidadDemo, setIsDirtyElectricidadDemo] = useState(false);
 
   const [grupoElectrogeno, setGrupoElectrogeno] = useState<GrupoElectrogenoPersistedState>(() =>
-    loadGrupoElectrogenoState()
+    createDefaultGeeState()
   );
   const [geeFilter, setGeeFilter] = useState<GeePeriodFilter>(() => ({
     year: new Date().getFullYear(),
@@ -118,7 +121,7 @@ export function AppDataProvider({
   }));
 
   const [distribuciones, setDistribuciones] = useState<DistribucionesPersistedState>(() =>
-    loadDistribucionesState()
+    createEmptyDistribucionesState()
   );
   const [distribucionesFilter, setDistribucionesFilter] = useState<DistribucionesPeriodFilter>(
     () => ({
@@ -128,73 +131,99 @@ export function AppDataProvider({
     })
   );
 
-  const reloadGeneralesFromSupabase = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
+  const allowedKey = allowedModuleIds.join(',');
+
+  const reloadGenerales = useCallback(async () => {
+    if (!authUserId) return;
     setGeneralesLoading(true);
     setGeneralesError(null);
     try {
       const remoteCatalogs = await fetchAllGeneralesCatalogs();
       setCatalogs(remoteCatalogs);
-      setIsDirtyGeneralesDemo(false);
     } catch (err) {
       setGeneralesError(
-        err instanceof Error ? err.message : 'No se pudieron cargar los catálogos desde Supabase.'
+        formatReadableFirebaseError(err, 'No se pudieron cargar los catálogos desde Firestore.')
       );
     } finally {
       setGeneralesLoading(false);
     }
-  }, []);
+  }, [authUserId]);
 
-  const reloadAllFromSupabase = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
-    setGeneralesLoading(true);
-    setGeneralesError(null);
+  const reloadAll = useCallback(async () => {
+    if (!authUserId) return;
+    const allowedSet = new Set<ModuleId>(
+      allowedKey ? (allowedKey.split(',') as ModuleId[]) : []
+    );
 
-    try {
-      const remoteCatalogs = await fetchAllGeneralesCatalogs();
-      setCatalogs(remoteCatalogs);
-      setIsDirtyGeneralesDemo(false);
-    } catch (err) {
-      setGeneralesError(
-        err instanceof Error ? err.message : 'No se pudieron cargar los catálogos desde Supabase.'
-      );
-    } finally {
+    const canReadGenerales =
+      allowedSet.has('generales') ||
+      allowedSet.has('control_combustible') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('electricidad') ||
+      allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadCombustible =
+      allowedSet.has('control_combustible') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadElectricidad =
+      allowedSet.has('electricidad') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadDistribuciones =
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadGee =
+      allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    if (canReadGenerales) {
+      setGeneralesLoading(true);
+      setGeneralesError(null);
+      try {
+        const remoteCatalogs = await fetchAllGeneralesCatalogs();
+        setCatalogs(remoteCatalogs);
+      } catch (err) {
+        setGeneralesError(
+          formatReadableFirebaseError(err, 'No se pudieron cargar los catálogos desde Firestore.')
+        );
+      } finally {
+        setGeneralesLoading(false);
+      }
+    } else {
       setGeneralesLoading(false);
     }
 
     const [combRes, elecRes, distRes, geeRes] = await Promise.allSettled([
-      fetchCombustibleSupabase(),
-      fetchElectricidadSupabase(),
-      fetchDistribucionesSupabase(),
-      fetchGrupoElectrogenoSupabase(),
+      canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
+      canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
+      canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
+      canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
     ]);
 
-    let missingTablesDetected = false;
-    const isMissingMsg = (err: unknown) =>
-      err instanceof Error && err.message.includes('Faltan las tablas operativas');
-
-    if (combRes.status === 'fulfilled') {
+    if (combRes.status === 'fulfilled' && combRes.value) {
       setFuelMovements(combRes.value.fuelMovements);
       setFincimexMovements(combRes.value.fincimexMovements);
-      setIsDirtyCombustibleDemo(false);
-    } else if (isMissingMsg(combRes.reason)) {
-      missingTablesDetected = true;
     }
 
-    if (elecRes.status === 'fulfilled') {
+    if (elecRes.status === 'fulfilled' && elecRes.value) {
       setElectricidadReadings(elecRes.value);
-      setIsDirtyElectricidadDemo(false);
-    } else if (isMissingMsg(elecRes.reason)) {
-      missingTablesDetected = true;
     }
 
-    if (distRes.status === 'fulfilled') {
+    if (distRes.status === 'fulfilled' && distRes.value) {
       setDistribuciones(distRes.value);
-    } else if (isMissingMsg(distRes.reason)) {
-      missingTablesDetected = true;
     }
 
-    if (geeRes.status === 'fulfilled') {
+    if (geeRes.status === 'fulfilled' && geeRes.value) {
       const remoteGee = geeRes.value;
       setGrupoElectrogeno({
         ...remoteGee,
@@ -207,96 +236,13 @@ export function AppDataProvider({
             ? remoteGee.operationTypes
             : createInitialOperationTypes(),
       });
-    } else if (isMissingMsg(geeRes.reason)) {
-      missingTablesDetected = true;
     }
-
-    setOperativosTablesMissing(missingTablesDetected);
-  }, []);
+  }, [allowedKey, authUserId]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    if (!authUserId) return;
-    void reloadAllFromSupabase();
-  }, [authUserId, reloadAllFromSupabase]);
-
-  useEffect(() => {
-    if (isSupabaseConfigured) return;
-    saveGrupoElectrogenoState(grupoElectrogeno);
-  }, [grupoElectrogeno]);
-
-  useEffect(() => {
-    if (isSupabaseConfigured) return;
-    saveDistribucionesState(distribuciones);
-  }, [distribuciones]);
-
-  useEffect(() => {
-    if (isSupabaseConfigured) return;
-    if (grupoElectrogeno.anexo1Seed2026Applied) return;
-    let cancelled = false;
-
-    fetch(ANEXO1_IMPORT_ASSET_PATH)
-      .then((res) => {
-        if (!res.ok) throw new Error('No se pudo cargar el archivo de operaciones ANEXO 1.');
-        return res.json() as Promise<Anexo1ImportJsonPayload>;
-      })
-      .then((payload) => {
-        if (cancelled) return;
-        setGrupoElectrogeno((prev) => {
-          if (prev.anexo1Seed2026Applied) return prev;
-          const targetGen =
-            prev.generators.find((g) => g.idgee === payload.generator.idGee) ??
-            prev.generators[0];
-          if (!targetGen) return { ...prev, anexo1Seed2026Applied: true };
-
-          const { operations: importedOps, operationTypes: importedTypes } =
-            mapAnexo1JsonToGeeRecords(payload, targetGen);
-
-          const existingOpIds = new Set(prev.operations.map((o) => o.id));
-          const mergedOperations = [
-            ...prev.operations,
-            ...importedOps.filter((o) => !existingOpIds.has(o.id)),
-          ];
-
-          const existingCodes = new Set(prev.operationTypes.map((t) => t.codigo));
-          const mergedOperationTypes = [
-            ...prev.operationTypes,
-            ...importedTypes.filter((t) => !existingCodes.has(t.codigo)),
-          ];
-
-          return {
-            ...prev,
-            anexo1Seed2026Applied: true,
-            anexo1TimeSync2026Applied: true,
-            operationTypes: mergedOperationTypes,
-            operations: mergedOperations,
-          };
-        });
-      })
-      .catch(() => {
-        // Si falla la carga del archivo local en entorno offline, no bloquear la aplicación
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [grupoElectrogeno.anexo1Seed2026Applied]);
-
-  const restoreGeneralesDemo = () => {
-    setCatalogs(createInitialGeneralesDemoData());
-    setIsDirtyGeneralesDemo(false);
-  };
-
-  const restoreCombustibleDemo = () => {
-    setFuelMovements(createInitialFuelMovementsDemoData());
-    setFincimexMovements(createInitialFincimexMovementsDemoData());
-    setIsDirtyCombustibleDemo(false);
-  };
-
-  const restoreElectricidadDemo = () => {
-    setElectricidadReadings(createInitialAutolecturasDemoData());
-    setIsDirtyElectricidadDemo(false);
-  };
+    if (!authUserId || !allowedKey) return;
+    void reloadAll();
+  }, [authUserId, allowedKey, reloadAll]);
 
   return (
     <AppDataContext.Provider
@@ -305,24 +251,14 @@ export function AppDataProvider({
         setCatalogs,
         generalesLoading,
         generalesError,
-        operativosTablesMissing,
-        reloadGeneralesFromSupabase,
-        reloadAllFromSupabase,
-        isDirtyGeneralesDemo,
-        setIsDirtyGeneralesDemo,
-        restoreGeneralesDemo,
+        reloadGenerales,
+        reloadAll,
         fuelMovements,
         setFuelMovements,
         fincimexMovements,
         setFincimexMovements,
-        isDirtyCombustibleDemo,
-        setIsDirtyCombustibleDemo,
-        restoreCombustibleDemo,
         electricidadReadings,
         setElectricidadReadings,
-        isDirtyElectricidadDemo,
-        setIsDirtyElectricidadDemo,
-        restoreElectricidadDemo,
         grupoElectrogeno,
         setGrupoElectrogeno,
         geeFilter,

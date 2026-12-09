@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -10,7 +11,9 @@ import {
 import { KpiCard } from '../../components/ui/KpiCard';
 import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { NAVIGATION_MODULES } from '../../config/navigation';
+import { useAppData } from '../../context/AppDataContext';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
+import { formatNumber } from '../../utils/numberFormat';
 
 interface DashboardViewProps {
   allowedModuleIds?: ModuleId[];
@@ -75,12 +78,31 @@ const STAGE_TEXT: Record<string, string> = {
 };
 
 export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewProps) {
+  const { catalogs, electricidadReadings, generalesLoading } = useAppData();
+
   const visibleModules = allowedModuleIds
     ? NAVIGATION_MODULES.filter((m) => allowedModuleIds.includes(m.id))
     : NAVIGATION_MODULES.filter((m) => m.id !== 'usuarios');
   const visibleQuickAccess = allowedModuleIds
     ? QUICK_ACCESS.filter((q) => allowedModuleIds.includes(q.moduleId))
     : QUICK_ACCESS;
+
+  const canOpenElectricidad = !allowedModuleIds || allowedModuleIds.includes('electricidad');
+
+  const electricityStats = useMemo(() => {
+    const serviceIds = new Set(catalogs.servicios_electricos.map((s) => s.id));
+    const withReadings = new Set<string>();
+    electricidadReadings.forEach((r) => {
+      if (serviceIds.has(r.servicioId)) {
+        withReadings.add(r.servicioId);
+      }
+    });
+    return {
+      totalServices: catalogs.servicios_electricos.length,
+      withReadingsCount: withReadings.size,
+      totalReadings: electricidadReadings.length,
+    };
+  }, [catalogs.servicios_electricos, electricidadReadings]);
 
   return (
     <div className="space-y-6">
@@ -101,29 +123,38 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
         pendingText="Resumen consolidado de KPIs en la vista principal."
       />
 
-      {/* Indicadores principales (valores honestos sin datos ficticios) */}
+      {/* Indicadores principales conectados a datos reales */}
       <section aria-label="Indicadores generales">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             title="Tarjetas de combustible"
-            value="—"
-            meta="Consultar en Generales"
+            value={generalesLoading ? '...' : formatNumber(catalogs.tarjetas.length)}
+            meta={generalesLoading ? 'Cargando datos...' : 'Consultar en Generales'}
             icon={CreditCard}
             onClick={() => onNavigate('generales', 'tarjetas')}
           />
           <KpiCard
             title="Parque automotor"
-            value="—"
-            meta="Consultar en Generales"
+            value={generalesLoading ? '...' : formatNumber(catalogs.vehiculos.length)}
+            meta={generalesLoading ? 'Cargando datos...' : 'Consultar en Generales'}
             icon={Truck}
             onClick={() => onNavigate('generales', 'vehiculos')}
           />
           <KpiCard
             title="Servicios eléctricos"
-            value="—"
-            meta="Consultar en Generales"
+            value={generalesLoading ? '...' : formatNumber(electricityStats.totalServices)}
+            meta={
+              generalesLoading
+                ? 'Cargando datos de Electricidad...'
+                : `${formatNumber(electricityStats.withReadingsCount)} con lecturas · ${formatNumber(electricityStats.totalReadings)} autolecturas · Ir a Electricidad`
+            }
             icon={Zap}
-            onClick={() => onNavigate('generales', 'servicios_electricos')}
+            onClick={() =>
+              onNavigate(
+                canOpenElectricidad ? 'electricidad' : 'generales',
+                canOpenElectricidad ? 'dashboard_electrico' : 'servicios_electricos'
+              )
+            }
           />
           <KpiCard
             title="Servicios de agua"

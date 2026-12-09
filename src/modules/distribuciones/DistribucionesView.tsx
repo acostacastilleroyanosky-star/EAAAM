@@ -36,18 +36,18 @@ import {
 } from '../../services/distribucionesEngine';
 import type { DistribucionesImportPreview } from '../../services/distribucionesImport';
 import {
-  deleteAssignmentSupabase,
-  deleteDistributionDetailSupabase,
-  deleteOtherSupplySupabase,
-  deletePlanSupabase,
-  importDistribucionesBatchSupabase,
-  saveDistribucionesAuxSupabase,
-  upsertAssignmentSupabase,
-  upsertDailyDistributionWithDetailsSupabase,
-  upsertOtherSupplySupabase,
-  upsertPlanSupabase,
+  deleteAssignmentDb,
+  deleteDistributionDetailDb,
+  deleteOtherSupplyDb,
+  deletePlanDb,
+  importDistribucionesBatchDb,
+  saveDistribucionesAuxDb,
+  upsertAssignmentDb,
+  upsertDailyDistributionWithDetailsDb,
+  upsertOtherSupplyDb,
+  upsertPlanDb,
 } from '../../services/operativosRepository';
-import { isSupabaseConfigured } from '../../services/supabaseClient';
+import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type {
   DailyDistributionDetailRecord,
   DailyDistributionRecord,
@@ -149,7 +149,6 @@ export function DistribucionesView({
 }: DistribucionesViewProps) {
   const {
     catalogs,
-    operativosTablesMissing,
     fuelMovements,
     grupoElectrogeno,
     distribuciones,
@@ -522,17 +521,15 @@ export function DistribucionesView({
   // Handlers CRUD Planes
   const handleSavePlan = async (record: FuelPlanRecord) => {
     const isEdit = plans.some((p) => p.id === record.id);
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertPlanSupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el plan.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertPlanDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el plan.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -561,17 +558,15 @@ export function DistribucionesView({
       setDeletePlanTarget(null);
       return;
     }
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deletePlanSupabase(deletePlanTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar el plan.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await deletePlanDb(deletePlanTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar el plan.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -588,17 +583,15 @@ export function DistribucionesView({
   // Handlers CRUD Asignaciones
   const handleSaveAssignment = async (record: FuelAssignmentRecord) => {
     const isEdit = assignments.some((a) => a.id === record.id);
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertAssignmentSupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar la asignación.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertAssignmentDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la asignación.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -626,17 +619,15 @@ export function DistribucionesView({
       setDeleteAsgTarget(null);
       return;
     }
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteAssignmentSupabase(deleteAsgTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar la asignación.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await deleteAssignmentDb(deleteAsgTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar la asignación.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -740,17 +731,15 @@ export function DistribucionesView({
       });
     }
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertDailyDistributionWithDetailsSupabase(target, newDetails);
-      } catch (err) {
-        onNotify(
-          'Error al sincronizar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar la distribución diaria.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertDailyDistributionWithDetailsDb(target, newDetails);
+    } catch (err) {
+      onNotify(
+        'Error al sincronizar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la distribución diaria.'),
+        'error'
+      );
+      return;
     }
 
     setDistribuciones((prev) => ({
@@ -778,17 +767,15 @@ export function DistribucionesView({
       updatedBy: currentUserLabel,
     };
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertDailyDistributionWithDetailsSupabase(updatedTarget, []);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el documento diario.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertDailyDistributionWithDetailsDb(updatedTarget, []);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el documento diario.'),
+        'error'
+      );
+      return;
     }
 
     setDistribuciones((prev) => ({
@@ -813,17 +800,15 @@ export function DistribucionesView({
       distributionId: target.id,
     };
 
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertDailyDistributionWithDetailsSupabase(target, [finalRecord]);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el detalle.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertDailyDistributionWithDetailsDb(target, [finalRecord]);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el detalle.'),
+        'error'
+      );
+      return;
     }
 
     setDistribuciones((prev) => ({
@@ -843,17 +828,15 @@ export function DistribucionesView({
 
   const handleConfirmDeleteDetail = async () => {
     if (!deleteDetailTarget) return;
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteDistributionDetailSupabase(deleteDetailTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar el detalle.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await deleteDistributionDetailDb(deleteDetailTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar el detalle.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -868,17 +851,15 @@ export function DistribucionesView({
   };
 
   const handleSaveOtherSupply = async (record: OtherFuelSupplyRecord) => {
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await upsertOtherSupplySupabase(record);
-      } catch (err) {
-        onNotify(
-          'Error al guardar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo guardar el abastecimiento.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await upsertOtherSupplyDb(record);
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el abastecimiento.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -894,17 +875,15 @@ export function DistribucionesView({
 
   const handleConfirmDeleteOtherSupply = async () => {
     if (!deleteOtherSupplyTarget) return;
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await deleteOtherSupplySupabase(deleteOtherSupplyTarget.id);
-      } catch (err) {
-        onNotify(
-          'No se pudo eliminar en Supabase',
-          err instanceof Error ? err.message : 'Error al eliminar el abastecimiento.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await deleteOtherSupplyDb(deleteOtherSupplyTarget.id);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar el abastecimiento.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -917,22 +896,20 @@ export function DistribucionesView({
   };
 
   const handleConfirmJsonImport = async (preview: DistribucionesImportPreview) => {
-    if (isSupabaseConfigured && !operativosTablesMissing) {
-      try {
-        await importDistribucionesBatchSupabase({
-          plans: preview.newPlans,
-          assignments: preview.newAssignments,
-          distributions: preview.newDistributions,
-          details: preview.newDetails,
-        });
-      } catch (err) {
-        onNotify(
-          'Error al importar en Supabase',
-          err instanceof Error ? err.message : 'No se pudo importar el lote JSON.',
-          'error'
-        );
-        return;
-      }
+    try {
+      await importDistribucionesBatchDb({
+        plans: preview.newPlans,
+        assignments: preview.newAssignments,
+        distributions: preview.newDistributions,
+        details: preview.newDetails,
+      });
+    } catch (err) {
+      onNotify(
+        'Error al importar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo importar el lote JSON.'),
+        'error'
+      );
+      return;
     }
     setDistribuciones((prev) => ({
       ...prev,
@@ -1332,15 +1309,6 @@ export function DistribucionesView({
 
   return (
     <div className="space-y-4">
-      {isSupabaseConfigured && operativosTablesMissing && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-          <div>
-            <span className="font-semibold">Tablas de módulos operativos pendientes en Supabase:</span>{' '}
-            ejecute el script <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">supabase/modulos_operativos.sql</code> en el SQL Editor de su proyecto para habilitar la persistencia en la nube. Mientras tanto puede trabajar en modo local.
-          </div>
-        </div>
-      )}
       {/* ===================================================================== */}
       {/* 1. PANEL DE CONTROL                                                   */}
       {/* ===================================================================== */}
@@ -3150,15 +3118,13 @@ export function DistribucionesView({
           <button
             type="button"
             onClick={() => {
-              if (isSupabaseConfigured && !operativosTablesMissing) {
-                void saveDistribucionesAuxSupabase(auxiliary).catch((err) =>
-                  onNotify(
-                    'Error al guardar configuración',
-                    err instanceof Error ? err.message : 'No se pudo guardar en Supabase.',
-                    'error'
-                  )
-                );
-              }
+              void saveDistribucionesAuxDb(auxiliary).catch((err) =>
+                onNotify(
+                  'Error al guardar configuración',
+                  formatReadableFirebaseError(err, 'No se pudo guardar en Firebase Firestore.'),
+                  'error'
+                )
+              );
               setAuxCatalogModalOpen(false);
             }}
             className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white"

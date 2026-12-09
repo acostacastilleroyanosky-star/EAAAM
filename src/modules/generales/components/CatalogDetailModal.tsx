@@ -323,6 +323,7 @@ export function CatalogDetailModal({
                 <DetailItem label="Nombre del servicio" value={r.nombreServicio} fullWidth />
                 <DetailItem label="Municipio" value={r.municipio} />
                 <DetailItem label="Ruta / Folio" value={`${r.ruta} / ${r.folio}`} mono />
+                <DetailItem label="Código del Cliente" value={r.codigoCliente} mono />
                 <DetailItem label="Tipo de consumidor" value={r.tipoConsumidor} />
                 <DetailItem label="Tarifa" value={r.tarifa} mono />
                 <DetailItem
@@ -331,6 +332,7 @@ export function CatalogDetailModal({
                   mono
                 />
                 <DetailItem label="Número de metro activo" value={r.numeroMetroActivo} mono />
+                <DetailItem label="Actividad" value={r.actividad ?? ''} fullWidth />
                 <DetailItem label="Observaciones" value={r.observaciones} fullWidth />
               </dl>
             );

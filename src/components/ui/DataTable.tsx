@@ -71,7 +71,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
   onDeleteRow,
   renderCell,
   emptyTitle = 'Sin registros cargados',
-  emptyDescription = 'Esta vista ya cuenta con su estructura tabular y controles de búsqueda. Los registros reales se mostrarán cuando se conecte la tabla correspondiente en Supabase.',
+  emptyDescription = 'Esta vista ya cuenta con su estructura tabular y controles de búsqueda. Los registros se mostrarán aquí en cuanto se registren en Firebase Firestore.',
   emptyActionLabel = 'Ver formulario estructural',
   extraToolbarSlot,
   isLoading = false,

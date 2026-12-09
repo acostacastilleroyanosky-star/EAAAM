@@ -1,4 +1,14 @@
-import { supabase } from './supabaseClient';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import type {
   ActividadEstado,
   ActividadRecord,
@@ -17,499 +27,470 @@ import type {
   VehiculoEstado,
   VehiculoRecord,
 } from '../types/generales';
+import {
+  OperationType,
+  clampOptStr,
+  clampStr,
+  createUuid,
+  db,
+  handleFirestoreError,
+  nonNegativeNum,
+  sanitizeDocId,
+} from './firebaseClient';
 
-function requireSupabase() {
-  if (!supabase) {
-    throw new Error('Supabase no está configurado en el entorno.');
+const COL = {
+  combustibles: 'combustibles',
+  historialPrecios: 'historial_precios_combustible',
+  choferes: 'choferes',
+  vehiculos: 'vehiculos',
+  tarjetas: 'tarjetas_combustible',
+  fincimex: 'cuentas_fincimex',
+  serviciosElectricos: 'servicios_electricos',
+  actividades: 'actividades',
+} as const;
+
+async function fetchCollectionBounded<T>(
+  collectionName: string,
+  mapper: (id: string, data: Record<string, unknown>) => T,
+  maxDocs = 500
+): Promise<T[]> {
+  try {
+    const snap = await getDocs(query(collection(db, collectionName), limit(maxDocs)));
+    return snap.docs.map((d) => mapper(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, collectionName);
   }
-  return supabase;
 }
-
-function formatSupabaseError(error: { message?: string; code?: string; details?: string }): Error {
-  if (error.code === '42501') {
-    return new Error(
-      'Permiso denegado por Row Level Security (RLS) en Supabase. Verifica las políticas de la tabla o inicia sesión.'
-    );
-  }
-  if (error.code === '23503') {
-    return new Error(
-      'No se puede completar la operación porque el registro está referenciado por otra tabla.'
-    );
-  }
-  if (error.code === '23514') {
-    return new Error(`Validación de base de datos rechazada: ${error.message ?? 'restricción CHECK'}`);
-  }
-  return new Error(error.message || 'Error al comunicarse con Supabase.');
-}
-
-function createUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-// ============================================================================
-// LECTURA COMPLETA DE LOS 7 CATÁLOGOS DE GENERALES (+ HISTORIAL DE PRECIOS)
-// ============================================================================
 
 export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState> {
-  const client = requireSupabase();
-
   const [
-    combRes,
-    histRes,
-    chofRes,
-    vehRes,
-    tarRes,
-    finRes,
-    elecRes,
-    actRes,
+    combustiblesRaw,
+    historialRaw,
+    choferesRaw,
+    vehiculosRaw,
+    tarjetasRaw,
+    fincimexRaw,
+    serviciosRaw,
+    actividadesRaw,
   ] = await Promise.all([
-    client.from('combustibles').select('*').order('nombre', { ascending: true }),
-    client
-      .from('historial_precios_combustible')
-      .select('*')
-      .order('fecha_desde', { ascending: true })
-      .order('registrado_en', { ascending: true }),
-    client.from('choferes').select('*').order('nombre_apellidos', { ascending: true }),
-    client.from('vehiculos').select('*').order('matricula', { ascending: true }),
-    client.from('tarjetas_combustible').select('*').order('numero_tarjeta', { ascending: true }),
-    client.from('cuentas_fincimex').select('*').order('identificacion_cuenta', { ascending: true }),
-    client.from('servicios_electricos').select('*').order('nombre_servicio', { ascending: true }),
-    client.from('actividades').select('*').order('codigo', { ascending: true }),
+    fetchCollectionBounded(COL.combustibles, (id, row) => ({
+      id: String(row.id ?? id),
+      nombre: String(row.nombre ?? ''),
+      precioPorLitro: Number(row.precioPorLitro ?? 0),
+      fechaVigencia: String(row.fechaVigencia ?? ''),
+      estado: row.estado as CombustibleEstado,
+      observaciones: String(row.observaciones ?? ''),
+    })),
+    fetchCollectionBounded(COL.historialPrecios, (id, row) => ({
+      id: String(row.id ?? id),
+      combustibleId: String(row.combustibleId ?? ''),
+      precio: Number(row.precio ?? 0),
+      fechaDesde: String(row.fechaDesde ?? ''),
+      fechaHasta: row.fechaHasta ? String(row.fechaHasta) : null,
+      observaciones: String(row.observaciones ?? ''),
+      registradoEn: String(row.registradoEn ?? ''),
+    })),
+    fetchCollectionBounded(COL.choferes, (id, row): ChoferRecord => ({
+      id: String(row.id ?? id),
+      nombreApellidos: String(row.nombreApellidos ?? ''),
+      carneIdentidad: String(row.carneIdentidad ?? ''),
+      numeroLicencia: String(row.numeroLicencia ?? ''),
+      telefono: String(row.telefono ?? ''),
+      observaciones: String(row.observaciones ?? ''),
+    })),
+    fetchCollectionBounded(COL.vehiculos, (id, row): VehiculoRecord => ({
+      id: String(row.id ?? id),
+      matricula: String(row.matricula ?? ''),
+      marca: String(row.marca ?? ''),
+      modelo: String(row.modelo ?? ''),
+      tipoVehiculo: String(row.tipoVehiculo ?? ''),
+      area: String(row.area ?? ''),
+      choferId: row.choferId ? String(row.choferId) : null,
+      capacidadTanque: Number(row.capacidadTanque ?? 0),
+      indiceConsumoKm: Number(row.indiceConsumoKm ?? 0),
+      indiceConsumoHoras: Number(row.indiceConsumoHoras ?? 0),
+      estado: row.estado as VehiculoEstado,
+    })),
+    fetchCollectionBounded(COL.tarjetas, (id, row): TarjetaCombustibleRecord => ({
+      id: String(row.id ?? id),
+      numeroTarjeta: String(row.numeroTarjeta ?? ''),
+      combustibleId: String(row.combustibleId ?? ''),
+      vehiculoId: row.vehiculoId ? String(row.vehiculoId) : null,
+      estado: row.estado as TarjetaEstado,
+      fechaVencimiento: String(row.fechaVencimiento ?? ''),
+      saldoInicial: Number(row.saldoInicial ?? 0),
+      observaciones: String(row.observaciones ?? ''),
+    })),
+    fetchCollectionBounded(COL.fincimex, (id, row): CuentaFincimexRecord => ({
+      id: String(row.id ?? id),
+      identificacionCuenta: String(row.identificacionCuenta ?? ''),
+      combustibleId: String(row.combustibleId ?? ''),
+      informacionCuenta: String(row.informacionCuenta ?? ''),
+      saldoCorrespondiente: Number(row.saldoCorrespondiente ?? 0),
+      estado: row.estado as CuentaFincimexEstado,
+      observaciones: String(row.observaciones ?? ''),
+    })),
+    fetchCollectionBounded(COL.serviciosElectricos, (id, row): ServicioElectricoRecord => ({
+      id: String(row.id ?? id),
+      municipio: String(row.municipio ?? ''),
+      ruta: String(row.ruta ?? ''),
+      folio: String(row.folio ?? ''),
+      codigoCliente: String(row.codigoCliente ?? ''),
+      tipoConsumidor: row.tipoConsumidor as TipoConsumidorElectrico,
+      nombreServicio: String(row.nombreServicio ?? ''),
+      tarifa: row.tarifa as TarifaElectrica,
+      demandaContratada: Number(row.demandaContratada ?? 0),
+      numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
+      actividad: String(row.actividad ?? ''),
+      observaciones: String(row.observaciones ?? ''),
+    })),
+    fetchCollectionBounded(COL.actividades, (id, row): ActividadRecord => ({
+      id: String(row.id ?? id),
+      codigo: String(row.codigo ?? ''),
+      nombre: String(row.nombre ?? ''),
+      descripcion: String(row.descripcion ?? ''),
+      estado: row.estado as ActividadEstado,
+    })),
   ]);
 
-  const firstError =
-    combRes.error ??
-    histRes.error ??
-    chofRes.error ??
-    vehRes.error ??
-    tarRes.error ??
-    finRes.error ??
-    elecRes.error ??
-    actRes.error;
-
-  if (firstError) {
-    throw formatSupabaseError(firstError);
-  }
-
   const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
-  for (const row of histRes.data ?? []) {
-    const fuelId = String(row.combustible_id);
-    const list = historyByFuelId.get(fuelId) ?? [];
-    list.push({
-      id: String(row.id),
-      precio: Number(row.precio ?? 0),
-      fechaDesde: String(row.fecha_desde),
-      fechaHasta: row.fecha_hasta ? String(row.fecha_hasta) : null,
-      observaciones: String(row.observaciones ?? ''),
-      registradoEn: String(row.registrado_en ?? '').slice(0, 10),
+  historialRaw
+    .sort((a, b) => {
+      const d = a.fechaDesde.localeCompare(b.fechaDesde);
+      return d !== 0 ? d : a.registradoEn.localeCompare(b.registradoEn);
+    })
+    .forEach((entry) => {
+      const list = historyByFuelId.get(entry.combustibleId) ?? [];
+      list.push({
+        id: entry.id,
+        precio: entry.precio,
+        fechaDesde: entry.fechaDesde,
+        fechaHasta: entry.fechaHasta,
+        observaciones: entry.observaciones,
+        registradoEn: entry.registradoEn.slice(0, 10),
+      });
+      historyByFuelId.set(entry.combustibleId, list);
     });
-    historyByFuelId.set(fuelId, list);
-  }
 
-  const combustible: CombustibleRecord[] = (combRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    nombre: String(row.nombre),
-    precioPorLitro: Number(row.precio_por_litro ?? 0),
-    fechaVigencia: String(row.fecha_vigencia),
-    estado: row.estado as CombustibleEstado,
-    observaciones: String(row.observaciones ?? ''),
-    historialPrecios: historyByFuelId.get(String(row.id)) ?? [],
-  }));
-
-  const choferes: ChoferRecord[] = (chofRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    nombreApellidos: String(row.nombre_apellidos),
-    carneIdentidad: String(row.carne_identidad),
-    numeroLicencia: String(row.numero_licencia),
-    telefono: String(row.telefono),
-    observaciones: String(row.observaciones ?? ''),
-  }));
-
-  const vehiculos: VehiculoRecord[] = (vehRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    matricula: String(row.matricula),
-    marca: String(row.marca),
-    modelo: String(row.modelo),
-    tipoVehiculo: String(row.tipo_vehiculo),
-    area: String(row.area),
-    choferId: row.chofer_id ? String(row.chofer_id) : null,
-    capacidadTanque: Number(row.capacidad_tanque ?? 0),
-    indiceConsumoKm: Number(row.indice_consumo_km ?? 0),
-    indiceConsumoHoras: Number(row.indice_consumo_horas ?? 0),
-    estado: row.estado as VehiculoEstado,
-  }));
-
-  const tarjetas: TarjetaCombustibleRecord[] = (tarRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    numeroTarjeta: String(row.numero_tarjeta),
-    combustibleId: String(row.combustible_id),
-    vehiculoId: row.vehiculo_id ? String(row.vehiculo_id) : null,
-    estado: row.estado as TarjetaEstado,
-    fechaVencimiento: String(row.fecha_vencimiento),
-    saldoInicial: Number(row.saldo_inicial ?? 0),
-    observaciones: String(row.observaciones ?? ''),
-  }));
-
-  const fincimex: CuentaFincimexRecord[] = (finRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    identificacionCuenta: String(row.identificacion_cuenta),
-    combustibleId: String(row.combustible_id),
-    informacionCuenta: String(row.informacion_cuenta),
-    saldoCorrespondiente: Number(row.saldo_correspondiente ?? 0),
-    estado: row.estado as CuentaFincimexEstado,
-    observaciones: String(row.observaciones ?? ''),
-  }));
-
-  const servicios_electricos: ServicioElectricoRecord[] = (elecRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    municipio: String(row.municipio),
-    ruta: String(row.ruta),
-    folio: String(row.folio),
-    tipoConsumidor: row.tipo_consumidor as TipoConsumidorElectrico,
-    nombreServicio: String(row.nombre_servicio),
-    tarifa: row.tarifa as TarifaElectrica,
-    demandaContratada: Number(row.demanda_contratada ?? 0),
-    numeroMetroActivo: String(row.numero_metro_activo),
-    observaciones: String(row.observaciones ?? ''),
-  }));
-
-  const actividades: ActividadRecord[] = (actRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    codigo: String(row.codigo),
-    nombre: String(row.nombre),
-    descripcion: String(row.descripcion ?? ''),
-    estado: row.estado as ActividadEstado,
-  }));
+  const combustible: CombustibleRecord[] = combustiblesRaw
+    .map((c) => ({
+      ...c,
+      historialPrecios: historyByFuelId.get(c.id) ?? [],
+    }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
   return {
     combustible,
-    choferes,
-    vehiculos,
-    tarjetas,
-    fincimex,
-    servicios_electricos,
-    actividades,
+    choferes: choferesRaw.sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
+    vehiculos: vehiculosRaw.sort((a, b) => a.matricula.localeCompare(b.matricula, 'es')),
+    tarjetas: tarjetasRaw.sort((a, b) => a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es')),
+    fincimex: fincimexRaw.sort((a, b) =>
+      a.identificacionCuenta.localeCompare(b.identificacionCuenta, 'es')
+    ),
+    servicios_electricos: serviciosRaw.sort(compareServiciosElectricos),
+    actividades: actividadesRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
   };
+}
+
+export function compareServiciosElectricos(
+  a: ServicioElectricoRecord,
+  b: ServicioElectricoRecord
+): number {
+  const munCmp = a.municipio.localeCompare(b.municipio, 'es', {
+    sensitivity: 'base',
+    numeric: true,
+  });
+  if (munCmp !== 0) return munCmp;
+  return a.nombreServicio.localeCompare(b.nombreServicio, 'es', {
+    sensitivity: 'base',
+    numeric: true,
+  });
 }
 
 // ============================================================================
 // CRUD TARJETAS DE COMBUSTIBLE
 // ============================================================================
 
-export async function saveTarjetaSupabase(
+export async function saveTarjetaDb(
   record: Omit<TarjetaCombustibleRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<TarjetaCombustibleRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: TarjetaCombustibleRecord = {
     id,
-    numero_tarjeta: record.numeroTarjeta,
-    combustible_id: record.combustibleId,
-    vehiculo_id: record.vehiculoId,
+    numeroTarjeta: clampStr(record.numeroTarjeta, 60),
+    combustibleId: sanitizeDocId(record.combustibleId),
+    vehiculoId: record.vehiculoId ? sanitizeDocId(record.vehiculoId) : null,
     estado: record.estado,
-    fecha_vencimiento: record.fechaVencimiento,
-    saldo_inicial: record.saldoInicial,
-    observaciones: record.observaciones,
+    fechaVencimiento: clampStr(record.fechaVencimiento, 20),
+    saldoInicial: nonNegativeNum(record.saldoInicial),
+    observaciones: clampStr(record.observaciones, 500),
   };
 
-  const { data, error } = isCreate
-    ? await client.from('tarjetas_combustible').insert(payload).select('*').single()
-    : await client.from('tarjetas_combustible').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    numeroTarjeta: String(data.numero_tarjeta),
-    combustibleId: String(data.combustible_id),
-    vehiculoId: data.vehiculo_id ? String(data.vehiculo_id) : null,
-    estado: data.estado as TarjetaEstado,
-    fechaVencimiento: String(data.fecha_vencimiento),
-    saldoInicial: Number(data.saldo_inicial ?? 0),
-    observaciones: String(data.observaciones ?? ''),
-  };
+  try {
+    await setDoc(doc(db, COL.tarjetas, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.tarjetas}/${id}`
+    );
+  }
 }
 
-export async function deleteTarjetaSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('tarjetas_combustible').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteTarjetaDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.tarjetas, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.tarjetas}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD CUENTAS FINCIMEX
 // ============================================================================
 
-export async function saveFincimexSupabase(
+export async function saveFincimexDb(
   record: Omit<CuentaFincimexRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<CuentaFincimexRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: CuentaFincimexRecord = {
     id,
-    identificacion_cuenta: record.identificacionCuenta,
-    combustible_id: record.combustibleId,
-    informacion_cuenta: record.informacionCuenta,
-    saldo_correspondiente: record.saldoCorrespondiente,
+    identificacionCuenta: clampStr(record.identificacionCuenta, 100),
+    combustibleId: sanitizeDocId(record.combustibleId),
+    informacionCuenta: clampStr(record.informacionCuenta, 200),
+    saldoCorrespondiente: Number(record.saldoCorrespondiente ?? 0) || 0,
     estado: record.estado,
-    observaciones: record.observaciones,
+    observaciones: clampStr(record.observaciones, 500),
   };
 
-  const { data, error } = isCreate
-    ? await client.from('cuentas_fincimex').insert(payload).select('*').single()
-    : await client.from('cuentas_fincimex').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    identificacionCuenta: String(data.identificacion_cuenta),
-    combustibleId: String(data.combustible_id),
-    informacionCuenta: String(data.informacion_cuenta),
-    saldoCorrespondiente: Number(data.saldo_correspondiente ?? 0),
-    estado: data.estado as CuentaFincimexEstado,
-    observaciones: String(data.observaciones ?? ''),
-  };
+  try {
+    await setDoc(doc(db, COL.fincimex, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.fincimex}/${id}`
+    );
+  }
 }
 
-export async function deleteFincimexSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('cuentas_fincimex').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteFincimexDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.fincimex, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.fincimex}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD VEHÍCULOS
 // ============================================================================
 
-export async function saveVehiculoSupabase(
+export async function saveVehiculoDb(
   record: Omit<VehiculoRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<VehiculoRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: VehiculoRecord = {
     id,
-    matricula: record.matricula,
-    marca: record.marca,
-    modelo: record.modelo,
-    tipo_vehiculo: record.tipoVehiculo,
-    area: record.area,
-    chofer_id: record.choferId,
-    capacidad_tanque: record.capacidadTanque,
-    indice_consumo_km: record.indiceConsumoKm,
-    indice_consumo_horas: record.indiceConsumoHoras,
+    matricula: clampStr(record.matricula, 40),
+    marca: clampStr(record.marca, 80),
+    modelo: clampStr(record.modelo, 80),
+    tipoVehiculo: clampStr(record.tipoVehiculo, 80),
+    area: clampStr(record.area, 120),
+    choferId: record.choferId ? sanitizeDocId(record.choferId) : null,
+    capacidadTanque: nonNegativeNum(record.capacidadTanque),
+    indiceConsumoKm: nonNegativeNum(record.indiceConsumoKm),
+    indiceConsumoHoras: nonNegativeNum(record.indiceConsumoHoras),
     estado: record.estado,
   };
 
-  const { data, error } = isCreate
-    ? await client.from('vehiculos').insert(payload).select('*').single()
-    : await client.from('vehiculos').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    matricula: String(data.matricula),
-    marca: String(data.marca),
-    modelo: String(data.modelo),
-    tipoVehiculo: String(data.tipo_vehiculo),
-    area: String(data.area),
-    choferId: data.chofer_id ? String(data.chofer_id) : null,
-    capacidadTanque: Number(data.capacidad_tanque ?? 0),
-    indiceConsumoKm: Number(data.indice_consumo_km ?? 0),
-    indiceConsumoHoras: Number(data.indice_consumo_horas ?? 0),
-    estado: data.estado as VehiculoEstado,
-  };
+  try {
+    await setDoc(doc(db, COL.vehiculos, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.vehiculos}/${id}`
+    );
+  }
 }
 
-export async function deleteVehiculoSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  // Liberar tarjetas vinculadas primero (vehiculo_id FK sin ON DELETE SET NULL)
-  const { error: unlinkError } = await client
-    .from('tarjetas_combustible')
-    .update({ vehiculo_id: null })
-    .eq('vehiculo_id', id);
-  if (unlinkError) throw formatSupabaseError(unlinkError);
-
-  const { error } = await client.from('vehiculos').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteVehiculoDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    const linkedCardsSnap = await getDocs(
+      query(collection(db, COL.tarjetas), where('vehiculoId', '==', docId), limit(100))
+    );
+    const batch = writeBatch(db);
+    linkedCardsSnap.docs.forEach((d) => {
+      batch.update(d.ref, { vehiculoId: null });
+    });
+    batch.delete(doc(db, COL.vehiculos, docId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.vehiculos}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD CHOFERES
 // ============================================================================
 
-export async function saveChoferSupabase(
+export async function saveChoferDb(
   record: Omit<ChoferRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<ChoferRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: ChoferRecord = {
     id,
-    nombre_apellidos: record.nombreApellidos,
-    carne_identidad: record.carneIdentidad,
-    numero_licencia: record.numeroLicencia,
-    telefono: record.telefono,
-    observaciones: record.observaciones,
+    nombreApellidos: clampStr(record.nombreApellidos, 160),
+    carneIdentidad: clampStr(record.carneIdentidad, 40),
+    numeroLicencia: clampStr(record.numeroLicencia, 40),
+    telefono: clampStr(record.telefono, 40),
+    observaciones: clampStr(record.observaciones, 500),
   };
 
-  const { data, error } = isCreate
-    ? await client.from('choferes').insert(payload).select('*').single()
-    : await client.from('choferes').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    nombreApellidos: String(data.nombre_apellidos),
-    carneIdentidad: String(data.carne_identidad),
-    numeroLicencia: String(data.numero_licencia),
-    telefono: String(data.telefono),
-    observaciones: String(data.observaciones ?? ''),
-  };
+  try {
+    await setDoc(doc(db, COL.choferes, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.choferes}/${id}`
+    );
+  }
 }
 
-export async function deleteChoferSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  // Liberar vehículos vinculados primero (chofer_id FK sin ON DELETE SET NULL)
-  const { error: unlinkError } = await client
-    .from('vehiculos')
-    .update({ chofer_id: null })
-    .eq('chofer_id', id);
-  if (unlinkError) throw formatSupabaseError(unlinkError);
-
-  const { error } = await client.from('choferes').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteChoferDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    const linkedVehiclesSnap = await getDocs(
+      query(collection(db, COL.vehiculos), where('choferId', '==', docId), limit(100))
+    );
+    const batch = writeBatch(db);
+    linkedVehiclesSnap.docs.forEach((d) => {
+      batch.update(d.ref, { choferId: null });
+    });
+    batch.delete(doc(db, COL.choferes, docId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.choferes}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD SERVICIOS ELÉCTRICOS
 // ============================================================================
 
-export async function saveServicioElectricoSupabase(
+export async function saveServicioElectricoDb(
   record: Omit<ServicioElectricoRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<ServicioElectricoRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: ServicioElectricoRecord = {
     id,
-    municipio: record.municipio,
-    ruta: record.ruta,
-    folio: record.folio,
-    tipo_consumidor: record.tipoConsumidor,
-    nombre_servicio: record.nombreServicio,
+    municipio: clampStr(record.municipio, 80),
+    ruta: clampStr(record.ruta, 40),
+    folio: clampStr(record.folio, 40),
+    codigoCliente: clampStr(record.codigoCliente, 60),
+    tipoConsumidor: record.tipoConsumidor,
+    nombreServicio: clampStr(record.nombreServicio, 160),
     tarifa: record.tarifa,
-    demanda_contratada: record.demandaContratada,
-    numero_metro_activo: record.numeroMetroActivo,
-    observaciones: record.observaciones,
+    demandaContratada: nonNegativeNum(record.demandaContratada),
+    numeroMetroActivo: clampStr(record.numeroMetroActivo, 60),
+    actividad: clampStr(record.actividad, 100),
+    observaciones: clampStr(record.observaciones, 500),
   };
 
-  const { data, error } = isCreate
-    ? await client.from('servicios_electricos').insert(payload).select('*').single()
-    : await client.from('servicios_electricos').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    municipio: String(data.municipio),
-    ruta: String(data.ruta),
-    folio: String(data.folio),
-    tipoConsumidor: data.tipo_consumidor as TipoConsumidorElectrico,
-    nombreServicio: String(data.nombre_servicio),
-    tarifa: data.tarifa as TarifaElectrica,
-    demandaContratada: Number(data.demanda_contratada ?? 0),
-    numeroMetroActivo: String(data.numero_metro_activo),
-    observaciones: String(data.observaciones ?? ''),
-  };
+  try {
+    await setDoc(doc(db, COL.serviciosElectricos, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.serviciosElectricos}/${id}`
+    );
+  }
 }
 
-export async function deleteServicioElectricoSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('servicios_electricos').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteServicioElectricoDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.serviciosElectricos, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.serviciosElectricos}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD COMBUSTIBLES + HISTORIAL DE PRECIOS
 // ============================================================================
 
-export async function createCombustibleSupabase(input: {
+export async function createCombustibleDb(input: {
   nombre: string;
   precioPorLitro: number;
   fechaVigencia: string;
   estado: CombustibleEstado;
   observaciones: string;
 }): Promise<CombustibleRecord> {
-  const client = requireSupabase();
   const id = createUuid();
   const histId = createUuid();
   const nowIso = new Date().toISOString();
 
-  const { data: fuelRow, error: fuelErr } = await client
-    .from('combustibles')
-    .insert({
-      id,
-      nombre: input.nombre,
-      precio_por_litro: input.precioPorLitro,
-      fecha_vigencia: input.fechaVigencia,
-      estado: input.estado,
-      observaciones: input.observaciones,
-    })
-    .select('*')
-    .single();
-
-  if (fuelErr) throw formatSupabaseError(fuelErr);
-
-  const { data: histRow, error: histErr } = await client
-    .from('historial_precios_combustible')
-    .insert({
-      id: histId,
-      combustible_id: id,
-      precio: input.precioPorLitro,
-      fecha_desde: input.fechaVigencia,
-      fecha_hasta: null,
-      observaciones: input.observaciones || 'Precio inicial registrado',
-      registrado_en: nowIso,
-    })
-    .select('*')
-    .single();
-
-  if (histErr) {
-    // Limpiar el combustible recién creado si falla el historial
-    await client.from('combustibles').delete().eq('id', id);
-    throw formatSupabaseError(histErr);
-  }
-
-  return {
-    id: String(fuelRow.id),
-    nombre: String(fuelRow.nombre),
-    precioPorLitro: Number(fuelRow.precio_por_litro ?? 0),
-    fechaVigencia: String(fuelRow.fecha_vigencia),
-    estado: fuelRow.estado as CombustibleEstado,
-    observaciones: String(fuelRow.observaciones ?? ''),
-    historialPrecios: [
-      {
-        id: String(histRow.id),
-        precio: Number(histRow.precio ?? 0),
-        fechaDesde: String(histRow.fecha_desde),
-        fechaHasta: histRow.fecha_hasta ? String(histRow.fecha_hasta) : null,
-        observaciones: String(histRow.observaciones ?? ''),
-        registradoEn: String(histRow.registrado_en ?? nowIso).slice(0, 10),
-      },
-    ],
+  const fuelDoc = {
+    id,
+    nombre: clampStr(input.nombre, 120),
+    precioPorLitro: nonNegativeNum(input.precioPorLitro),
+    fechaVigencia: clampStr(input.fechaVigencia, 20),
+    estado: input.estado,
+    observaciones: clampStr(input.observaciones, 500),
   };
+
+  const histDoc = {
+    id: histId,
+    combustibleId: id,
+    precio: fuelDoc.precioPorLitro,
+    fechaDesde: fuelDoc.fechaVigencia,
+    fechaHasta: null as string | null,
+    observaciones: clampStr(input.observaciones || 'Precio inicial registrado', 500),
+    registradoEn: nowIso,
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, COL.combustibles, id), fuelDoc);
+    batch.set(doc(db, COL.historialPrecios, histId), histDoc);
+    await batch.commit();
+
+    return {
+      ...fuelDoc,
+      historialPrecios: [
+        {
+          id: histId,
+          precio: histDoc.precio,
+          fechaDesde: histDoc.fechaDesde,
+          fechaHasta: null,
+          observaciones: histDoc.observaciones,
+          registradoEn: nowIso.slice(0, 10),
+        },
+      ],
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${COL.combustibles}/${id}`);
+  }
 }
 
-export async function updateCombustibleSupabase(
+export async function updateCombustibleDb(
   existing: CombustibleRecord,
   input: {
     nombre: string;
@@ -520,128 +501,133 @@ export async function updateCombustibleSupabase(
   },
   closedDateForPreviousPrice: string
 ): Promise<CombustibleRecord> {
-  const client = requireSupabase();
   const priceChanged =
     Number(input.precioPorLitro.toFixed(2)) !== Number(existing.precioPorLitro.toFixed(2));
+  const fuelId = sanitizeDocId(existing.id);
 
-  const { data: fuelRow, error: fuelErr } = await client
-    .from('combustibles')
-    .update({
-      nombre: input.nombre,
-      precio_por_litro: input.precioPorLitro,
-      fecha_vigencia: input.fechaVigencia,
-      estado: input.estado,
-      observaciones: input.observaciones,
-    })
-    .eq('id', existing.id)
-    .select('*')
-    .single();
-
-  if (fuelErr) throw formatSupabaseError(fuelErr);
-
-  let updatedHistory = existing.historialPrecios;
-
-  if (priceChanged) {
-    const { error: closeErr } = await client
-      .from('historial_precios_combustible')
-      .update({ fecha_hasta: closedDateForPreviousPrice })
-      .eq('combustible_id', existing.id)
-      .is('fecha_hasta', null);
-
-    if (closeErr) throw formatSupabaseError(closeErr);
-
-    const histId = createUuid();
-    const nowIso = new Date().toISOString();
-    const { data: newHistRow, error: histErr } = await client
-      .from('historial_precios_combustible')
-      .insert({
-        id: histId,
-        combustible_id: existing.id,
-        precio: input.precioPorLitro,
-        fecha_desde: input.fechaVigencia,
-        fecha_hasta: null,
-        observaciones: input.observaciones || 'Actualización de tarifa',
-        registrado_en: nowIso,
-      })
-      .select('*')
-      .single();
-
-    if (histErr) throw formatSupabaseError(histErr);
-
-    updatedHistory = [
-      ...existing.historialPrecios.map((h) =>
-        h.fechaHasta === null ? { ...h, fechaHasta: closedDateForPreviousPrice } : h
-      ),
-      {
-        id: String(newHistRow.id),
-        precio: Number(newHistRow.precio ?? 0),
-        fechaDesde: String(newHistRow.fecha_desde),
-        fechaHasta: newHistRow.fecha_hasta ? String(newHistRow.fecha_hasta) : null,
-        observaciones: String(newHistRow.observaciones ?? ''),
-        registradoEn: String(newHistRow.registrado_en ?? nowIso).slice(0, 10),
-      },
-    ];
-  }
-
-  return {
-    id: String(fuelRow.id),
-    nombre: String(fuelRow.nombre),
-    precioPorLitro: Number(fuelRow.precio_por_litro ?? 0),
-    fechaVigencia: String(fuelRow.fecha_vigencia),
-    estado: fuelRow.estado as CombustibleEstado,
-    observaciones: String(fuelRow.observaciones ?? ''),
-    historialPrecios: updatedHistory,
+  const fuelDoc = {
+    id: fuelId,
+    nombre: clampStr(input.nombre, 120),
+    precioPorLitro: nonNegativeNum(input.precioPorLitro),
+    fechaVigencia: clampStr(input.fechaVigencia, 20),
+    estado: input.estado,
+    observaciones: clampStr(input.observaciones, 500),
   };
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, COL.combustibles, fuelId), {
+      nombre: fuelDoc.nombre,
+      precioPorLitro: fuelDoc.precioPorLitro,
+      fechaVigencia: fuelDoc.fechaVigencia,
+      estado: fuelDoc.estado,
+      observaciones: fuelDoc.observaciones,
+    });
+
+    let updatedHistory = existing.historialPrecios;
+
+    if (priceChanged) {
+      const openHistSnap = await getDocs(
+        query(
+          collection(db, COL.historialPrecios),
+          where('combustibleId', '==', fuelId),
+          where('fechaHasta', '==', null),
+          limit(50)
+        )
+      );
+      const closedDate = clampOptStr(closedDateForPreviousPrice, 20);
+      openHistSnap.docs.forEach((d) => {
+        batch.update(d.ref, { fechaHasta: closedDate });
+      });
+
+      const histId = createUuid();
+      const nowIso = new Date().toISOString();
+      const newHistDoc = {
+        id: histId,
+        combustibleId: fuelId,
+        precio: fuelDoc.precioPorLitro,
+        fechaDesde: fuelDoc.fechaVigencia,
+        fechaHasta: null as string | null,
+        observaciones: clampStr(input.observaciones || 'Actualización de tarifa', 500),
+        registradoEn: nowIso,
+      };
+      batch.set(doc(db, COL.historialPrecios, histId), newHistDoc);
+
+      updatedHistory = [
+        ...existing.historialPrecios.map((h) =>
+          h.fechaHasta === null ? { ...h, fechaHasta: closedDateForPreviousPrice } : h
+        ),
+        {
+          id: histId,
+          precio: newHistDoc.precio,
+          fechaDesde: newHistDoc.fechaDesde,
+          fechaHasta: null,
+          observaciones: newHistDoc.observaciones,
+          registradoEn: nowIso.slice(0, 10),
+        },
+      ];
+    }
+
+    await batch.commit();
+
+    return {
+      ...fuelDoc,
+      historialPrecios: updatedHistory,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${COL.combustibles}/${fuelId}`);
+  }
 }
 
-export async function deleteCombustibleSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  // Eliminar primero el historial de precios por la FK sin ON DELETE CASCADE
-  const { error: histErr } = await client
-    .from('historial_precios_combustible')
-    .delete()
-    .eq('combustible_id', id);
-  if (histErr) throw formatSupabaseError(histErr);
-
-  const { error } = await client.from('combustibles').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteCombustibleDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    const histSnap = await getDocs(
+      query(collection(db, COL.historialPrecios), where('combustibleId', '==', docId), limit(200))
+    );
+    const batch = writeBatch(db);
+    histSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, COL.combustibles, docId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.combustibles}/${docId}`);
+  }
 }
 
 // ============================================================================
 // CRUD ACTIVIDADES
 // ============================================================================
 
-export async function saveActividadSupabase(
+export async function saveActividadDb(
   record: Omit<ActividadRecord, 'id'> & { id?: string },
   isCreate: boolean
 ): Promise<ActividadRecord> {
-  const client = requireSupabase();
-  const id = isCreate ? createUuid() : (record.id as string);
-  const payload = {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: ActividadRecord = {
     id,
-    codigo: record.codigo,
-    nombre: record.nombre,
-    descripcion: record.descripcion,
+    codigo: clampStr(record.codigo, 40),
+    nombre: clampStr(record.nombre, 140),
+    descripcion: clampStr(record.descripcion, 500),
     estado: record.estado,
   };
 
-  const { data, error } = isCreate
-    ? await client.from('actividades').insert(payload).select('*').single()
-    : await client.from('actividades').update(payload).eq('id', id).select('*').single();
-
-  if (error) throw formatSupabaseError(error);
-
-  return {
-    id: String(data.id),
-    codigo: String(data.codigo),
-    nombre: String(data.nombre),
-    descripcion: String(data.descripcion ?? ''),
-    estado: data.estado as ActividadEstado,
-  };
+  try {
+    await setDoc(doc(db, COL.actividades, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.actividades}/${id}`
+    );
+  }
 }
 
-export async function deleteActividadSupabase(id: string): Promise<void> {
-  const client = requireSupabase();
-  const { error } = await client.from('actividades').delete().eq('id', id);
-  if (error) throw formatSupabaseError(error);
+export async function deleteActividadDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.actividades, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.actividades}/${docId}`);
+  }
 }

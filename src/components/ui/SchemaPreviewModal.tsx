@@ -50,8 +50,8 @@ export function SchemaPreviewModal({
       <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
         <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
         <p className="leading-relaxed">
-          Vista previa estructural del formulario. En esta etapa aún no está conectada la base de
-          datos Supabase, por lo que no se guardarán ni simularán registros.
+          Vista previa estructural del formulario. Este módulo aún está en definición funcional antes
+          de activar la persistencia en Firebase Firestore.
         </p>
       </div>
 
