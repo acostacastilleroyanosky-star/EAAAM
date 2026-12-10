@@ -117,46 +117,33 @@ export function LoginScreen({ onNotify }: LoginScreenProps) {
     <div className="flex min-h-screen w-full flex-col bg-[#F4F6F9] lg:flex-row">
       {/* Panel lateral institucional */}
       <div className="flex flex-col justify-between bg-[#162B49] px-8 py-10 text-white lg:w-[44%] lg:px-12 lg:py-14">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <img
             src="/assets/aistudio/Logo_EAAAM_dceb64f2.jpg"
             alt="Logo Aguas Mariel EAAAM"
-            className="h-10 w-10 rounded-lg bg-white object-contain p-0.5 shadow-sm"
+            className="h-20 w-20 shrink-0 rounded-xl bg-white object-contain p-1 shadow-sm sm:h-24 sm:w-24"
           />
-          <div>
-            <p className="font-display text-sm font-bold tracking-tight text-white">EAAAM</p>
-            <p className="text-xs text-slate-300">Aguas Mariel</p>
-          </div>
+          <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-white [text-wrap:balance] sm:text-3xl">
+            Empresa de Acueducto y Alcantarillado Aguas Mariel
+          </h1>
         </div>
 
         <div className="my-10 max-w-md lg:my-0">
           <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4ADE80]">
-            <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-            Sistema de Gestión Administrativa y Operativa
+            <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Plataforma unificada para el control de portadores energéticos
           </p>
-          <h1 className="mt-3 font-display text-3xl font-bold leading-tight tracking-tight text-white [text-wrap:balance]">
-            Empresa de Acueducto y Alcantarillado Aguas Mariel
-          </h1>
-          <p className="mt-4 text-sm leading-relaxed text-slate-300">
-            Plataforma unificada para el control de portadores energéticos, catálogos maestros,
-            servicios eléctricos, grupo electrógeno, distribuciones y reportes operativos.
+          <p className="mt-3 text-sm leading-relaxed text-slate-300">
+            Gestión centralizada de catálogos maestros, combustible, servicios eléctricos, grupo
+            electrógeno, distribuciones y reportes operativos.
           </p>
-
-          <dl className="mt-8 grid grid-cols-2 gap-4 border-t border-white/10 pt-6 text-xs">
-            <div>
-              <dt className="text-slate-400">Arquitectura</dt>
-              <dd className="mt-1 font-medium text-white">Módulos integrados</dd>
-            </div>
-            <div>
-              <dt className="text-slate-400">Persistencia y acceso</dt>
-              <dd className="mt-1 font-medium text-white">Firebase · Firestore + Auth</dd>
-            </div>
-          </dl>
         </div>
 
-        <p className="text-xs text-slate-400">
-          © 2026 Empresa de Acueducto y Alcantarillado Aguas Mariel
-        </p>
+        <div className="border-t border-white/10 pt-6">
+          <p className="text-xs text-slate-400">
+            © 2026 Empresa de Acueducto y Alcantarillado Aguas Mariel
+          </p>
+        </div>
       </div>
 
       {/* Tarjeta de acceso dual: Usuario/Contraseña + Google */}
