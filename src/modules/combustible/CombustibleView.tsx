@@ -17,7 +17,6 @@ import {
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
 import {
   computeCardSubmayorPeriod,
@@ -731,14 +730,6 @@ export function CombustibleView({
             </button>
           );
         })}
-      </div>
-
-      <div className="no-print">
-        <ModuleNotice
-          stage="estructura_visual"
-          implementedText="Cálculos cronológicos, precios históricos, cruce con Generales y persistencia activa en Firebase Firestore."
-          pendingText="Validación de reglas FINCIMEX por roles de usuario."
-        />
       </div>
 
       {/* ==========================================================

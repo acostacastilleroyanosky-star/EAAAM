@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { SchemaPreviewModal } from '../../components/ui/SchemaPreviewModal';
 import type { FormFieldSchema, TableColumn } from '../../types/domain';
 import type { SubmoduleId } from '../../types/navigation';
@@ -88,12 +87,6 @@ export function TransporteView({
           Indicadores de recorridos
         </button>
       </div>
-
-      <ModuleNotice
-        stage="pendiente_bd"
-        implementedText="Tabla operativa de viajes, selector de período y formulario estructural de viaje."
-        pendingText="Persistencia en Firebase Firestore, validación horaria (mismo día o cruce de medianoche) y promedio histórico."
-      />
 
       {currentSub === 'viajes' ? (
         <>

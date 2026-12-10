@@ -15,7 +15,6 @@ import {
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
 import {
   compareTwoReadings,
@@ -822,14 +821,6 @@ export function ElectricidadView({
             </button>
           );
         })}
-      </div>
-
-      <div className="no-print">
-        <ModuleNotice
-          stage="estructura_visual"
-          implementedText="Autolecturas vinculadas a Generales, prevención de duplicados, historial y persistencia activa en Firebase Firestore."
-          pendingText="Fórmulas de facturación eléctrica si aplican."
-        />
       </div>
 
       {/* ==========================================================

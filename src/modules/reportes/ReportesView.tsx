@@ -1,5 +1,4 @@
 import { ArrowRight, Download, FileSpreadsheet } from 'lucide-react';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
 
 const AVAILABLE_REPORTS: {
@@ -85,12 +84,6 @@ export function ReportesView({ onNavigateModule, onNotify }: ReportesViewProps) 
           Centro general de consultas y acceso directo a los reportes especializados por módulo. La gestión operativa de distribuciones reside en el módulo Distribuciones.
         </p>
       </div>
-
-      <ModuleNotice
-        stage="pendiente_bd"
-        implementedText="Catálogo general de reportes del sistema y enlace directo a los módulos operativos especializados."
-        pendingText="Exportación masiva consolidada en Firebase Firestore."
-      />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {AVAILABLE_REPORTS.map((rep) => (

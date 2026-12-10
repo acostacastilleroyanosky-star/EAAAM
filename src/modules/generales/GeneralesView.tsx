@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 import { useAppData } from '../../context/AppDataContext';
 import {
   compareServiciosElectricos,
@@ -1163,13 +1162,6 @@ export function GeneralesView({
           </button>
         </div>
       )}
-
-      {/* Aviso explícito de estado de persistencia */}
-      <ModuleNotice
-        stage="estructura_visual"
-        implementedText="CRUD conectado a Firebase Firestore (combustibles, historial, choferes, vehículos, tarjetas, FINCIMEX, servicios eléctricos y actividades)."
-        pendingText="Reglas de seguridad activas por rol y sincronización con módulos operativos."
-      />
 
       {/* Indicadores de sección */}
       {renderSectionKpis()}

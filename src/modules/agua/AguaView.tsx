@@ -1,5 +1,4 @@
 import { Droplets, FileText, Gauge, Wrench } from 'lucide-react';
-import { ModuleNotice } from '../../components/ui/ModuleNotice';
 
 interface AguaViewProps {
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -34,12 +33,6 @@ export function AguaView({ onNotify }: AguaViewProps) {
           Módulo destinado al control de información operativa de los servicios de acueducto y alcantarillado
         </p>
       </div>
-
-      <ModuleNotice
-        stage="pendiente_definicion"
-        implementedText="Contenedor modular integrado en la navegación principal."
-        pendingText="Definición funcional de campos, lecturas, tarifas o indicadores antes de diseñar formularios y tablas."
-      />
 
       <div className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
