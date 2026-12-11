@@ -128,12 +128,328 @@ export function LoginScreen({ onNotify }: LoginScreenProps) {
           </h1>
         </div>
 
-        <div className="my-10 max-w-md lg:my-0">
+        <div className="my-8 w-full max-w-[540px] lg:my-auto">
+          <style>{`
+            .eaa-hero {
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              width: 100%;
+              margin: 8px 0 36px;
+            }
+            .eaa-hero svg {
+              display: block;
+              width: 100%;
+              max-width: 540px;
+              height: auto;
+              max-height: min(340px, 40vh);
+              overflow: visible;
+              font-family: inherit;
+            }
+            .eaa-hero .eaa-label {
+              font-size: 12px;
+              font-weight: 500;
+              fill: rgba(255, 255, 255, .78);
+            }
+            .eaa-hero .eaa-node > rect {
+              fill: rgba(255, 255, 255, .07);
+              stroke: rgba(255, 255, 255, .22);
+              stroke-width: 1;
+            }
+            .eaa-hero .eaa-icon {
+              fill: none;
+              stroke: #fff;
+              stroke-width: 1.75;
+              stroke-linecap: round;
+              stroke-linejoin: round;
+              opacity: .92;
+            }
+            .eaa-hero .eaa-icon-core { stroke-width: 1.2; }
+            .eaa-hero .eaa-link {
+              stroke: rgba(255, 255, 255, .18);
+              stroke-width: 1.2;
+            }
+            .eaa-hero .eaa-core-ring {
+              fill: none;
+              stroke: rgba(74, 222, 128, .35);
+              stroke-width: 1;
+              transform-box: fill-box;
+              transform-origin: center;
+              animation: eaa-breathe 4s ease-in-out infinite;
+            }
+            @keyframes eaa-breathe {
+              0%, 100% { transform: scale(1); opacity: .9; }
+              50% { transform: scale(1.07); opacity: .3; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .eaa-hero .eaa-pulse { display: none; }
+              .eaa-hero .eaa-core-ring { animation: none; }
+            }
+            @media (max-width: 480px) {
+              .eaa-hero .eaa-label { font-size: 14px; }
+            }
+            @media (max-height: 620px) {
+              .eaa-hero { display: none; }
+            }
+          `}</style>
+
+          <div className="eaa-hero">
+            <svg viewBox="0 0 520 300" role="img" aria-labelledby="eaa-hero-title">
+              <title id="eaa-hero-title">
+                Plataforma central que integra catálogos, combustible, electricidad, grupo electrógeno, distribuciones y reportes
+              </title>
+
+              <defs>
+                <pattern id="eaa-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+                  <circle cx="1" cy="1" r="1" fill="rgba(255,255,255,.13)" />
+                </pattern>
+                <radialGradient id="eaa-fade" cx="50%" cy="50%" r="55%">
+                  <stop offset="0" stopColor="#fff" stopOpacity="1" />
+                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                </radialGradient>
+                <mask id="eaa-mask">
+                  <rect width="520" height="300" fill="url(#eaa-fade)" />
+                </mask>
+                <radialGradient id="eaa-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0" stopColor="#4ade80" stopOpacity=".26" />
+                  <stop offset="1" stopColor="#4ade80" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+
+              <rect width="520" height="300" fill="url(#eaa-dots)" mask="url(#eaa-mask)" />
+              <ellipse
+                cx="260"
+                cy="150"
+                rx="195"
+                ry="112"
+                fill="none"
+                stroke="rgba(255,255,255,.10)"
+                strokeDasharray="2 6"
+              />
+              <circle cx="260" cy="150" r="95" fill="url(#eaa-glow)" />
+
+              <g className="eaa-link">
+                <line x1="93" y1="150" x2="214" y2="150" />
+                <line x1="165.8" y1="80.9" x2="222.9" y2="122.8" />
+                <line x1="354.2" y1="80.9" x2="297.1" y2="122.8" />
+                <line x1="427" y1="150" x2="306" y2="150" />
+                <line x1="354.2" y1="219.1" x2="297.1" y2="177.2" />
+                <line x1="165.8" y1="219.1" x2="222.9" y2="177.2" />
+              </g>
+
+              <g className="eaa-pulse" fill="#4ade80">
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin="0s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.75;1"
+                    path="M93 150 L214 150"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin="0s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.65;.75;1"
+                  />
+                </circle>
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin=".7s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.45;1"
+                    path="M165.8 80.9 L222.9 122.8"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin=".7s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.37;.45;1"
+                  />
+                </circle>
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin="1.4s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.45;1"
+                    path="M354.2 80.9 L297.1 122.8"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin="1.4s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.37;.45;1"
+                  />
+                </circle>
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin="2s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.75;1"
+                    path="M427 150 L306 150"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin="2s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.65;.75;1"
+                  />
+                </circle>
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin="2.7s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.45;1"
+                    path="M354.2 219.1 L297.1 177.2"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin="2.7s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.37;.45;1"
+                  />
+                </circle>
+                <circle r="3" opacity="0">
+                  <animateMotion
+                    dur="4s"
+                    begin="3.3s"
+                    repeatCount="indefinite"
+                    calcMode="linear"
+                    keyPoints="0;1;1"
+                    keyTimes="0;.45;1"
+                    path="M165.8 219.1 L222.9 177.2"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    dur="4s"
+                    begin="3.3s"
+                    repeatCount="indefinite"
+                    values="0;1;1;0;0"
+                    keyTimes="0;.1;.37;.45;1"
+                  />
+                </circle>
+              </g>
+
+              <circle className="eaa-core-ring" cx="260" cy="150" r="58" />
+              <circle
+                cx="260"
+                cy="150"
+                r="44"
+                fill="rgba(74,222,128,.10)"
+                stroke="rgba(74,222,128,.6)"
+                strokeWidth="1.5"
+              />
+              <g className="eaa-icon eaa-icon-core" transform="translate(239 129.9) scale(1.75)">
+                <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                <path d="m12 14 4-4" stroke="#4ade80" />
+                <circle cx="12" cy="14" r="1.3" fill="#4ade80" stroke="none" />
+              </g>
+
+              <g className="eaa-node">
+                <rect x="42" y="127" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(53 138)">
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+                  <path d="M3 12a9 3 0 0 0 18 0" />
+                </g>
+                <text className="eaa-label" x="65" y="192" textAnchor="middle">
+                  Catálogos
+                </text>
+              </g>
+
+              <g className="eaa-node">
+                <rect x="117" y="39" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(128 50)">
+                  <line x1="3" y1="22" x2="15" y2="22" />
+                  <line x1="4" y1="9" x2="14" y2="9" />
+                  <path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18" />
+                  <path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5" />
+                </g>
+                <text className="eaa-label" x="140" y="28" textAnchor="middle">
+                  Combustible
+                </text>
+              </g>
+
+              <g className="eaa-node">
+                <rect x="357" y="39" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(368 50)">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </g>
+                <text className="eaa-label" x="380" y="28" textAnchor="middle">
+                  Electricidad
+                </text>
+              </g>
+
+              <g className="eaa-node">
+                <rect x="432" y="127" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(443 138)">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <path d="M13 8 10 12h4l-3 4" />
+                  <path d="M6 19v2M18 19v2" />
+                </g>
+                <text className="eaa-label" x="455" y="192" textAnchor="middle">
+                  Grupo electrógeno
+                </text>
+              </g>
+
+              <g className="eaa-node">
+                <rect x="357" y="215" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(368 226)">
+                  <rect x="9" y="2" width="6" height="6" rx="1" />
+                  <rect x="2" y="16" width="6" height="6" rx="1" />
+                  <rect x="16" y="16" width="6" height="6" rx="1" />
+                  <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+                  <path d="M12 12V8" />
+                </g>
+                <text className="eaa-label" x="380" y="280" textAnchor="middle">
+                  Distribuciones
+                </text>
+              </g>
+
+              <g className="eaa-node">
+                <rect x="117" y="215" width="46" height="46" rx="12" />
+                <g className="eaa-icon" transform="translate(128 226)">
+                  <path d="M3 3v18h18" />
+                  <path d="M18 17V9" />
+                  <path d="M13 17V5" />
+                  <path d="M8 17v-3" />
+                </g>
+                <text className="eaa-label" x="140" y="280" textAnchor="middle">
+                  Reportes
+                </text>
+              </g>
+            </svg>
+          </div>
+
           <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4ADE80]">
             <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Plataforma unificada para el control de portadores energéticos
           </p>
-          <p className="mt-3 text-sm leading-relaxed text-slate-300">
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-300">
             Gestión centralizada de catálogos maestros, combustible, servicios eléctricos, grupo
             electrógeno, distribuciones y reportes operativos.
           </p>
