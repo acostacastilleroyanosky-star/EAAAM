@@ -280,6 +280,36 @@ export async function deleteAutolecturaDb(id: string): Promise<void> {
   }
 }
 
+export async function deleteAutolecturasBatchDb(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const ops = ids.map((id) => {
+    const docId = sanitizeDocId(id);
+    return (batch: ReturnType<typeof writeBatch>) =>
+      batch.delete(doc(db, COL.autolecturas, docId));
+  });
+  await commitInChunks(ops, COL.autolecturas);
+}
+
+export async function deleteAllAutolecturasDb(): Promise<number> {
+  let deletedCount = 0;
+  try {
+    while (true) {
+      const snap = await getDocs(query(collection(db, COL.autolecturas), limit(400)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((docSnap) => {
+        batch.delete(docSnap.ref);
+      });
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 400) break;
+    }
+    return deletedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, COL.autolecturas);
+  }
+}
+
 // ============================================================================
 // 3. DISTRIBUCIONES DE COMBUSTIBLE
 // ============================================================================

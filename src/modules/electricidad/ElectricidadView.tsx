@@ -9,6 +9,7 @@ import {
   Plus,
   Printer,
   Settings,
+  Trash2,
   Upload,
   Zap,
 } from 'lucide-react';
@@ -23,7 +24,9 @@ import {
   round2,
 } from '../../services/electricidadEngine';
 import {
+  deleteAllAutolecturasDb,
   deleteAutolecturaDb,
+  deleteAutolecturasBatchDb,
   upsertAutolecturaDb,
   upsertAutolecturasBatchDb,
 } from '../../services/operativosRepository';
@@ -75,6 +78,7 @@ interface ReadingTableRow extends TableRowData {
 
 interface ElectricidadViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onGoToMasterCatalog: () => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -102,6 +106,7 @@ function formatDeltaBadge(val: number | null) {
 
 export function ElectricidadView({
   activeSubmodule,
+  readOnly = false,
   onSelectSubmodule,
   onGoToMasterCatalog,
   onNotify,
@@ -173,6 +178,11 @@ export function ElectricidadView({
   const [detailReading, setDetailReading] = useState<ComputedAutolectura | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AutolecturaRecord | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleteScope, setBulkDeleteScope] = useState<'all' | 'filtered' | 'service'>('all');
+  const [bulkDeleteServiceId, setBulkDeleteServiceId] = useState('');
+  const [bulkDeleteConfirmed, setBulkDeleteConfirmed] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // ==========================================================
   // ESTADO SECCIÓN HISTORIAL Y COMPARACIÓN
@@ -526,6 +536,74 @@ export function ElectricidadView({
     );
   };
 
+  const servicesWithReadingCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    electricidadReadings.forEach((r) => {
+      counts.set(r.servicioId, (counts.get(r.servicioId) ?? 0) + 1);
+    });
+    return services
+      .filter((s) => (counts.get(s.id) ?? 0) > 0)
+      .map((s) => ({ service: s, count: counts.get(s.id) ?? 0 }));
+  }, [services, electricidadReadings]);
+
+  const openBulkDeleteModal = () => {
+    setBulkDeleteScope('all');
+    setBulkDeleteServiceId(servicesWithReadingCounts[0]?.service.id ?? '');
+    setBulkDeleteConfirmed(false);
+    setBulkDeleting(false);
+    setBulkDeleteOpen(true);
+  };
+
+  const bulkDeleteTargetIds = useMemo(() => {
+    if (bulkDeleteScope === 'all') {
+      return electricidadReadings.map((r) => r.id);
+    }
+    if (bulkDeleteScope === 'filtered') {
+      return autolecturaRows.map((r) => r.id);
+    }
+    if (bulkDeleteScope === 'service' && bulkDeleteServiceId) {
+      return electricidadReadings
+        .filter((r) => r.servicioId === bulkDeleteServiceId)
+        .map((r) => r.id);
+    }
+    return [];
+  }, [bulkDeleteScope, bulkDeleteServiceId, electricidadReadings, autolecturaRows]);
+
+  const handleConfirmBulkDelete = async () => {
+    if (readOnly || bulkDeleting || !bulkDeleteConfirmed) return;
+    if (bulkDeleteScope !== 'all' && bulkDeleteTargetIds.length === 0) return;
+
+    setBulkDeleting(true);
+    try {
+      let deletedCount = 0;
+      if (bulkDeleteScope === 'all') {
+        deletedCount = await deleteAllAutolecturasDb();
+        setElectricidadReadings([]);
+      } else {
+        const idsToDelete = bulkDeleteTargetIds;
+        await deleteAutolecturasBatchDb(idsToDelete);
+        const deleteSet = new Set(idsToDelete);
+        deletedCount = idsToDelete.length;
+        setElectricidadReadings((prev) => prev.filter((r) => !deleteSet.has(r.id)));
+      }
+      setBulkDeleteOpen(false);
+      setBulkDeleteConfirmed(false);
+      onNotify(
+        'Registros de electricidad eliminados',
+        `Se eliminaron ${deletedCount} autolectura${deletedCount === 1 ? '' : 's'} de Firebase Firestore.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al eliminar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudieron eliminar los registros seleccionados.'),
+        'error'
+      );
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   // ==========================================================
   // HISTORIAL Y COMPARACIÓN
   // ==========================================================
@@ -783,14 +861,26 @@ export function ElectricidadView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-blue-50/70 px-3 py-2 text-xs font-medium text-[#1E3A5F] hover:bg-blue-100/70"
-          >
-            <Upload className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
-            Importar CSV / Excel
-          </button>
+          {!readOnly && electricidadReadings.length > 0 && (
+            <button
+              type="button"
+              onClick={openBulkDeleteModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/80 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
+              Eliminar registros ({electricidadReadings.length})
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-blue-50/70 px-3 py-2 text-xs font-medium text-[#1E3A5F] hover:bg-blue-100/70"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              Importar CSV / Excel
+            </button>
+          )}
           <button
             type="button"
             onClick={onGoToMasterCatalog}
@@ -1914,6 +2004,157 @@ export function ElectricidadView({
         onClose={() => setImportModalOpen(false)}
         onConfirmImport={handleImportReadingsBatch}
       />
+
+      <Modal
+        open={bulkDeleteOpen}
+        title="Eliminación masiva de autolecturas"
+        subtitle="Borra múltiples registros de electricidad en Firebase Firestore de una sola vez"
+        onClose={() => {
+          if (!bulkDeleting) setBulkDeleteOpen(false);
+        }}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={bulkDeleting}
+              onClick={() => setBulkDeleteOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={
+                bulkDeleting ||
+                !bulkDeleteConfirmed ||
+                (bulkDeleteScope !== 'all' && bulkDeleteTargetIds.length === 0)
+              }
+              onClick={() => void handleConfirmBulkDelete()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {bulkDeleting
+                ? 'Eliminando de Firestore...'
+                : `Eliminar ${bulkDeleteTargetIds.length} registros`}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs text-slate-700">
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-red-900">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              Acción permanente en Firebase Firestore
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-red-800">
+              Esta operación elimina únicamente las autolecturas del módulo Electricidad. El
+              catálogo de Servicios Eléctricos en Generales no se modifica.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <p className="font-semibold text-slate-900">Selecciona qué registros deseas borrar:</p>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:bg-slate-50">
+              <input
+                type="radio"
+                name="bulk-delete-scope"
+                checked={bulkDeleteScope === 'all'}
+                disabled={bulkDeleting}
+                onChange={() => setBulkDeleteScope('all')}
+                className="mt-0.5 text-red-600 focus:ring-red-600"
+              />
+              <div>
+                <p className="font-semibold text-slate-900">
+                  Todas las autolecturas efectuadas ({electricidadReadings.length} registros)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Vacía por completo la colección de lecturas eléctricas para comenzar de cero.
+                </p>
+              </div>
+            </label>
+
+            <label
+              className={`flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 ${
+                servicesWithReadingCounts.length === 0
+                  ? 'cursor-not-allowed opacity-50'
+                  : 'cursor-pointer hover:bg-slate-50'
+              }`}
+            >
+              <input
+                type="radio"
+                name="bulk-delete-scope"
+                checked={bulkDeleteScope === 'service'}
+                disabled={bulkDeleting || servicesWithReadingCounts.length === 0}
+                onChange={() => setBulkDeleteScope('service')}
+                className="mt-0.5 text-red-600 focus:ring-red-600"
+              />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    Solo las lecturas de un servicio eléctrico específico
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Útil si la importación o carga errónea ocurrió en un único servicio.
+                  </p>
+                </div>
+                {bulkDeleteScope === 'service' && servicesWithReadingCounts.length > 0 && (
+                  <select
+                    aria-label="Servicio eléctrico a vaciar"
+                    value={bulkDeleteServiceId}
+                    disabled={bulkDeleting}
+                    onChange={(e) => setBulkDeleteServiceId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  >
+                    {servicesWithReadingCounts.map(({ service, count }) => (
+                      <option key={service.id} value={service.id}>
+                        {service.nombreServicio} · Folio {service.folio} ({count} lecturas)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </label>
+
+            {hasAutoExternalFilters && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:bg-slate-50">
+                <input
+                  type="radio"
+                  name="bulk-delete-scope"
+                  checked={bulkDeleteScope === 'filtered'}
+                  disabled={bulkDeleting}
+                  onChange={() => setBulkDeleteScope('filtered')}
+                  className="mt-0.5 text-red-600 focus:ring-red-600"
+                />
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    Solo los registros filtrados en Autolecturas ({autolecturaRows.length} registros)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Respeta el municipio, ruta, año y mes activos en la pestaña Autolecturas.
+                  </p>
+                </div>
+              </label>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-800">
+            <input
+              type="checkbox"
+              checked={bulkDeleteConfirmed}
+              disabled={bulkDeleting}
+              onChange={(e) => setBulkDeleteConfirmed(e.target.checked)}
+              className="rounded border-slate-300 text-red-600 focus:ring-red-600"
+            />
+            <span>
+              Confirmo que deseo eliminar permanentemente{' '}
+              <strong className="font-mono text-red-700">{bulkDeleteTargetIds.length}</strong>{' '}
+              registro{bulkDeleteTargetIds.length === 1 ? '' : 's'} de Firebase Firestore.
+            </span>
+          </label>
+        </div>
+      </Modal>
     </div>
   );
 }

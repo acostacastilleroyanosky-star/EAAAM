@@ -308,6 +308,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'electricidad' && (
                   <ElectricidadView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     onSelectSubmodule={(sub) => navigate('electricidad', sub)}
                     onGoToMasterCatalog={() => navigate('generales', 'servicios_electricos')}
                     onNotify={notify}
