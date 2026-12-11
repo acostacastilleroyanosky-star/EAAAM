@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, History, Zap } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../../services/electricidadEngine';
 import type { AutolecturaRecord } from '../../../types/electricidad';
 import type { ServicioElectricoRecord } from '../../../types/generales';
+import { formatNumber } from '../../../utils/numberFormat';
 
 interface AutolecturaFormModalProps {
   open: boolean;
@@ -38,6 +39,13 @@ export function AutolecturaFormModal({
   const [lecturaReactivo, setLecturaReactivo] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const comparisonAlertRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (errors.previousComparison) {
+      comparisonAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [errors.previousComparison]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,11 +71,6 @@ export function AutolecturaFormModal({
     setObservaciones('');
   }, [open, mode, defaultServicioId, initialRecord, services]);
 
-  const selectedService = useMemo(
-    () => services.find((s) => s.id === servicioId) ?? null,
-    [services, servicioId]
-  );
-
   // Última lectura previa registrada del servicio seleccionado (referencia rápida)
   const previousReference = useMemo(() => {
     if (!servicioId) return null;
@@ -82,11 +85,13 @@ export function AutolecturaFormModal({
     return list.length > 0 ? list[list.length - 1] : null;
   }, [servicioId, existingReadings, initialRecord?.id, fecha]);
 
-  const clearError = (field: string) => {
+  const clearError = (...fields: string[]) => {
     setErrors((prev) => {
-      if (!prev[field]) return prev;
+      if (!fields.some((f) => Boolean(prev[f]))) return prev;
       const copy = { ...prev };
-      delete copy[field];
+      fields.forEach((f) => {
+        delete copy[f];
+      });
       return copy;
     });
   };
@@ -140,9 +145,9 @@ export function AutolecturaFormModal({
     <Modal
       open={open}
       title={mode === 'create' ? 'Registrar autolectura eléctrica' : 'Editar autolectura eléctrica'}
-      subtitle="Al elegir el servicio maestro de Generales se completan municipio, ruta, folio y nombre"
+      subtitle="Selecciona el servicio eléctrico, la fecha de autolectura y digita las lecturas acumuladas"
       onClose={onClose}
-      maxWidthClass="max-w-2xl"
+      maxWidthClass="max-w-xl"
       footer={
         <>
           <button
@@ -179,8 +184,7 @@ export function AutolecturaFormModal({
                 value={servicioId}
                 onChange={(e) => {
                   setServicioId(e.target.value);
-                  clearError('servicioId');
-                  clearError('fecha');
+                  clearError('servicioId', 'fecha', 'previousComparison');
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
               >
@@ -206,7 +210,7 @@ export function AutolecturaFormModal({
 
             <div>
               <label htmlFor="alec-fecha" className="mb-1 block text-xs font-medium text-slate-700">
-                Fecha de lectura <span className="text-red-600">*</span>
+                Fecha de autolectura <span className="text-red-600">*</span>
               </label>
               <input
                 id="alec-fecha"
@@ -214,7 +218,7 @@ export function AutolecturaFormModal({
                 value={fecha}
                 onChange={(e) => {
                   setFecha(e.target.value);
-                  clearError('fecha');
+                  clearError('fecha', 'previousComparison');
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
               />
@@ -227,44 +231,6 @@ export function AutolecturaFormModal({
             </div>
           </div>
 
-          {/* Campos autocompletados desde Generales */}
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-4">
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Municipio</p>
-              <p className="mt-0.5 text-xs font-semibold text-slate-900">
-                {selectedService?.municipio ?? '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Ruta</p>
-              <p className="mt-0.5 font-mono text-xs font-semibold text-slate-900">
-                {selectedService?.ruta ?? '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Folio</p>
-              <p className="mt-0.5 font-mono text-xs font-semibold text-slate-900">
-                {selectedService?.folio ?? '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Metro activo / Tarifa</p>
-              <p className="mt-0.5 font-mono text-xs font-semibold text-slate-900">
-                {selectedService
-                  ? selectedService.numeroMetroActivo
-                    ? `${selectedService.numeroMetroActivo} · ${selectedService.tarifa}`
-                    : selectedService.tarifa
-                  : '—'}
-              </p>
-            </div>
-            <div className="col-span-2 sm:col-span-4 border-t border-slate-200/70 pt-2">
-              <p className="text-[11px] font-medium text-slate-500">Nombre del servicio</p>
-              <p className="mt-0.5 text-xs font-semibold text-slate-900">
-                {selectedService?.nombreServicio ?? 'Selecciona un servicio para autocompletar'}
-              </p>
-            </div>
-          </div>
-
           {previousReference && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-[11px] text-blue-950">
               <span className="inline-flex items-center gap-1.5 font-medium">
@@ -272,9 +238,10 @@ export function AutolecturaFormModal({
                 Lectura anterior ({previousReference.fecha}):
               </span>
               <span className="font-mono tabular-nums">
-                Pico: {previousReference.lecturaPico} · Día: {previousReference.lecturaDia} ·
-                Madrugada: {previousReference.lecturaMadrugada} · Reactivo:{' '}
-                {previousReference.lecturaReactivo}
+                Pico: {formatNumber(previousReference.lecturaPico)} · Día:{' '}
+                {formatNumber(previousReference.lecturaDia)} · Madrugada:{' '}
+                {formatNumber(previousReference.lecturaMadrugada)} · Reactivo:{' '}
+                {formatNumber(previousReference.lecturaReactivo)}
               </span>
             </div>
           )}
@@ -286,6 +253,24 @@ export function AutolecturaFormModal({
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             Datos de lectura acumulada del metro
           </h3>
+
+          {errors.previousComparison && (
+            <div
+              ref={comparisonAlertRef}
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold text-red-950">
+                  No se permite registrar una lectura menor que la lectura anterior
+                </p>
+                <p className="text-[11px] leading-relaxed text-red-800">
+                  {errors.previousComparison}
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
@@ -300,10 +285,14 @@ export function AutolecturaFormModal({
                 value={lecturaPico}
                 onChange={(e) => {
                   setLecturaPico(e.target.value);
-                  clearError('lecturaPico');
+                  clearError('lecturaPico', 'previousComparison');
                 }}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                className={`w-full rounded-lg border bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:ring-2 focus:outline-none ${
+                  errors.lecturaPico
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                    : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
+                }`}
               />
               {errors.lecturaPico && (
                 <p className="mt-1 text-[11px] font-medium text-red-600">{errors.lecturaPico}</p>
@@ -322,10 +311,14 @@ export function AutolecturaFormModal({
                 value={lecturaDia}
                 onChange={(e) => {
                   setLecturaDia(e.target.value);
-                  clearError('lecturaDia');
+                  clearError('lecturaDia', 'previousComparison');
                 }}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                className={`w-full rounded-lg border bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:ring-2 focus:outline-none ${
+                  errors.lecturaDia
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                    : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
+                }`}
               />
               {errors.lecturaDia && (
                 <p className="mt-1 text-[11px] font-medium text-red-600">{errors.lecturaDia}</p>
@@ -344,10 +337,14 @@ export function AutolecturaFormModal({
                 value={lecturaMadrugada}
                 onChange={(e) => {
                   setLecturaMadrugada(e.target.value);
-                  clearError('lecturaMadrugada');
+                  clearError('lecturaMadrugada', 'previousComparison');
                 }}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                className={`w-full rounded-lg border bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:ring-2 focus:outline-none ${
+                  errors.lecturaMadrugada
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                    : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
+                }`}
               />
               {errors.lecturaMadrugada && (
                 <p className="mt-1 text-[11px] font-medium text-red-600">
@@ -368,10 +365,14 @@ export function AutolecturaFormModal({
                 value={lecturaReactivo}
                 onChange={(e) => {
                   setLecturaReactivo(e.target.value);
-                  clearError('lecturaReactivo');
+                  clearError('lecturaReactivo', 'previousComparison');
                 }}
                 placeholder="0.00"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                className={`w-full rounded-lg border bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:ring-2 focus:outline-none ${
+                  errors.lecturaReactivo
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                    : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
+                }`}
               />
               {errors.lecturaReactivo && (
                 <p className="mt-1 text-[11px] font-medium text-red-600">

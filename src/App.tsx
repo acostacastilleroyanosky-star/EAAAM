@@ -24,6 +24,7 @@ import {
   BACKEND_STATUS,
   auth,
   formatReadableFirebaseError,
+  reconnectFirestore,
 } from './services/firebaseClient';
 import {
   CONFIGURABLE_MODULES,
@@ -117,6 +118,7 @@ export default function App() {
     setProfileError(null);
 
     try {
+      await reconnectFirestore();
       const { profile, roles } = await ensureCurrentUserProfile(authUser);
       setUserProfile(profile);
       setRolesList(roles);

@@ -159,6 +159,18 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         stage: 'pendiente_bd',
       },
       {
+        id: 'bitacora_electrica',
+        label: 'Bitácora',
+        description: 'Control diario y acumulado de consumo de energía eléctrica por servicio.',
+        stage: 'pendiente_bd',
+      },
+      {
+        id: 'planes_electricos',
+        label: 'Planes de energía',
+        description: 'Administración de planes mensuales (Plan Pico y Plan Total) por servicio eléctrico.',
+        stage: 'pendiente_definicion',
+      },
+      {
         id: 'historial_lecturas',
         label: 'Historial de lecturas',
         description: 'Seguimiento cronológico por servicio y variaciones entre registros.',

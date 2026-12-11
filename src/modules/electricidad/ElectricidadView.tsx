@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
-  CalendarCheck,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -11,17 +10,14 @@ import {
   Settings,
   Trash2,
   Upload,
-  Zap,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
-import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
 import {
   compareTwoReadings,
   computeAllReadingsWithVariations,
   computeServiceReadingChain,
-  round2,
 } from '../../services/electricidadEngine';
 import {
   deleteAllAutolecturasDb,
@@ -38,23 +34,25 @@ import type { SubmoduleId } from '../../types/navigation';
 import { AutolecturaDetailModal } from './components/AutolecturaDetailModal';
 import { AutolecturaFormModal } from './components/AutolecturaFormModal';
 import { AutolecturasImportModal } from './components/AutolecturasImportModal';
-import {
-  MunicipalityDistributionCard,
-  ReadingsEvolutionChart,
-} from './components/ElectricidadCharts';
+import { BitacoraElectricaView } from './components/BitacoraElectricaView';
+import { PlanesElectricosView } from './components/PlanesElectricosView';
 import { formatNumber } from '../../utils/numberFormat';
 
 type ElectricidadSubId =
   | 'dashboard_electrico'
   | 'autolecturas'
+  | 'bitacora_electrica'
+  | 'planes_electricos'
   | 'historial_lecturas'
   | 'reportes_electricos';
 
-const SUBTABS: { id: ElectricidadSubId; label: string }[] = [
-  { id: 'dashboard_electrico', label: 'Dashboard eléctrico' },
-  { id: 'autolecturas', label: 'Autolecturas' },
-  { id: 'historial_lecturas', label: 'Historial de lecturas' },
-  { id: 'reportes_electricos', label: 'Consultas y reportes' },
+const VALID_SUBMODULES: ElectricidadSubId[] = [
+  'dashboard_electrico',
+  'autolecturas',
+  'bitacora_electrica',
+  'planes_electricos',
+  'historial_lecturas',
+  'reportes_electricos',
 ];
 
 const MONTHS_ES = [
@@ -118,7 +116,7 @@ export function ElectricidadView({
   } = useAppData();
 
   const currentSub: ElectricidadSubId =
-    activeSubmodule && SUBTABS.some((t) => t.id === activeSubmodule)
+    activeSubmodule && VALID_SUBMODULES.includes(activeSubmodule as ElectricidadSubId)
       ? (activeSubmodule as ElectricidadSubId)
       : 'dashboard_electrico';
 
@@ -238,133 +236,11 @@ export function ElectricidadView({
     const servicesWithReadingsSet = new Set(periodReadings.map((r) => r.servicioId));
     const pendingServices = filteredServices.filter((s) => !servicesWithReadingsSet.has(s.id));
 
-    // Evolución mensual (respeta municipio/servicio/año)
-    const evolutionReadings = electricidadReadings.filter((r) => {
-      if (!filteredServiceIds.has(r.servicioId)) return false;
-      if (dashYear !== 'all' && !r.fecha.startsWith(dashYear)) return false;
-      return true;
-    });
-
-    const monthBucket = new Map<
-      string,
-      { key: string; label: string; count: number; deltaSum: number; hasValidDelta: boolean }
-    >();
-    for (const r of evolutionReadings) {
-      const mKey = r.fecha.slice(0, 7);
-      const mLabel =
-        (MONTHS_ES.find((m) => m.value === r.fecha.slice(5, 7))?.label.slice(0, 3) ??
-          r.fecha.slice(5, 7)) +
-        ' ' +
-        r.fecha.slice(2, 4);
-      const existing = monthBucket.get(mKey) ?? {
-        key: mKey,
-        label: mLabel,
-        count: 0,
-        deltaSum: 0,
-        hasValidDelta: false,
-      };
-      existing.count += 1;
-      const comp = computedById.get(r.id);
-      if (comp?.variation.hasPrevious && comp.variation.deltaActivaTotal !== null) {
-        existing.deltaSum = round2(existing.deltaSum + comp.variation.deltaActivaTotal);
-        existing.hasValidDelta = true;
-      }
-      monthBucket.set(mKey, existing);
-    }
-
-    const evolutionPoints = Array.from(monthBucket.values())
-      .sort((a, b) => a.key.localeCompare(b.key))
-      .map((item) => ({
-        key: item.key,
-        label: item.label,
-        count: item.count,
-        deltaActiva: item.hasValidDelta ? item.deltaSum : null,
-      }));
-
-    // Distribución por municipio
-    const munMap = new Map<
-      string,
-      {
-        municipio: string;
-        serviciosCount: number;
-        mayores: number;
-        menores: number;
-        demandaTotalKw: number;
-        conLectura: number;
-      }
-    >();
-    for (const s of filteredServices) {
-      const cur = munMap.get(s.municipio) ?? {
-        municipio: s.municipio,
-        serviciosCount: 0,
-        mayores: 0,
-        menores: 0,
-        demandaTotalKw: 0,
-        conLectura: 0,
-      };
-      cur.serviciosCount += 1;
-      if (s.tipoConsumidor === 'MAYOR') cur.mayores += 1;
-      else cur.menores += 1;
-      cur.demandaTotalKw = round2(cur.demandaTotalKw + s.demandaContratada);
-      if (servicesWithReadingsSet.has(s.id)) cur.conLectura += 1;
-      munMap.set(s.municipio, cur);
-    }
-
-    // Variaciones acumuladas calculables en el período (solo si existen lecturas previas válidas)
-    const serviceVariations = filteredServices
-      .map((s) => {
-        const periodComp = periodReadings
-          .filter((r) => r.servicioId === s.id)
-          .map((r) => computedById.get(r.id))
-          .filter((c): c is ComputedAutolectura => Boolean(c));
-
-        const validDeltas = periodComp.filter(
-          (c) => c.variation.hasPrevious && c.variation.deltaActivaTotal !== null
-        );
-        if (validDeltas.length === 0) return null;
-
-        return {
-          service: s,
-          readingsCount: periodComp.length,
-          deltaPico: round2(
-            validDeltas.reduce((acc, c) => acc + (c.variation.deltaPico ?? 0), 0)
-          ),
-          deltaDia: round2(
-            validDeltas.reduce((acc, c) => acc + (c.variation.deltaDia ?? 0), 0)
-          ),
-          deltaMadrugada: round2(
-            validDeltas.reduce((acc, c) => acc + (c.variation.deltaMadrugada ?? 0), 0)
-          ),
-          deltaReactivo: round2(
-            validDeltas.reduce((acc, c) => acc + (c.variation.deltaReactivo ?? 0), 0)
-          ),
-          deltaActivaTotal: round2(
-            validDeltas.reduce((acc, c) => acc + (c.variation.deltaActivaTotal ?? 0), 0)
-          ),
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null);
-
     return {
       totalServices: filteredServices.length,
-      withReadingsCount: servicesWithReadingsSet.size,
       pendingServices,
-      periodReadingsCount: periodReadings.length,
-      evolutionPoints,
-      municipalitySummary: Array.from(munMap.values()).sort((a, b) =>
-        a.municipio.localeCompare(b.municipio, 'es', { sensitivity: 'base', numeric: true })
-      ),
-      serviceVariations,
     };
-  }, [
-    services,
-    electricidadReadings,
-    dashMunicipio,
-    dashServiceId,
-    dashYear,
-    dashMonth,
-    computedById,
-  ]);
+  }, [services, electricidadReadings, dashMunicipio, dashServiceId, dashYear, dashMonth]);
 
   // ==========================================================
   // FILAS TABLA AUTOLECTURAS
@@ -892,27 +768,6 @@ export function ElectricidadView({
         </div>
       </div>
 
-      {/* Pestañas del módulo */}
-      <div className="no-print workspace-scroll flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5">
-        {SUBTABS.map((tab) => {
-          const active = tab.id === currentSub;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onSelectSubmodule(tab.id)}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
-                active
-                  ? 'bg-[#1E3A5F] text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
       {/* ==========================================================
           1. DASHBOARD ELÉCTRICO
          ========================================================== */}
@@ -993,155 +848,62 @@ export function ElectricidadView({
             </button>
           </div>
 
-          {/* KPIs */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              title="Servicios eléctricos"
-              value={String(dashboardStats.totalServices)}
-              meta="Registrados en Generales"
-              icon={Zap}
-            />
-            <KpiCard
-              title="Servicios con lecturas"
-              value={String(dashboardStats.withReadingsCount)}
-              meta="Con registro en el período"
-              icon={CheckCircle2}
-            />
-            <KpiCard
-              title="Servicios pendientes"
-              value={String(dashboardStats.pendingServices.length)}
-              meta="Sin autolecturas en el período"
-              icon={AlertTriangle}
-            />
-            <KpiCard
-              title="Registros del período"
-              value={String(dashboardStats.periodReadingsCount)}
-              meta="Autolecturas contabilizadas"
-              icon={CalendarCheck}
-            />
-          </div>
+          {/* Servicios pendientes de lectura en el período */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <h3 className="font-display text-sm font-semibold text-slate-900">
+              Servicios pendientes de lectura en el período
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Servicios activos de Generales que aún no reportan autolectura en el rango elegido
+            </p>
 
-          {/* Gráficos / Distribución */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <ReadingsEvolutionChart points={dashboardStats.evolutionPoints} />
-            <MunicipalityDistributionCard items={dashboardStats.municipalitySummary} />
-          </div>
-
-          {/* Variación de lecturas acumuladas (solo si existen lecturas previas) + Servicios pendientes */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h3 className="font-display text-sm font-semibold text-slate-900">
-                Variación acumulada entre lecturas del período
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Calculada únicamente cuando existen lecturas consecutivas previas (diferencia de
-                contadores, sin facturación eléctrica)
+            {dashboardStats.totalServices === 0 ? (
+              <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
+                No hay servicios eléctricos registrados en Generales todavía.
               </p>
-
-              {dashboardStats.serviceVariations.length === 0 ? (
-                <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
-                  No hay suficientes lecturas consecutivas en el período seleccionado para calcular
-                  variaciones entre contadores.
-                </p>
-              ) : (
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                        <th className="py-2 pr-2">Servicio</th>
-                        <th className="px-2 py-2 text-right">Δ Pico</th>
-                        <th className="px-2 py-2 text-right">Δ Día</th>
-                        <th className="px-2 py-2 text-right">Δ Madrug.</th>
-                        <th className="py-2 pl-2 text-right">Δ Activa total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {dashboardStats.serviceVariations.map((item) => (
-                        <tr key={item.service.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 pr-2">
-                            <p className="font-medium text-slate-900">
-                              {item.service.nombreServicio}
-                            </p>
-                            <p className="font-mono text-[11px] text-slate-500">
-                              Folio {item.service.folio}
-                            </p>
-                          </td>
-                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                            +{formatNumber(item.deltaPico)}
-                          </td>
-                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                            +{formatNumber(item.deltaDia)}
-                          </td>
-                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                            +{formatNumber(item.deltaMadrugada)}
-                          </td>
-                          <td className="py-2.5 pl-2 text-right font-mono font-semibold tabular-nums text-emerald-700">
-                            +{formatNumber(item.deltaActivaTotal)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h3 className="font-display text-sm font-semibold text-slate-900">
-                Servicios pendientes de lectura en el período
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Servicios activos de Generales que aún no reportan autolectura en el rango elegido
-              </p>
-
-              {dashboardStats.totalServices === 0 ? (
-                <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
-                  No hay servicios eléctricos registrados en Generales todavía.
-                </p>
-              ) : dashboardStats.pendingServices.length === 0 ? (
-                <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-900">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-                  Todos los servicios filtrados cuentan con al menos una lectura en este período.
-                </div>
-              ) : (
-                <ul className="mt-4 divide-y divide-slate-100">
-                  {dashboardStats.pendingServices.map((s) => (
-                    <li
-                      key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+            ) : dashboardStats.pendingServices.length === 0 ? (
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-900">
+                <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                Todos los servicios filtrados cuentan con al menos una lectura en este período.
+              </div>
+            ) : (
+              <ul className="mt-4 divide-y divide-slate-100">
+                {dashboardStats.pendingServices.map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{s.nombreServicio}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {s.municipio} · Ruta <span className="font-mono">{s.ruta}</span> · Folio{' '}
+                        <span className="font-mono">{s.folio}</span>
+                        {s.numeroMetroActivo ? (
+                          <>
+                            {' '}· Metro <span className="font-mono">{s.numeroMetroActivo}</span>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormState({
+                          open: true,
+                          mode: 'create',
+                          defaultServicioId: s.id,
+                          record: null,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap"
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900">{s.nombreServicio}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {s.municipio} · Ruta <span className="font-mono">{s.ruta}</span> · Folio{' '}
-                          <span className="font-mono">{s.folio}</span>
-                          {s.numeroMetroActivo ? (
-                            <>
-                              {' '}· Metro <span className="font-mono">{s.numeroMetroActivo}</span>
-                            </>
-                          ) : null}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormState({
-                            open: true,
-                            mode: 'create',
-                            defaultServicioId: s.id,
-                            record: null,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        Registrar lectura
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Registrar lectura
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}
@@ -1266,6 +1028,39 @@ export function ElectricidadView({
             }
             return value ?? '—';
           }}
+        />
+      )}
+
+      {/* ==========================================================
+          2B. BITÁCORA (24 COLUMNAS DESDE AUTOLECTURAS)
+         ========================================================== */}
+      {currentSub === 'bitacora_electrica' && (
+        <BitacoraElectricaView
+          services={services}
+          readings={electricidadReadings}
+          readOnly={readOnly}
+          onOpenNewReading={(servicioId) =>
+            setFormState({
+              open: true,
+              mode: 'create',
+              defaultServicioId: servicioId,
+              record: null,
+            })
+          }
+          onGoToPlans={() => onSelectSubmodule('planes_electricos')}
+          onGoToMasterCatalog={onGoToMasterCatalog}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ==========================================================
+          2C. PLANES DE ENERGÍA (SUBMENÚ INDEPENDIENTE)
+         ========================================================== */}
+      {currentSub === 'planes_electricos' && (
+        <PlanesElectricosView
+          services={services}
+          onGoToBitacora={() => onSelectSubmodule('bitacora_electrica')}
+          onGoToAutolecturas={() => onSelectSubmodule('autolecturas')}
         />
       )}
 

@@ -1,5 +1,14 @@
-import type { AutolecturaRecord, ComputedAutolectura } from '../types/electricidad';
+import type {
+  AutolecturaRecord,
+  BitacoraIntegrityReport,
+  BitacoraPlanEntry,
+  BitacoraResetMode,
+  BitacoraRow,
+  BitacoraSummary,
+  ComputedAutolectura,
+} from '../types/electricidad';
 import type { ServicioElectricoRecord } from '../types/generales';
+import { formatNumber } from '../utils/numberFormat';
 
 export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -106,7 +115,7 @@ export function validateAutolectura(params: {
   }
 
   if (!candidate.fecha) {
-    errors.fecha = 'La fecha de lectura es obligatoria.';
+    errors.fecha = 'La fecha de autolectura es obligatoria.';
   }
 
   if (
@@ -136,6 +145,65 @@ export function validateAutolectura(params: {
     errors.lecturaReactivo = 'La lectura de reactivo debe ser un número mayor o igual a 0.';
   }
 
+  if (candidate.servicioId && candidate.fecha) {
+    const previousList = sortReadingsChronologically(
+      existingReadings.filter(
+        (r) =>
+          r.servicioId === candidate.servicioId &&
+          r.id !== candidate.id &&
+          r.fecha < candidate.fecha
+      )
+    );
+    const previousReading =
+      previousList.length > 0 ? previousList[previousList.length - 1] : null;
+
+    if (previousReading) {
+      const checks: Array<{
+        key: 'lecturaPico' | 'lecturaDia' | 'lecturaMadrugada' | 'lecturaReactivo';
+        label: string;
+        current: number;
+        previous: number;
+      }> = [
+        {
+          key: 'lecturaPico',
+          label: 'Pico',
+          current: candidate.lecturaPico,
+          previous: previousReading.lecturaPico,
+        },
+        {
+          key: 'lecturaDia',
+          label: 'Día',
+          current: candidate.lecturaDia,
+          previous: previousReading.lecturaDia,
+        },
+        {
+          key: 'lecturaMadrugada',
+          label: 'Madrugada',
+          current: candidate.lecturaMadrugada,
+          previous: previousReading.lecturaMadrugada,
+        },
+        {
+          key: 'lecturaReactivo',
+          label: 'Reactivo',
+          current: candidate.lecturaReactivo,
+          previous: previousReading.lecturaReactivo,
+        },
+      ];
+
+      const lowerLabels: string[] = [];
+      for (const item of checks) {
+        if (!errors[item.key] && round2(item.current) < round2(item.previous)) {
+          errors[item.key] = `No puede ser menor que la lectura anterior (${formatNumber(item.previous)}).`;
+          lowerLabels.push(item.label);
+        }
+      }
+
+      if (lowerLabels.length > 0) {
+        errors.previousComparison = `Debe revisar las autolecturas (${lowerLabels.join(', ')}): hay al menos un valor menor que la lectura anterior (${previousReading.fecha}). El error puede estar en las lecturas que está digitando hoy mismo o en la propia lectura anterior, por lo que tendría que entrar a editarla si se tecleó mal.`;
+      }
+    }
+  }
+
   return {
     valid: Object.keys(errors).length === 0,
     errors,
@@ -162,3 +230,440 @@ export function compareTwoReadings(
     hasNegative,
   };
 }
+
+function diffCalendarDays(startDate: string, endDate: string): number | null {
+  const [y1, m1, d1] = startDate.split('-').map(Number);
+  const [y2, m2, d2] = endDate.split('-').map(Number);
+  if (!y1 || !m1 || !d1 || !y2 || !m2 || !d2) return null;
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86_400_000);
+}
+
+/**
+ * Construye la tabla Bitácora de 24 columnas para un único servicio eléctrico
+ * directamente desde las autolecturas existentes:
+ * - Consumo diario de la fecha D = Lectura del día siguiente - Lectura de la fecha D.
+ * - Acumulados reiniciados por mes calendario ('monthly') o año ('annual') sobre la serie completa
+ *   antes de aplicar el filtro visual de período.
+ * - Pérdidas de Transformación y FP permanecen siempre vacías (null).
+ */
+export function buildServiceBitacora(params: {
+  readings: AutolecturaRecord[];
+  servicioId: string;
+  planByDate?: Map<string, BitacoraPlanEntry>;
+  resetMode?: BitacoraResetMode;
+  yearFilter?: string;
+  monthFilter?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  dateSearch?: string;
+}): {
+  rows: BitacoraRow[];
+  summary: BitacoraSummary;
+  integrity: BitacoraIntegrityReport;
+} {
+  const {
+    readings,
+    servicioId,
+    planByDate,
+    resetMode = 'monthly',
+    yearFilter = 'all',
+    monthFilter = 'all',
+    dateFrom = '',
+    dateTo = '',
+    dateSearch = '',
+  } = params;
+
+  const emptySummary: BitacoraSummary = {
+    totalRows: 0,
+    closedDays: 0,
+    pendingDays: 0,
+    negativeDays: 0,
+    totalConsumoPico: 0,
+    totalConsumoDia: 0,
+    totalConsumoMadrugada: 0,
+    totalConsumoActivo: 0,
+    totalConsumoReactivo: 0,
+    totalPlanPico: null,
+    totalPlanTotal: null,
+    diffDiarioPico: null,
+    diffDiarioTotal: null,
+    cumplimientoPicoPct: null,
+    cumplimientoTotalPct: null,
+    lastAcumPlanPico: null,
+    lastAcumRealPico: null,
+    lastAcumDiffPico: null,
+    lastAcumPlanTotal: null,
+    lastAcumRealTotal: null,
+    lastAcumDiffTotal: null,
+  };
+
+  const emptyIntegrity: BitacoraIntegrityReport = {
+    singleServiceOnlyOk: true,
+    accumulationConsistencyOk: true,
+    consumptionEquationOk: true,
+    duplicateDates: [],
+    missingCalendarGaps: [],
+    negativeReadingEvents: [],
+    pendingNextReadingDates: [],
+    incompleteReadingDates: [],
+    hasAnyPlan: false,
+    missingPlanRowsCount: 0,
+    pendingLossesRowsCount: 0,
+    pendingFpRowsCount: 0,
+  };
+
+  if (!servicioId) {
+    return {
+      rows: [],
+      summary: emptySummary,
+      integrity: emptyIntegrity,
+    };
+  }
+
+  const ordered = sortReadingsChronologically(
+    readings.filter((r) => r.servicioId === servicioId)
+  );
+
+  let currentBucket = '';
+  let runningAcumRealPico = 0;
+  let runningAcumRealTotal = 0;
+  let runningAcumPlanPico = 0;
+  let runningAcumPlanTotal = 0;
+
+  // Auditoría de consistencia matemática por bucket en la serie completa
+  const bucketDailyRealPicoSum = new Map<string, number>();
+  const bucketDailyRealTotalSum = new Map<string, number>();
+  const bucketLastAcumPico = new Map<string, number>();
+  const bucketLastAcumTotal = new Map<string, number>();
+
+  const fullRows: BitacoraRow[] = ordered.map((current, index) => {
+    const bucket =
+      resetMode === 'annual' ? current.fecha.slice(0, 4) : current.fecha.slice(0, 7);
+    if (bucket !== currentBucket) {
+      currentBucket = bucket;
+      runningAcumRealPico = 0;
+      runningAcumRealTotal = 0;
+      runningAcumPlanPico = 0;
+      runningAcumPlanTotal = 0;
+    }
+
+    const next = ordered[index + 1] ?? null;
+    const consumoPico = next ? round2(next.lecturaPico - current.lecturaPico) : null;
+    const consumoDia = next ? round2(next.lecturaDia - current.lecturaDia) : null;
+    const consumoMadrugada = next
+      ? round2(next.lecturaMadrugada - current.lecturaMadrugada)
+      : null;
+    const consumoReactivo = next
+      ? round2(next.lecturaReactivo - current.lecturaReactivo)
+      : null;
+
+    const hasNegativeConsumption =
+      next !== null &&
+      ((consumoPico ?? 0) < 0 ||
+        (consumoDia ?? 0) < 0 ||
+        (consumoMadrugada ?? 0) < 0 ||
+        (consumoReactivo ?? 0) < 0);
+
+    const consumoTotal =
+      next !== null && !hasNegativeConsumption
+        ? round2((consumoPico ?? 0) + (consumoDia ?? 0) + (consumoMadrugada ?? 0))
+        : null;
+
+    const planEntry = planByDate?.get(current.fecha);
+    const diarioPlanPico = planEntry?.planPico ?? null;
+    const diarioRealPico = !hasNegativeConsumption ? consumoPico : null;
+    const diarioDiffPico =
+      diarioPlanPico !== null && diarioRealPico !== null
+        ? round2(diarioPlanPico - diarioRealPico)
+        : null;
+
+    const diarioPlanTotal = planEntry?.planTotal ?? null;
+    const diarioRealTotal = !hasNegativeConsumption ? consumoTotal : null;
+    const diarioDiffTotal =
+      diarioPlanTotal !== null && diarioRealTotal !== null
+        ? round2(diarioPlanTotal - diarioRealTotal)
+        : null;
+
+    let acumRealPico: number | null = null;
+    if (diarioRealPico !== null) {
+      runningAcumRealPico = round2(runningAcumRealPico + diarioRealPico);
+      acumRealPico = runningAcumRealPico;
+      bucketDailyRealPicoSum.set(
+        bucket,
+        round2((bucketDailyRealPicoSum.get(bucket) ?? 0) + diarioRealPico)
+      );
+      bucketLastAcumPico.set(bucket, acumRealPico);
+    }
+
+    let acumPlanPico: number | null = null;
+    if (diarioPlanPico !== null) {
+      runningAcumPlanPico = round2(runningAcumPlanPico + diarioPlanPico);
+      acumPlanPico = runningAcumPlanPico;
+    }
+
+    const acumDiffPico =
+      acumPlanPico !== null && acumRealPico !== null
+        ? round2(acumPlanPico - acumRealPico)
+        : null;
+
+    let acumRealTotal: number | null = null;
+    if (diarioRealTotal !== null) {
+      runningAcumRealTotal = round2(runningAcumRealTotal + diarioRealTotal);
+      acumRealTotal = runningAcumRealTotal;
+      bucketDailyRealTotalSum.set(
+        bucket,
+        round2((bucketDailyRealTotalSum.get(bucket) ?? 0) + diarioRealTotal)
+      );
+      bucketLastAcumTotal.set(bucket, acumRealTotal);
+    }
+
+    let acumPlanTotal: number | null = null;
+    if (diarioPlanTotal !== null) {
+      runningAcumPlanTotal = round2(runningAcumPlanTotal + diarioPlanTotal);
+      acumPlanTotal = runningAcumPlanTotal;
+    }
+
+    const acumDiffTotal =
+      acumPlanTotal !== null && acumRealTotal !== null
+        ? round2(acumPlanTotal - acumRealTotal)
+        : null;
+
+    return {
+      readingId: current.id,
+      servicioId: current.servicioId,
+      fecha: current.fecha,
+      lecturaPico: current.lecturaPico,
+      lecturaDia: current.lecturaDia,
+      lecturaMadrugada: current.lecturaMadrugada,
+      lecturaReactivo: current.lecturaReactivo,
+      nextReadingFecha: next ? next.fecha : null,
+      dayGap: next ? diffCalendarDays(current.fecha, next.fecha) : null,
+      hasNegativeConsumption,
+      consumoPico,
+      consumoDia,
+      consumoMadrugada,
+      consumoTotal,
+      consumoReactivo,
+      perdidasTransformacion: null,
+      diarioPlanPico,
+      diarioRealPico,
+      diarioDiffPico,
+      diarioPlanTotal,
+      diarioRealTotal,
+      diarioDiffTotal,
+      acumPlanPico,
+      acumRealPico,
+      acumDiffPico,
+      acumPlanTotal,
+      acumRealTotal,
+      acumDiffTotal,
+      fp: null,
+    };
+  });
+
+  const normalizedSearch = dateSearch.trim();
+  const rows = fullRows.filter((row) => {
+    if (yearFilter !== 'all' && !row.fecha.startsWith(yearFilter)) return false;
+    if (
+      yearFilter !== 'all' &&
+      monthFilter !== 'all' &&
+      row.fecha.slice(5, 7) !== monthFilter
+    ) {
+      return false;
+    }
+    if (dateFrom && row.fecha < dateFrom) return false;
+    if (dateTo && row.fecha > dateTo) return false;
+    if (normalizedSearch && !row.fecha.includes(normalizedSearch)) return false;
+    return true;
+  });
+
+  // Resumen del período filtrado
+  let closedDays = 0;
+  let pendingDays = 0;
+  let negativeDays = 0;
+  let totalConsumoPico = 0;
+  let totalConsumoDia = 0;
+  let totalConsumoMadrugada = 0;
+  let totalConsumoActivo = 0;
+  let totalConsumoReactivo = 0;
+  let sumPlanPico = 0;
+  let sumPlanTotal = 0;
+  let hasPlanPico = false;
+  let hasPlanTotal = false;
+  let lastAcumPlanPico: number | null = null;
+  let lastAcumRealPico: number | null = null;
+  let lastAcumDiffPico: number | null = null;
+  let lastAcumPlanTotal: number | null = null;
+  let lastAcumRealTotal: number | null = null;
+  let lastAcumDiffTotal: number | null = null;
+
+  // Auditoría de integridad sobre las filas visibles
+  const dateCounts = new Map<string, number>();
+  const missingCalendarGaps: BitacoraIntegrityReport['missingCalendarGaps'] = [];
+  const negativeReadingEvents: BitacoraIntegrityReport['negativeReadingEvents'] = [];
+  const pendingNextReadingDates: string[] = [];
+  const incompleteReadingDates: string[] = [];
+  let missingPlanRowsCount = 0;
+  let consumptionEquationOk = true;
+  let singleServiceOnlyOk = true;
+
+  for (const row of rows) {
+    if (row.servicioId !== servicioId) {
+      singleServiceOnlyOk = false;
+    }
+
+    dateCounts.set(row.fecha, (dateCounts.get(row.fecha) ?? 0) + 1);
+
+    if (
+      !Number.isFinite(row.lecturaPico) ||
+      !Number.isFinite(row.lecturaDia) ||
+      !Number.isFinite(row.lecturaMadrugada) ||
+      !Number.isFinite(row.lecturaReactivo) ||
+      row.lecturaPico < 0 ||
+      row.lecturaDia < 0 ||
+      row.lecturaMadrugada < 0 ||
+      row.lecturaReactivo < 0
+    ) {
+      incompleteReadingDates.push(row.fecha);
+    }
+
+    if (row.diarioPlanPico === null || row.diarioPlanTotal === null) {
+      missingPlanRowsCount++;
+    }
+    if (row.diarioPlanPico !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
+      hasPlanPico = true;
+      sumPlanPico = round2(sumPlanPico + row.diarioPlanPico);
+    }
+    if (row.diarioPlanTotal !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
+      hasPlanTotal = true;
+      sumPlanTotal = round2(sumPlanTotal + row.diarioPlanTotal);
+    }
+
+    if (row.dayGap !== null && row.dayGap > 1 && row.nextReadingFecha) {
+      missingCalendarGaps.push({
+        fromFecha: row.fecha,
+        toFecha: row.nextReadingFecha,
+        missingDays: row.dayGap - 1,
+      });
+    }
+
+    if (row.nextReadingFecha === null) {
+      pendingDays++;
+      pendingNextReadingDates.push(row.fecha);
+      continue;
+    }
+
+    if (row.hasNegativeConsumption) {
+      negativeDays++;
+      const registers: string[] = [];
+      if ((row.consumoPico ?? 0) < 0) registers.push('Pico');
+      if ((row.consumoDia ?? 0) < 0) registers.push('Día');
+      if ((row.consumoMadrugada ?? 0) < 0) registers.push('Madrugada');
+      if ((row.consumoReactivo ?? 0) < 0) registers.push('Reactivo');
+      negativeReadingEvents.push({
+        fecha: row.fecha,
+        nextFecha: row.nextReadingFecha,
+        registers,
+      });
+      continue;
+    }
+
+    const expectedTotal = round2(
+      (row.consumoPico ?? 0) + (row.consumoDia ?? 0) + (row.consumoMadrugada ?? 0)
+    );
+    if (row.consumoTotal === null || Math.abs(row.consumoTotal - expectedTotal) > 0.01) {
+      consumptionEquationOk = false;
+    }
+
+    closedDays++;
+    totalConsumoPico = round2(totalConsumoPico + (row.consumoPico ?? 0));
+    totalConsumoDia = round2(totalConsumoDia + (row.consumoDia ?? 0));
+    totalConsumoMadrugada = round2(totalConsumoMadrugada + (row.consumoMadrugada ?? 0));
+    totalConsumoActivo = round2(totalConsumoActivo + (row.consumoTotal ?? 0));
+    totalConsumoReactivo = round2(totalConsumoReactivo + (row.consumoReactivo ?? 0));
+
+    if (row.acumPlanPico !== null) lastAcumPlanPico = row.acumPlanPico;
+    if (row.acumRealPico !== null) lastAcumRealPico = row.acumRealPico;
+    if (row.acumDiffPico !== null) lastAcumDiffPico = row.acumDiffPico;
+    if (row.acumPlanTotal !== null) lastAcumPlanTotal = row.acumPlanTotal;
+    if (row.acumRealTotal !== null) lastAcumRealTotal = row.acumRealTotal;
+    if (row.acumDiffTotal !== null) lastAcumDiffTotal = row.acumDiffTotal;
+  }
+
+  let accumulationConsistencyOk = true;
+  for (const [bucket, sumPico] of bucketDailyRealPicoSum.entries()) {
+    const lastPico = bucketLastAcumPico.get(bucket) ?? 0;
+    if (Math.abs(sumPico - lastPico) > 0.01) {
+      accumulationConsistencyOk = false;
+    }
+  }
+  for (const [bucket, sumTotal] of bucketDailyRealTotalSum.entries()) {
+    const lastTotal = bucketLastAcumTotal.get(bucket) ?? 0;
+    if (Math.abs(sumTotal - lastTotal) > 0.01) {
+      accumulationConsistencyOk = false;
+    }
+  }
+
+  const duplicateDates = Array.from(dateCounts.entries())
+    .filter(([, count]) => count > 1)
+    .map(([fecha]) => fecha);
+
+  const totalPlanPico = hasPlanPico ? sumPlanPico : null;
+  const totalPlanTotal = hasPlanTotal ? sumPlanTotal : null;
+  const diffDiarioPico =
+    totalPlanPico !== null ? round2(totalPlanPico - totalConsumoPico) : null;
+  const diffDiarioTotal =
+    totalPlanTotal !== null ? round2(totalPlanTotal - totalConsumoActivo) : null;
+  const cumplimientoPicoPct =
+    totalPlanPico !== null && totalPlanPico > 0
+      ? round2((totalConsumoPico / totalPlanPico) * 100)
+      : null;
+  const cumplimientoTotalPct =
+    totalPlanTotal !== null && totalPlanTotal > 0
+      ? round2((totalConsumoActivo / totalPlanTotal) * 100)
+      : null;
+
+  return {
+    rows,
+    summary: {
+      totalRows: rows.length,
+      closedDays,
+      pendingDays,
+      negativeDays,
+      totalConsumoPico,
+      totalConsumoDia,
+      totalConsumoMadrugada,
+      totalConsumoActivo,
+      totalConsumoReactivo,
+      totalPlanPico,
+      totalPlanTotal,
+      diffDiarioPico,
+      diffDiarioTotal,
+      cumplimientoPicoPct,
+      cumplimientoTotalPct,
+      lastAcumPlanPico,
+      lastAcumRealPico,
+      lastAcumDiffPico,
+      lastAcumPlanTotal,
+      lastAcumRealTotal,
+      lastAcumDiffTotal,
+    },
+    integrity: {
+      singleServiceOnlyOk,
+      accumulationConsistencyOk,
+      consumptionEquationOk,
+      duplicateDates,
+      missingCalendarGaps,
+      negativeReadingEvents,
+      pendingNextReadingDates,
+      incompleteReadingDates,
+      hasAnyPlan: hasPlanPico || hasPlanTotal,
+      missingPlanRowsCount,
+      pendingLossesRowsCount: rows.length,
+      pendingFpRowsCount: rows.length,
+    },
+  };
+}
+

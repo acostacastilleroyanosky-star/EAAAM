@@ -31,6 +31,8 @@ export type SubmoduleId =
   | 'dist_reportes'
   | 'dashboard_electrico'
   | 'autolecturas'
+  | 'bitacora_electrica'
+  | 'planes_electricos'
   | 'historial_lecturas'
   | 'reportes_electricos'
   | 'gee_panel'

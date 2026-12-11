@@ -8,10 +8,12 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -24,13 +26,11 @@ function createFirestoreInstance(): Firestore {
     return getFirestore(app, databaseId);
   }
   try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-      },
-      databaseId
-    );
+    const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
+      experimentalForceLongPolling: true,
+      useFetchStreams: false,
+    };
+    return initializeFirestore(app, settings, databaseId);
   } catch {
     return getFirestore(app, databaseId);
   }
@@ -38,6 +38,22 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+
+export async function reconnectFirestore(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    await enableNetwork(db);
+  } catch {
+    // Reintento silencioso; las operaciones siguientes reportan errores reales
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void reconnectFirestore();
+  });
+}
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -180,6 +196,8 @@ export function nonNegativeNum(value: number | null | undefined): number {
 }
 
 async function testConnection() {
+  if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
