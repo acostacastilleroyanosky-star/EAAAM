@@ -6,6 +6,7 @@ import type {
   ElectricidadPlanMensualRecord,
   ElectricidadPlanServicioRecord,
 } from '../../../types/electricidad';
+import { PRESET_PLANES_MENSUALES_ENE_OCT } from '../../../data/electricidadPlanesPreset';
 import { computeServiceReadingChain } from '../../../services/electricidadEngine';
 import { formatNumber } from '../../../utils/numberFormat';
 
@@ -75,6 +76,22 @@ export function ElectricidadDashboardCharts({
     return map;
   }, [services, readings]);
 
+  // Precalcular mapa de planes mensuales asignados (columna "Plan Asignado" de Resumen anual)
+  const monthlyAssignedPlanMap = useMemo(() => {
+    const map = new Map<number, number>();
+    if (yearNum === 2026) {
+      for (const preset of PRESET_PLANES_MENSUALES_ENE_OCT) {
+        map.set(preset.month, preset.planMensualAsignado);
+      }
+    }
+    for (const mp of monthlyPlans) {
+      if (mp.year === yearNum) {
+        map.set(mp.month, mp.planMensualAsignado);
+      }
+    }
+    return map;
+  }, [monthlyPlans, yearNum]);
+
   // Precalcular mapa de planes por servicio y mes: `${servicioId}_${year}_${month}` -> planTotal
   const servicePlanMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -88,6 +105,8 @@ export function ElectricidadDashboardCharts({
     return map;
   }, [servicePlans, yearNum]);
 
+  const isGeneralPlanScope = dashMunicipio === 'todos' && dashServiceId === 'todos';
+
   // ==========================================
   // GRÁFICA 1: Plan y Real general por meses
   // ==========================================
@@ -97,10 +116,16 @@ export function ElectricidadDashboardCharts({
       let totalPlan = 0;
       let totalReal = 0;
 
+      if (isGeneralPlanScope) {
+        totalPlan = monthlyAssignedPlanMap.get(mInfo.month) ?? 0;
+      }
+
       filteredServices.forEach((svc) => {
-        const planKey = `${svc.id}_${ym}`;
-        const planVal = servicePlanMap.get(planKey) ?? 0;
-        totalPlan += planVal;
+        if (!isGeneralPlanScope) {
+          const planKey = `${svc.id}_${ym}`;
+          const planVal = servicePlanMap.get(planKey) ?? 0;
+          totalPlan += planVal;
+        }
 
         const realKey = `${svc.id}_${ym}`;
         const realVal = realConsumptionMap.get(realKey) ?? 0;
@@ -117,7 +142,14 @@ export function ElectricidadDashboardCharts({
         cumplimientoPct,
       };
     });
-  }, [filteredServices, servicePlanMap, realConsumptionMap, yearNum]);
+  }, [
+    filteredServices,
+    isGeneralPlanScope,
+    monthlyAssignedPlanMap,
+    servicePlanMap,
+    realConsumptionMap,
+    yearNum,
+  ]);
 
   const maxChart1Val = useMemo(() => {
     const vals = chart1Data.flatMap((d) => [d.plan, d.real]);

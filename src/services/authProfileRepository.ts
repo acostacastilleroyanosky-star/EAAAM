@@ -300,12 +300,39 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
   return { profile, roles };
 }
 
+export function sortUserProfiles(a: UserProfileRecord, b: UserProfileRecord): number {
+  const aIsUsername =
+    Boolean(a.username && a.username.trim().length > 0) ||
+    a.email.toLowerCase().endsWith(`@${INTERNAL_USERNAME_DOMAIN}`);
+  const bIsUsername =
+    Boolean(b.username && b.username.trim().length > 0) ||
+    b.email.toLowerCase().endsWith(`@${INTERNAL_USERNAME_DOMAIN}`);
+
+  // Primera instancia: correos electrónicos arriba (false < true), usuarios debajo
+  if (aIsUsername !== bIsUsername) {
+    return aIsUsername ? 1 : -1;
+  }
+
+  // Segundo nivel: alfabéticamente por correo (si es correo) o por nombre de usuario (si es usuario)
+  const aKey = aIsUsername
+    ? (a.username?.trim() || a.email.split('@')[0] || '').toLowerCase()
+    : a.email.trim().toLowerCase();
+  const bKey = bIsUsername
+    ? (b.username?.trim() || b.email.split('@')[0] || '').toLowerCase()
+    : b.email.trim().toLowerCase();
+
+  const cmp = aKey.localeCompare(bKey, 'es', { sensitivity: 'base' });
+  if (cmp !== 0) return cmp;
+
+  return a.nombreCompleto.localeCompare(b.nombreCompleto, 'es', { sensitivity: 'base' });
+}
+
 export async function fetchAllUserProfiles(): Promise<UserProfileRecord[]> {
   try {
     const snap = await getDocs(query(collection(db, PROFILES_COLLECTION), limit(300)));
     return snap.docs
       .map((d) => mapPerfilDoc(d.id, d.data()))
-      .sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
+      .sort(sortUserProfiles);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, PROFILES_COLLECTION);
   }

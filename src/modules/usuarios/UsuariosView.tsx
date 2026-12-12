@@ -29,6 +29,7 @@ import {
   adminUpdateUserProfile,
   fetchAllRoles,
   fetchAllUserProfiles,
+  sortUserProfiles,
 } from '../../services/authProfileRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import {
@@ -228,7 +229,7 @@ export function UsuariosView({
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
+    }).sort(sortUserProfiles);
   }, [profiles, roles, search, statusFilter]);
 
   const openCreateUserModal = () => {
