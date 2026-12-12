@@ -8,52 +8,17 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  enableNetwork,
   getDocFromServer,
   getFirestore,
-  initializeFirestore,
-  type Firestore,
-  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 const SECONDARY_APP_NAME = 'admin-user-provisioner';
 
-function createFirestoreInstance(): Firestore {
-  const databaseId = firebaseConfig.firestoreDatabaseId;
-  if (typeof window === 'undefined') {
-    return getFirestore(app, databaseId);
-  }
-  try {
-    const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
-      experimentalForceLongPolling: true,
-      useFetchStreams: false,
-    };
-    return initializeFirestore(app, settings, databaseId);
-  } catch {
-    return getFirestore(app, databaseId);
-  }
-}
-
-export const db = createFirestoreInstance();
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
-export async function reconnectFirestore(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  try {
-    await enableNetwork(db);
-  } catch {
-    // Reintento silencioso; las operaciones siguientes reportan errores reales
-  }
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void reconnectFirestore();
-  });
-}
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

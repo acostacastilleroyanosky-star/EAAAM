@@ -23,13 +23,21 @@ import {
   deleteAllAutolecturasDb,
   deleteAutolecturaDb,
   deleteAutolecturasBatchDb,
+  deleteElectricidadPlanMensualDb,
+  saveElectricidadMonthlyPlansBulkDb,
+  saveElectricidadPlanMensualBatchDb,
   upsertAutolecturaDb,
   upsertAutolecturasBatchDb,
 } from '../../services/operativosRepository';
 import { compareServiciosElectricos } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
-import type { AutolecturaRecord, ComputedAutolectura } from '../../types/electricidad';
+import type {
+  AutolecturaRecord,
+  ComputedAutolectura,
+  ElectricidadPlanMensualRecord,
+  ElectricidadPlanServicioRecord,
+} from '../../types/electricidad';
 import type { SubmoduleId } from '../../types/navigation';
 import { AutolecturaDetailModal } from './components/AutolecturaDetailModal';
 import { AutolecturaFormModal } from './components/AutolecturaFormModal';
@@ -77,6 +85,7 @@ interface ReadingTableRow extends TableRowData {
 interface ElectricidadViewProps {
   activeSubmodule: SubmoduleId | null;
   readOnly?: boolean;
+  currentUserLabel?: string;
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onGoToMasterCatalog: () => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -105,6 +114,7 @@ function formatDeltaBadge(val: number | null) {
 export function ElectricidadView({
   activeSubmodule,
   readOnly = false,
+  currentUserLabel = 'Usuario EAAAM',
   onSelectSubmodule,
   onGoToMasterCatalog,
   onNotify,
@@ -113,6 +123,8 @@ export function ElectricidadView({
     catalogs,
     electricidadReadings,
     setElectricidadReadings,
+    electricidadPlanes,
+    setElectricidadPlanes,
   } = useAppData();
 
   const currentSub: ElectricidadSubId =
@@ -477,6 +489,92 @@ export function ElectricidadView({
       );
     } finally {
       setBulkDeleting(false);
+    }
+  };
+
+  const handleSaveElectricidadPlan = async (params: {
+    monthlyPlan: ElectricidadPlanMensualRecord;
+    serviceAllocations: ElectricidadPlanServicioRecord[];
+  }): Promise<boolean> => {
+    try {
+      const saved = await saveElectricidadPlanMensualBatchDb(params);
+      setElectricidadPlanes((prev) => {
+        const monthlyPlans = [
+          ...prev.monthlyPlans.filter((p) => p.id !== saved.monthlyPlan.id),
+          saved.monthlyPlan,
+        ].sort((a, b) => b.year - a.year || b.month - a.month);
+
+        const servicePlans = [
+          ...prev.servicePlans.filter((sp) => sp.planMensualId !== saved.monthlyPlan.id),
+          ...saved.serviceAllocations,
+        ].sort(
+          (a, b) =>
+            b.year - a.year ||
+            b.month - a.month ||
+            a.servicioId.localeCompare(b.servicioId)
+        );
+
+        return { monthlyPlans, servicePlans };
+      });
+      return true;
+    } catch (err) {
+      onNotify(
+        'Error al guardar plan en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar el plan mensual de electricidad.'),
+        'error'
+      );
+      return false;
+    }
+  };
+
+  const handleDeleteElectricidadPlan = async (
+    planMensualId: string,
+    serviceIdsToDelete: string[],
+    periodLabel: string
+  ): Promise<boolean> => {
+    try {
+      await deleteElectricidadPlanMensualDb(planMensualId, serviceIdsToDelete);
+      setElectricidadPlanes((prev) => ({
+        monthlyPlans: prev.monthlyPlans.filter((p) => p.id !== planMensualId),
+        servicePlans: prev.servicePlans.filter((sp) => sp.planMensualId !== planMensualId),
+      }));
+      onNotify(
+        'Plan mensual eliminado',
+        `Se eliminó el plan y el desglose por servicio de ${periodLabel}.`,
+        'info'
+      );
+      return true;
+    } catch (err) {
+      onNotify(
+        'Error al eliminar plan en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo eliminar el plan mensual.'),
+        'error'
+      );
+      return false;
+    }
+  };
+
+  const handleSaveElectricidadMonthlyPlansBulk = async (
+    plans: ElectricidadPlanMensualRecord[]
+  ): Promise<boolean> => {
+    try {
+      const savedList = await saveElectricidadMonthlyPlansBulkDb(plans);
+      const savedIds = new Set(savedList.map((p) => p.id));
+      setElectricidadPlanes((prev) => ({
+        ...prev,
+        monthlyPlans: [
+          ...prev.monthlyPlans.filter((p) => !savedIds.has(p.id)),
+          ...savedList,
+        ].sort((a, b) => b.year - a.year || b.month - a.month),
+      }));
+      return true;
+    } catch (err) {
+      onNotify(
+        'Error al guardar planes en Firebase',
+        formatReadableFirebaseError(err, 'No se pudieron registrar los planes mensuales.'),
+        'error'
+      );
+      return false;
     }
   };
 
@@ -1038,6 +1136,7 @@ export function ElectricidadView({
         <BitacoraElectricaView
           services={services}
           readings={electricidadReadings}
+          servicePlans={electricidadPlanes.servicePlans}
           readOnly={readOnly}
           onOpenNewReading={(servicioId) =>
             setFormState({
@@ -1059,8 +1158,17 @@ export function ElectricidadView({
       {currentSub === 'planes_electricos' && (
         <PlanesElectricosView
           services={services}
+          monthlyPlans={electricidadPlanes.monthlyPlans}
+          servicePlans={electricidadPlanes.servicePlans}
+          readOnly={readOnly}
+          currentUserLabel={currentUserLabel}
+          onSavePlanMonth={handleSaveElectricidadPlan}
+          onSaveMonthlyPlansBulk={handleSaveElectricidadMonthlyPlansBulk}
+          onDeletePlanMonth={handleDeleteElectricidadPlan}
           onGoToBitacora={() => onSelectSubmodule('bitacora_electrica')}
           onGoToAutolecturas={() => onSelectSubmodule('autolecturas')}
+          onGoToMasterCatalog={onGoToMasterCatalog}
+          onNotify={onNotify}
         />
       )}
 

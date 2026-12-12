@@ -247,6 +247,43 @@
       },
       "required": ["id", "servicioId", "fecha", "createdAt", "lecturaPico", "lecturaDia", "lecturaMadrugada", "lecturaReactivo", "observaciones"]
     },
+    "ElectricidadPlanMensual": {
+      "title": "ElectricidadPlanMensual",
+      "description": "Plan mensual de energía eléctrica asignado por el organismo superior.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "planMensualAsignado": { "type": "number" },
+        "organismo": { "type": "string", "maxLength": 150 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "planMensualAsignado", "organismo", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "ElectricidadPlanServicio": {
+      "title": "ElectricidadPlanServicio",
+      "description": "Desglose mensual del plan eléctrico asignado a un servicio (Plan Día, Plan Pico y Plan Total).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planMensualId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "servicioId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "planDia": { "type": "number" },
+        "planPico": { "type": "number" },
+        "planTotal": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "planMensualId", "servicioId", "year", "month", "planDia", "planPico", "planTotal", "observaciones", "updatedAt", "updatedBy"]
+    },
     "FuelPlan": {
       "title": "FuelPlan",
       "description": "Plan mensual de combustible para distribuciones.",
@@ -521,6 +558,14 @@
     "/autolecturas_electricas/{docId}": {
       "schema": { "$ref": "#/entities/AutolecturaElectrica" },
       "description": "Autolecturas diarias de servicios eléctricos."
+    },
+    "/electricidad_planes_mensuales/{docId}": {
+      "schema": { "$ref": "#/entities/ElectricidadPlanMensual" },
+      "description": "Planes mensuales de energía eléctrica asignados por organismo superior."
+    },
+    "/electricidad_planes_servicios/{docId}": {
+      "schema": { "$ref": "#/entities/ElectricidadPlanServicio" },
+      "description": "Desglose mensual por servicio eléctrico (Plan Día, Plan Pico y Plan Total)."
     },
     "/distribuciones_planes/{docId}": {
       "schema": { "$ref": "#/entities/FuelPlan" },

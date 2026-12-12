@@ -6,6 +6,8 @@ import type {
   BitacoraRow,
   BitacoraSummary,
   ComputedAutolectura,
+  ElectricidadPlanReconciliation,
+  ElectricidadPlanServicioRecord,
 } from '../types/electricidad';
 import type { ServicioElectricoRecord } from '../types/generales';
 import { formatNumber } from '../utils/numberFormat';
@@ -372,14 +374,22 @@ export function buildServiceBitacora(params: {
         : null;
 
     const planEntry = planByDate?.get(current.fecha);
-    const diarioPlanPico = planEntry?.planPico ?? null;
+    const rawDiarioPlanPico =
+      planEntry?.planPico !== null && planEntry?.planPico !== undefined
+        ? planEntry.planPico
+        : null;
+    const diarioPlanPico = rawDiarioPlanPico !== null ? round2(rawDiarioPlanPico) : null;
     const diarioRealPico = !hasNegativeConsumption ? consumoPico : null;
     const diarioDiffPico =
       diarioPlanPico !== null && diarioRealPico !== null
         ? round2(diarioPlanPico - diarioRealPico)
         : null;
 
-    const diarioPlanTotal = planEntry?.planTotal ?? null;
+    const rawDiarioPlanTotal =
+      planEntry?.planTotal !== null && planEntry?.planTotal !== undefined
+        ? planEntry.planTotal
+        : null;
+    const diarioPlanTotal = rawDiarioPlanTotal !== null ? round2(rawDiarioPlanTotal) : null;
     const diarioRealTotal = !hasNegativeConsumption ? consumoTotal : null;
     const diarioDiffTotal =
       diarioPlanTotal !== null && diarioRealTotal !== null
@@ -398,9 +408,9 @@ export function buildServiceBitacora(params: {
     }
 
     let acumPlanPico: number | null = null;
-    if (diarioPlanPico !== null) {
-      runningAcumPlanPico = round2(runningAcumPlanPico + diarioPlanPico);
-      acumPlanPico = runningAcumPlanPico;
+    if (rawDiarioPlanPico !== null) {
+      runningAcumPlanPico += rawDiarioPlanPico;
+      acumPlanPico = round2(runningAcumPlanPico);
     }
 
     const acumDiffPico =
@@ -420,9 +430,9 @@ export function buildServiceBitacora(params: {
     }
 
     let acumPlanTotal: number | null = null;
-    if (diarioPlanTotal !== null) {
-      runningAcumPlanTotal = round2(runningAcumPlanTotal + diarioPlanTotal);
-      acumPlanTotal = runningAcumPlanTotal;
+    if (rawDiarioPlanTotal !== null) {
+      runningAcumPlanTotal += rawDiarioPlanTotal;
+      acumPlanTotal = round2(runningAcumPlanTotal);
     }
 
     const acumDiffTotal =
@@ -532,13 +542,22 @@ export function buildServiceBitacora(params: {
     if (row.diarioPlanPico === null || row.diarioPlanTotal === null) {
       missingPlanRowsCount++;
     }
-    if (row.diarioPlanPico !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
+    const rawPlanEntry = planByDate?.get(row.fecha);
+    const rawPlanPicoVal =
+      rawPlanEntry?.planPico !== null && rawPlanEntry?.planPico !== undefined
+        ? rawPlanEntry.planPico
+        : row.diarioPlanPico;
+    const rawPlanTotalVal =
+      rawPlanEntry?.planTotal !== null && rawPlanEntry?.planTotal !== undefined
+        ? rawPlanEntry.planTotal
+        : row.diarioPlanTotal;
+    if (rawPlanPicoVal !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
       hasPlanPico = true;
-      sumPlanPico = round2(sumPlanPico + row.diarioPlanPico);
+      sumPlanPico += rawPlanPicoVal;
     }
-    if (row.diarioPlanTotal !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
+    if (rawPlanTotalVal !== null && row.nextReadingFecha !== null && !row.hasNegativeConsumption) {
       hasPlanTotal = true;
-      sumPlanTotal = round2(sumPlanTotal + row.diarioPlanTotal);
+      sumPlanTotal += rawPlanTotalVal;
     }
 
     if (row.dayGap !== null && row.dayGap > 1 && row.nextReadingFecha) {
@@ -610,8 +629,8 @@ export function buildServiceBitacora(params: {
     .filter(([, count]) => count > 1)
     .map(([fecha]) => fecha);
 
-  const totalPlanPico = hasPlanPico ? sumPlanPico : null;
-  const totalPlanTotal = hasPlanTotal ? sumPlanTotal : null;
+  const totalPlanPico = hasPlanPico ? round2(sumPlanPico) : null;
+  const totalPlanTotal = hasPlanTotal ? round2(sumPlanTotal) : null;
   const diffDiarioPico =
     totalPlanPico !== null ? round2(totalPlanPico - totalConsumoPico) : null;
   const diffDiarioTotal =
@@ -665,5 +684,78 @@ export function buildServiceBitacora(params: {
       pendingFpRowsCount: rows.length,
     },
   };
+}
+
+export function getDaysInMonth(year: number, month: number): number {
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+    return 0;
+  }
+  return new Date(Math.trunc(year), Math.trunc(month), 0).getDate();
+}
+
+export function computeElectricidadPlanReconciliation(
+  planMensualAsignado: number,
+  allocations: Array<{ planDia: number; planPico: number }>
+): ElectricidadPlanReconciliation {
+  const asignado = round2(Math.max(0, Number(planMensualAsignado) || 0));
+  let sumaPlanDia = 0;
+  let sumaPlanPico = 0;
+  let sumaPlanTotal = 0;
+  let serviciosConPlan = 0;
+
+  for (const item of allocations) {
+    const dia = round2(Math.max(0, Number(item.planDia) || 0));
+    const pico = round2(Math.max(0, Number(item.planPico) || 0));
+    const total = round2(dia + pico);
+    sumaPlanDia = round2(sumaPlanDia + dia);
+    sumaPlanPico = round2(sumaPlanPico + pico);
+    sumaPlanTotal = round2(sumaPlanTotal + total);
+    if (dia > 0 || pico > 0) {
+      serviciosConPlan++;
+    }
+  }
+
+  const diferencia = round2(asignado - sumaPlanTotal);
+  return {
+    planMensualAsignado: asignado,
+    sumaPlanDia,
+    sumaPlanPico,
+    sumaPlanTotal,
+    diferencia,
+    isBalanced: Math.abs(diferencia) <= 0.01,
+    serviciosConPlan,
+  };
+}
+
+export function buildServiceMonthlyPlanByDateMap(params: {
+  servicioId: string;
+  servicePlans: ElectricidadPlanServicioRecord[];
+}): Map<string, BitacoraPlanEntry> {
+  const map = new Map<string, BitacoraPlanEntry>();
+  const { servicioId, servicePlans } = params;
+  if (!servicioId) return map;
+
+  for (const sp of servicePlans) {
+    if (sp.servicioId !== servicioId) continue;
+    const days = getDaysInMonth(sp.year, sp.month);
+    if (days <= 0) continue;
+
+    const cleanDia = Math.max(0, Number(sp.planDia) || 0);
+    const cleanPico = Math.max(0, Number(sp.planPico) || 0);
+    const cleanTotal = round2(cleanDia + cleanPico);
+    const dailyPico = cleanPico / days;
+    const dailyTotal = cleanTotal / days;
+
+    const ymPrefix = `${Math.trunc(sp.year)}-${String(Math.trunc(sp.month)).padStart(2, '0')}`;
+    for (let day = 1; day <= days; day++) {
+      const dateStr = `${ymPrefix}-${String(day).padStart(2, '0')}`;
+      map.set(dateStr, {
+        planPico: dailyPico,
+        planTotal: dailyTotal,
+      });
+    }
+  }
+
+  return map;
 }
 

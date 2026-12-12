@@ -29,7 +29,12 @@ import type {
   PlanModificationLog,
   PlanStatus,
 } from '../types/distribuciones';
-import type { AutolecturaRecord } from '../types/electricidad';
+import type {
+  AutolecturaRecord,
+  ElectricidadPlanMensualRecord,
+  ElectricidadPlanServicioRecord,
+  ElectricidadPlanesPersistedState,
+} from '../types/electricidad';
 import type {
   GeneratorOperationRecord,
   GeneratorParameters,
@@ -52,6 +57,8 @@ const COL = {
   movCombustible: 'movimientos_combustible',
   movFincimex: 'movimientos_fincimex',
   autolecturas: 'autolecturas_electricas',
+  elecPlanesMensuales: 'electricidad_planes_mensuales',
+  elecPlanesServicios: 'electricidad_planes_servicios',
   distPlanes: 'distribuciones_planes',
   distAsignaciones: 'distribuciones_asignaciones',
   distDiarias: 'distribuciones_diarias',
@@ -308,6 +315,138 @@ export async function deleteAllAutolecturasDb(): Promise<number> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, COL.autolecturas);
   }
+}
+
+// ============================================================================
+// 2B. ELECTRICIDAD (PLANES MENSUALES Y DESGLOSE POR SERVICIO)
+// ============================================================================
+
+export async function fetchElectricidadPlanesDb(): Promise<ElectricidadPlanesPersistedState> {
+  const [monthlyPlans, servicePlans] = await Promise.all([
+    fetchList(COL.elecPlanesMensuales, (id, r): ElectricidadPlanMensualRecord => ({
+      id: String(r.id ?? id),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      planMensualAsignado: Number(r.planMensualAsignado ?? 0),
+      organismo: String(r.organismo ?? ''),
+      observaciones: String(r.observaciones ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      createdBy: String(r.createdBy ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+    fetchList(COL.elecPlanesServicios, (id, r): ElectricidadPlanServicioRecord => ({
+      id: String(r.id ?? id),
+      planMensualId: String(r.planMensualId ?? ''),
+      servicioId: String(r.servicioId ?? ''),
+      year: Number(r.year ?? new Date().getFullYear()),
+      month: Number(r.month ?? 1),
+      planDia: Number(r.planDia ?? 0),
+      planPico: Number(r.planPico ?? 0),
+      planTotal: Number(r.planTotal ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+      updatedAt: String(r.updatedAt ?? ''),
+      updatedBy: String(r.updatedBy ?? ''),
+    })),
+  ]);
+
+  monthlyPlans.sort((a, b) => b.year - a.year || b.month - a.month);
+  servicePlans.sort((a, b) => b.year - a.year || b.month - a.month || a.servicioId.localeCompare(b.servicioId));
+
+  return {
+    monthlyPlans,
+    servicePlans,
+  };
+}
+
+function buildElectricidadPlanMensualDoc(
+  plan: ElectricidadPlanMensualRecord
+): ElectricidadPlanMensualRecord {
+  return {
+    id: sanitizeDocId(plan.id),
+    year: Math.trunc(Number(plan.year)),
+    month: Math.trunc(Number(plan.month)),
+    planMensualAsignado: nonNegativeNum(plan.planMensualAsignado),
+    organismo: clampStr(plan.organismo, 150),
+    observaciones: clampStr(plan.observaciones, 500),
+    createdAt: clampStr(plan.createdAt, 64),
+    createdBy: clampStr(plan.createdBy, 150),
+    updatedAt: clampStr(plan.updatedAt, 64),
+    updatedBy: clampStr(plan.updatedBy, 150),
+  };
+}
+
+export async function saveElectricidadMonthlyPlansBulkDb(
+  plans: ElectricidadPlanMensualRecord[]
+): Promise<ElectricidadPlanMensualRecord[]> {
+  if (plans.length === 0) return [];
+  const payloads = plans.map(buildElectricidadPlanMensualDoc);
+  const ops = payloads.map(
+    (payload) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.elecPlanesMensuales, payload.id), payload)
+  );
+  await commitInChunks(ops, COL.elecPlanesMensuales);
+  return payloads;
+}
+
+export async function saveElectricidadPlanMensualBatchDb(params: {
+  monthlyPlan: ElectricidadPlanMensualRecord;
+  serviceAllocations: ElectricidadPlanServicioRecord[];
+}): Promise<{
+  monthlyPlan: ElectricidadPlanMensualRecord;
+  serviceAllocations: ElectricidadPlanServicioRecord[];
+}> {
+  const monthlyPayload = buildElectricidadPlanMensualDoc(params.monthlyPlan);
+  const cleanMonthlyId = monthlyPayload.id;
+
+  const cleanAllocations: ElectricidadPlanServicioRecord[] = params.serviceAllocations.map((item) => {
+    const cleanDia = nonNegativeNum(item.planDia);
+    const cleanPico = nonNegativeNum(item.planPico);
+    const cleanTotal = Math.round((cleanDia + cleanPico + Number.EPSILON) * 100) / 100;
+    return {
+      id: sanitizeDocId(item.id),
+      planMensualId: cleanMonthlyId,
+      servicioId: sanitizeDocId(item.servicioId),
+      year: monthlyPayload.year,
+      month: monthlyPayload.month,
+      planDia: cleanDia,
+      planPico: cleanPico,
+      planTotal: cleanTotal,
+      observaciones: clampStr(item.observaciones, 500),
+      updatedAt: clampStr(item.updatedAt || monthlyPayload.updatedAt, 64),
+      updatedBy: clampStr(item.updatedBy || monthlyPayload.updatedBy, 150),
+    };
+  });
+
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+    (batch) => batch.set(doc(db, COL.elecPlanesMensuales, cleanMonthlyId), monthlyPayload),
+    ...cleanAllocations.map(
+      (svc) => (batch: ReturnType<typeof writeBatch>) =>
+        batch.set(doc(db, COL.elecPlanesServicios, svc.id), svc)
+    ),
+  ];
+
+  await commitInChunks(ops, COL.elecPlanesMensuales);
+  return {
+    monthlyPlan: monthlyPayload,
+    serviceAllocations: cleanAllocations,
+  };
+}
+
+export async function deleteElectricidadPlanMensualDb(
+  planMensualId: string,
+  serviceIdsToDelete: string[]
+): Promise<void> {
+  const cleanMonthlyId = sanitizeDocId(planMensualId);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+    ...serviceIdsToDelete.map((id) => {
+      const cleanId = sanitizeDocId(id);
+      return (batch: ReturnType<typeof writeBatch>) =>
+        batch.delete(doc(db, COL.elecPlanesServicios, cleanId));
+    }),
+    (batch) => batch.delete(doc(db, COL.elecPlanesMensuales, cleanMonthlyId)),
+  ];
+  await commitInChunks(ops, COL.elecPlanesMensuales);
 }
 
 // ============================================================================

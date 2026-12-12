@@ -24,7 +24,6 @@ import {
   BACKEND_STATUS,
   auth,
   formatReadableFirebaseError,
-  reconnectFirestore,
 } from './services/firebaseClient';
 import {
   CONFIGURABLE_MODULES,
@@ -118,7 +117,6 @@ export default function App() {
     setProfileError(null);
 
     try {
-      await reconnectFirestore();
       const { profile, roles } = await ensureCurrentUserProfile(authUser);
       setUserProfile(profile);
       setRolesList(roles);
@@ -311,6 +309,7 @@ export default function App() {
                   <ElectricidadView
                     activeSubmodule={effectiveRoute.submoduleId}
                     readOnly={isCurrentModuleReadOnly}
+                    currentUserLabel={userSessionInfo.displayName}
                     onSelectSubmodule={(sub) => navigate('electricidad', sub)}
                     onGoToMasterCatalog={() => navigate('generales', 'servicios_electricos')}
                     onNotify={notify}

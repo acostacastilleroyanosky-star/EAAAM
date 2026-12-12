@@ -14,14 +14,23 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { buildServiceBitacora } from '../../../services/electricidadEngine';
-import type { AutolecturaRecord, BitacoraResetMode, BitacoraRow } from '../../../types/electricidad';
+import {
+  buildServiceBitacora,
+  buildServiceMonthlyPlanByDateMap,
+} from '../../../services/electricidadEngine';
+import type {
+  AutolecturaRecord,
+  BitacoraResetMode,
+  BitacoraRow,
+  ElectricidadPlanServicioRecord,
+} from '../../../types/electricidad';
 import type { ServicioElectricoRecord } from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface BitacoraElectricaViewProps {
   services: ServicioElectricoRecord[];
   readings: AutolecturaRecord[];
+  servicePlans: ElectricidadPlanServicioRecord[];
   readOnly?: boolean;
   onOpenNewReading: (servicioId: string) => void;
   onGoToPlans: () => void;
@@ -245,6 +254,7 @@ function renderValueCell(
 export function BitacoraElectricaView({
   services,
   readings,
+  servicePlans,
   readOnly = false,
   onOpenNewReading,
   onGoToPlans,
@@ -318,11 +328,21 @@ export function BitacoraElectricaView({
     setDateSearch('');
   };
 
+  const planByDate = useMemo(
+    () =>
+      buildServiceMonthlyPlanByDateMap({
+        servicioId: activeServiceId,
+        servicePlans,
+      }),
+    [activeServiceId, servicePlans]
+  );
+
   const bitacora = useMemo(
     () =>
       buildServiceBitacora({
         readings,
         servicioId: activeServiceId,
+        planByDate,
         resetMode,
         yearFilter: effectiveYearFilter,
         monthFilter: effectiveYearFilter === 'all' ? 'all' : monthFilter,
@@ -333,6 +353,7 @@ export function BitacoraElectricaView({
     [
       readings,
       activeServiceId,
+      planByDate,
       resetMode,
       effectiveYearFilter,
       monthFilter,
@@ -1275,8 +1296,9 @@ export function BitacoraElectricaView({
           Consumo diario calculado directamente desde Autolecturas (lectura del día siguiente −
           lectura del día actual). Las columnas <strong>Pérdidas de Transformación</strong> y{' '}
           <strong>FP</strong> se mantienen vacías y excluidas del cálculo real hasta su definición;
-          las columnas de <strong>Plan</strong> se enlazarán desde el submenú independiente{' '}
-          <strong>Planes de energía</strong>.
+          las columnas de <strong>Plan</strong> se alimentan automáticamente desde{' '}
+          <strong>Planes de energía</strong> (plan mensual del servicio prorrateado entre los días
+          del mes).
         </div>
       </div>
     </div>

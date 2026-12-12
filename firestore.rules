@@ -328,6 +328,37 @@ service cloud.firestore {
         data.observaciones is string && data.observaciones.size() <= 500;
     }
 
+    function isValidElectricidadPlanMensual(data) {
+      return data.keys().hasAll(['id', 'year', 'month', 'planMensualAsignado', 'organismo', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'planMensualAsignado', 'organismo', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.planMensualAsignado is number && data.planMensualAsignado >= 0 &&
+        data.organismo is string && data.organismo.size() <= 150 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 150 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidElectricidadPlanServicio(data) {
+      return data.keys().hasAll(['id', 'planMensualId', 'servicioId', 'year', 'month', 'planDia', 'planPico', 'planTotal', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'planMensualId', 'servicioId', 'year', 'month', 'planDia', 'planPico', 'planTotal', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.planMensualId) &&
+        isValidId(data.servicioId) &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.planDia is number && data.planDia >= 0 &&
+        data.planPico is number && data.planPico >= 0 &&
+        data.planTotal is number && data.planTotal >= 0 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
     function isValidFuelPlan(data) {
       return data.keys().hasAll(['id', 'codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         data.keys().hasOnly(['id', 'codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
@@ -715,6 +746,26 @@ service cloud.firestore {
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) && hasModuleWrite('electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+    }
+
+    match /electricidad_planes_mensuales/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'planMensualAsignado', 'organismo', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+    }
+
+    match /electricidad_planes_servicios/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == docId &&
+        existsAfter(/databases/$(database)/documents/electricidad_planes_mensuales/$(incoming().planMensualId)) && hasModuleWrite('electricidad');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['planMensualId', 'servicioId', 'year', 'month', 'planDia', 'planPico', 'planTotal', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
     }
 

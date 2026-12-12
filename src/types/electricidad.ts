@@ -120,4 +120,47 @@ export interface BitacoraSummary {
   lastAcumDiffTotal: number | null;
 }
 
+export interface ElectricidadPlanMensualRecord {
+  id: string; // e.g. eplan-2026-01
+  year: number;
+  month: number; // 1..12
+  planMensualAsignado: number; // kWh asignado por organismo superior
+  organismo: string;
+  observaciones: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface ElectricidadPlanServicioRecord {
+  id: string; // e.g. eplansvc-2026-01-<servicioId>
+  planMensualId: string;
+  servicioId: string;
+  year: number;
+  month: number;
+  planDia: number; // kWh
+  planPico: number; // kWh
+  planTotal: number; // planDia + planPico (kWh)
+  observaciones: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface ElectricidadPlanesPersistedState {
+  monthlyPlans: ElectricidadPlanMensualRecord[];
+  servicePlans: ElectricidadPlanServicioRecord[];
+}
+
+export interface ElectricidadPlanReconciliation {
+  planMensualAsignado: number;
+  sumaPlanDia: number;
+  sumaPlanPico: number;
+  sumaPlanTotal: number;
+  diferencia: number; // planMensualAsignado - sumaPlanTotal
+  isBalanced: boolean; // Math.abs(diferencia) <= 0.01
+  serviciosConPlan: number;
+}
+
+
 

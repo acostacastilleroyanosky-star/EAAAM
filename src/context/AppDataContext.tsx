@@ -16,6 +16,7 @@ import {
   fetchCombustibleDb,
   fetchDistribucionesDb,
   fetchElectricidadDb,
+  fetchElectricidadPlanesDb,
   fetchGrupoElectrogenoDb,
 } from '../services/operativosRepository';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
@@ -23,7 +24,10 @@ import type {
   DistribucionesPeriodFilter,
   DistribucionesPersistedState,
 } from '../types/distribuciones';
-import type { AutolecturaRecord } from '../types/electricidad';
+import type {
+  AutolecturaRecord,
+  ElectricidadPlanesPersistedState,
+} from '../types/electricidad';
 import type { GeneralesCatalogState } from '../types/generales';
 import type {
   GeePeriodFilter,
@@ -46,6 +50,9 @@ interface AppDataContextValue {
 
   electricidadReadings: AutolecturaRecord[];
   setElectricidadReadings: React.Dispatch<React.SetStateAction<AutolecturaRecord[]>>;
+
+  electricidadPlanes: ElectricidadPlanesPersistedState;
+  setElectricidadPlanes: React.Dispatch<React.SetStateAction<ElectricidadPlanesPersistedState>>;
 
   grupoElectrogeno: GrupoElectrogenoPersistedState;
   setGrupoElectrogeno: React.Dispatch<React.SetStateAction<GrupoElectrogenoPersistedState>>;
@@ -108,6 +115,13 @@ export function AppDataProvider({
 
   const [electricidadReadings, setElectricidadReadings] = useState<AutolecturaRecord[]>(() =>
     createInitialAutolecturasDemoData()
+  );
+
+  const [electricidadPlanes, setElectricidadPlanes] = useState<ElectricidadPlanesPersistedState>(
+    () => ({
+      monthlyPlans: [],
+      servicePlans: [],
+    })
   );
 
   const [grupoElectrogeno, setGrupoElectrogeno] = useState<GrupoElectrogenoPersistedState>(() =>
@@ -203,9 +217,10 @@ export function AppDataProvider({
       setGeneralesLoading(false);
     }
 
-    const [combRes, elecRes, distRes, geeRes] = await Promise.allSettled([
+    const [combRes, elecRes, elecPlanesRes, distRes, geeRes] = await Promise.allSettled([
       canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
       canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
+      canReadElectricidad ? fetchElectricidadPlanesDb() : Promise.resolve(null),
       canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
       canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
     ]);
@@ -217,6 +232,10 @@ export function AppDataProvider({
 
     if (elecRes.status === 'fulfilled' && elecRes.value) {
       setElectricidadReadings(elecRes.value);
+    }
+
+    if (elecPlanesRes.status === 'fulfilled' && elecPlanesRes.value) {
+      setElectricidadPlanes(elecPlanesRes.value);
     }
 
     if (distRes.status === 'fulfilled' && distRes.value) {
@@ -259,6 +278,8 @@ export function AppDataProvider({
         setFincimexMovements,
         electricidadReadings,
         setElectricidadReadings,
+        electricidadPlanes,
+        setElectricidadPlanes,
         grupoElectrogeno,
         setGrupoElectrogeno,
         geeFilter,
