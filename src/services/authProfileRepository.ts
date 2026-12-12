@@ -1,6 +1,9 @@
 import {
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
@@ -30,6 +33,7 @@ import {
 import type { ModuleId } from '../types/navigation';
 import {
   OperationType,
+  auth,
   clampOptStr,
   clampStr,
   db,
@@ -107,6 +111,7 @@ function mapPerfilDoc(id: string, raw: Record<string, unknown>): UserProfileReco
     observaciones: String(raw.observaciones ?? ''),
     autorizadoPor: raw.autorizadoPor ? String(raw.autorizadoPor) : null,
     autorizadoEn: raw.autorizadoEn ? String(raw.autorizadoEn) : null,
+    debeCambiarPassword: Boolean(raw.debeCambiarPassword),
     creadoEn: String(raw.creadoEn ?? ''),
     actualizadoEn: String(raw.actualizadoEn ?? ''),
   };
@@ -222,6 +227,7 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
             id: user.uid,
             email: userEmail,
             nombreCompleto: displayName,
+            authMethod: 'google' as const,
             rol: 'administrador',
             estado: 'activo' as UserAccountStatus,
             permisosModulos: DEFAULT_ROLE_FALLBACKS.administrador.permisosPorDefecto,
@@ -230,6 +236,7 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
               : 'Administrador principal verificado.',
             autorizadoPor: user.uid,
             autorizadoEn: nowIso,
+            debeCambiarPassword: false,
             creadoEn: nowIso,
             actualizadoEn: nowIso,
           }
@@ -237,12 +244,14 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
             id: user.uid,
             email: userEmail,
             nombreCompleto: displayName,
+            authMethod: 'google' as const,
             rol: 'pendiente',
             estado: 'pendiente' as UserAccountStatus,
             permisosModulos: {},
             observaciones: '',
             autorizadoPor: null,
             autorizadoEn: null,
+            debeCambiarPassword: false,
             creadoEn: nowIso,
             actualizadoEn: nowIso,
           };
@@ -308,6 +317,7 @@ export async function adminUpdateUserProfile(params: {
   estado: UserAccountStatus;
   permisosModulos: ModulePermissionsMap;
   observaciones?: string;
+  debeCambiarPassword?: boolean;
   actorUserId?: string;
 }): Promise<UserProfileRecord> {
   const path = `${PROFILES_COLLECTION}/${params.userId}`;
@@ -315,7 +325,7 @@ export async function adminUpdateUserProfile(params: {
   const nowIso = new Date().toISOString();
 
   try {
-    const updatePayload = {
+    const updatePayload: Record<string, unknown> = {
       rol: clampStr(params.rol, 64),
       estado: params.estado,
       permisosModulos: normalizePermissionsMap(params.permisosModulos),
@@ -324,6 +334,10 @@ export async function adminUpdateUserProfile(params: {
       autorizadoEn: params.estado === 'activo' ? nowIso : null,
       actualizadoEn: nowIso,
     };
+
+    if (params.debeCambiarPassword !== undefined) {
+      updatePayload.debeCambiarPassword = Boolean(params.debeCambiarPassword);
+    }
 
     await updateDoc(ref, updatePayload);
     const updatedSnap = await getDoc(ref);
@@ -413,6 +427,8 @@ export async function adminCreatePasswordUser(params: {
 
   const secAuth = getSecondaryProvisionerAuth();
   let newUid = '';
+  let authAlreadyExisted = false;
+
   try {
     const cred = await createUserWithEmailAndPassword(secAuth, authEmail, params.password);
     newUid = cred.user.uid;
@@ -425,25 +441,55 @@ export async function adminCreatePasswordUser(params: {
     const code =
       err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
     if (code === 'auth/email-already-in-use') {
-      throw new Error('Ese usuario o correo ya existe en Firebase Authentication.');
-    }
-    if (code === 'auth/operation-not-allowed') {
+      authAlreadyExisted = true;
+      // La cuenta ya existe en Firebase Authentication.
+      // Intentamos autenticar con secAuth usando la contraseña proporcionada para obtener el UID y restaurar/crear el perfil en Firestore.
+      try {
+        const signCred = await signInWithEmailAndPassword(secAuth, authEmail, params.password);
+        newUid = signCred.user.uid;
+        try {
+          await updateProfile(signCred.user, { displayName: cleanName });
+        } catch {
+          // No es bloqueante
+        }
+      } catch (loginErr) {
+        const signCode =
+          loginErr && typeof loginErr === 'object' && 'code' in loginErr
+            ? String((loginErr as { code?: string }).code)
+            : '';
+        if (signCode === 'auth/wrong-password' || signCode === 'auth/invalid-credential') {
+          throw new Error(
+            `El correo "${authEmail}" ya está registrado en Firebase Authentication con una contraseña diferente. Para vincularlo y darlo de alta en la lista de usuarios, ingresa la contraseña correspondiente a esa cuenta, o envíale un correo de restablecimiento de contraseña.`
+          );
+        }
+        if (signCode === 'auth/account-exists-with-different-credential') {
+          throw new Error(
+            `El correo "${authEmail}" ya está registrado en Firebase como cuenta de Google. Para que aparezca en la lista de usuarios, la persona solo debe presionar "Continuar con Google" en el inicio de sesión. Su perfil se creará automáticamente en estado "Pendiente" y podrás autorizarlo de inmediato.`
+          );
+        }
+        throw new Error(
+          `El usuario "${authEmail}" ya existe en Firebase Authentication pero no tiene perfil en Firestore. Si es una cuenta de Google, indícale al usuario que pulse "Continuar con Google".`
+        );
+      }
+    } else if (code === 'auth/operation-not-allowed') {
       throw new Error(
         'El método Correo/Contraseña aún no está habilitado en Firebase Console (Authentication → Sign-in method → Email/Password).'
       );
-    }
-    if (code === 'auth/weak-password') {
+    } else if (code === 'auth/weak-password') {
       throw new Error('La contraseña es demasiado débil; utiliza al menos 6 caracteres.');
-    }
-    if (code === 'auth/invalid-email') {
+    } else if (code === 'auth/invalid-email') {
       throw new Error('El identificador de usuario o correo no tiene un formato válido.');
+    } else {
+      throw err instanceof Error ? err : new Error('No se pudo crear la cuenta en Firebase Authentication.');
     }
-    throw err instanceof Error ? err : new Error('No se pudo crear la cuenta en Firebase Authentication.');
   } finally {
     await signOut(secAuth).catch(() => undefined);
   }
 
   const nowIso = new Date().toISOString();
+  const defaultObs = authAlreadyExisted
+    ? 'Perfil vinculado a cuenta existente de Firebase Authentication.'
+    : '';
   const payload: UserProfileRecord = {
     id: newUid,
     email: authEmail,
@@ -453,9 +499,10 @@ export async function adminCreatePasswordUser(params: {
     rol: clampStr(params.rol, 64),
     estado: params.estado,
     permisosModulos: normalizePermissionsMap(params.permisosModulos),
-    observaciones: clampStr(params.observaciones ?? '', 500),
+    observaciones: clampStr(params.observaciones?.trim() || defaultObs, 500),
     autorizadoPor: params.estado === 'activo' ? clampOptStr(params.actorUserId, 128) : null,
     autorizadoEn: params.estado === 'activo' ? nowIso : null,
+    debeCambiarPassword: true,
     creadoEn: nowIso,
     actualizadoEn: nowIso,
   };
@@ -466,6 +513,38 @@ export async function adminCreatePasswordUser(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `${PROFILES_COLLECTION}/${newUid}`);
   }
+}
+
+export async function completeFirstLoginPasswordChange(newPassword: string): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('No hay una sesión activa de usuario.');
+  }
+  const cleanPassword = newPassword.trim();
+  if (!cleanPassword || cleanPassword.length < 6) {
+    throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
+  }
+
+  // 1. Actualizar la contraseña en Firebase Authentication
+  await updatePassword(currentUser, cleanPassword);
+
+  // 2. Actualizar el documento de perfil en Firestore (único privilegio de modificación para el propio usuario)
+  const nowIso = new Date().toISOString();
+  const profileRef = doc(db, PROFILES_COLLECTION, currentUser.uid);
+  try {
+    await updateDoc(profileRef, {
+      debeCambiarPassword: false,
+      actualizadoEn: nowIso,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${PROFILES_COLLECTION}/${currentUser.uid}`);
+  }
+}
+
+export async function adminSendPasswordResetEmail(identifier: string): Promise<string> {
+  const { authEmail } = resolveLoginIdentifierToEmail(identifier);
+  await sendPasswordResetEmail(auth, authEmail);
+  return authEmail;
 }
 
 export async function adminDeleteUserProfile(userId: string): Promise<void> {

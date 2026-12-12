@@ -44,6 +44,7 @@ import { AutolecturaFormModal } from './components/AutolecturaFormModal';
 import { AutolecturasImportModal } from './components/AutolecturasImportModal';
 import { BitacoraElectricaView } from './components/BitacoraElectricaView';
 import { PlanesElectricosView } from './components/PlanesElectricosView';
+import { ElectricidadDashboardCharts } from './components/ElectricidadDashboardCharts';
 import { formatNumber } from '../../utils/numberFormat';
 
 type ElectricidadSubId =
@@ -945,6 +946,17 @@ export function ElectricidadView({
               Nueva autolectura
             </button>
           </div>
+
+          {/* Gráficas de barra dinámicas con segmentación */}
+          <ElectricidadDashboardCharts
+            services={services}
+            readings={electricidadReadings}
+            monthlyPlans={electricidadPlanes.monthlyPlans}
+            servicePlans={electricidadPlanes.servicePlans}
+            dashYear={dashYear}
+            dashMunicipio={dashMunicipio}
+            dashServiceId={dashServiceId}
+          />
 
           {/* Servicios pendientes de lectura en el período */}
           <div className="rounded-xl border border-slate-200 bg-white p-5">

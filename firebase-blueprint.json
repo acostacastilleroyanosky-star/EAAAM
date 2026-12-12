@@ -43,6 +43,7 @@
         "observaciones": { "type": "string", "maxLength": 500 },
         "autorizadoPor": { "type": "string", "maxLength": 128 },
         "autorizadoEn": { "type": "string", "maxLength": 64 },
+        "debeCambiarPassword": { "type": "boolean" },
         "creadoEn": { "type": "string", "maxLength": 64 },
         "actualizadoEn": { "type": "string", "maxLength": 64 }
       },

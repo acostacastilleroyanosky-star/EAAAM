@@ -8,8 +8,11 @@ import {
   Save,
   Loader2,
   Trash2,
-  ChevronDown,
-  ChevronUp,
+  Eye,
+  Plus,
+  Edit2,
+  PlusCircle,
+  Pencil,
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
@@ -91,6 +94,21 @@ export function PlanesElectricosView({
   const [deleteTarget, setDeleteTarget] = useState<ElectricidadPlanMensualRecord | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
 
+  // Modal para añadir/editar servicio individual
+  const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
+  const [editMonth, setEditMonth] = useState<number>(1);
+  const [editServicioId, setEditServicioId] = useState<string>('');
+  const [editPlanDia, setEditPlanDia] = useState<string>('');
+  const [editPlanPico, setEditPlanPico] = useState<string>('');
+  const [editObservaciones, setEditObservaciones] = useState<string>('');
+  const [savingService, setSavingService] = useState<boolean>(false);
+
+  // Modal para editar el Total Asignado del Mes
+  const [editMonthModalOpen, setEditMonthModalOpen] = useState<boolean>(false);
+  const [targetMonthForEdit, setTargetMonthForEdit] = useState<number>(1);
+  const [targetMonthAssignedInput, setTargetMonthAssignedInput] = useState<string>('');
+  const [savingMonthTotal, setSavingMonthTotal] = useState<boolean>(false);
+
   const yearOptions = useMemo(() => {
     const years = new Set<number>([currentYear]);
     monthlyPlans.forEach((p) => years.add(p.year));
@@ -99,6 +117,182 @@ export function PlanesElectricosView({
 
   const toggleMonthExpand = (month: number) => {
     setExpandedMonths((prev) => ({ ...prev, [month]: !prev[month] }));
+  };
+
+  const handleOpenEditMonthTotal = (month: number, currentAssigned: number) => {
+    setTargetMonthForEdit(month);
+    setTargetMonthAssignedInput(String(currentAssigned || ''));
+    setEditMonthModalOpen(true);
+  };
+
+  const handleSaveMonthTotal = async () => {
+    if (readOnly || savingMonthTotal) return;
+    const val = Number(targetMonthAssignedInput.replace(/,/g, '').trim());
+    if (!Number.isFinite(val) || val < 0) {
+      onNotify('Valor inválido', 'El plan mensual asignado debe ser un número mayor o igual a 0.', 'error');
+      return;
+    }
+
+    setSavingMonthTotal(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const cleanUser = currentUserLabel.trim() || 'Usuario EAAAM';
+      const monthPadded = String(targetMonthForEdit).padStart(2, '0');
+      const existingMonthly =
+        monthlyPlans.find((p) => p.year === selectedYear && p.month === targetMonthForEdit) ?? null;
+      const planMensualId = existingMonthly?.id || `eplan-${selectedYear}-${monthPadded}`;
+
+      const monthlyPlan: ElectricidadPlanMensualRecord = {
+        id: planMensualId,
+        year: selectedYear,
+        month: targetMonthForEdit,
+        planMensualAsignado: round2(val),
+        organismo: existingMonthly?.organismo || 'Organismo Superior',
+        observaciones: existingMonthly?.observaciones || '',
+        createdAt: existingMonthly?.createdAt || nowIso,
+        createdBy: existingMonthly?.createdBy || cleanUser,
+        updatedAt: nowIso,
+        updatedBy: cleanUser,
+      };
+
+      const existingRows = servicePlans.filter(
+        (sp) => sp.year === selectedYear && sp.month === targetMonthForEdit
+      );
+      const serviceAllocations: ElectricidadPlanServicioRecord[] = existingRows.length > 0
+        ? existingRows
+        : services.map((svc) => ({
+            id: `eplansvc-${selectedYear}-${monthPadded}-${svc.id}`,
+            planMensualId,
+            servicioId: svc.id,
+            year: selectedYear,
+            month: targetMonthForEdit,
+            planDia: 0,
+            planPico: 0,
+            planTotal: 0,
+            observaciones: '',
+            updatedAt: nowIso,
+            updatedBy: cleanUser,
+          }));
+
+      const ok = await onSavePlanMonth({ monthlyPlan, serviceAllocations });
+      if (ok) {
+        onNotify(
+          'Plan mensual actualizado',
+          `Se actualizó el plan asignado de ${MONTHS_LIST.find((m) => m.month === targetMonthForEdit)?.label} ${selectedYear} a ${formatNumber(val)} kWh.`,
+          'success'
+        );
+        setEditMonthModalOpen(false);
+      }
+    } finally {
+      setSavingMonthTotal(false);
+    }
+  };
+
+  const handleOpenEditService = (
+    month: number,
+    servicioId: string,
+    currentDia: number,
+    currentPico: number,
+    currentObs: string
+  ) => {
+    setEditMonth(month);
+    setEditServicioId(servicioId);
+    setEditPlanDia(String(currentDia || ''));
+    setEditPlanPico(String(currentPico || ''));
+    setEditObservaciones(currentObs || '');
+    setEditModalOpen(true);
+  };
+
+  const handleSaveSingleServiceAllocation = async () => {
+    if (readOnly || savingService) return;
+    const diaNum = Number(editPlanDia.replace(/,/g, '').trim()) || 0;
+    const picoNum = Number(editPlanPico.replace(/,/g, '').trim()) || 0;
+    if (diaNum < 0 || picoNum < 0) {
+      onNotify('Valores inválidos', 'Los planes de día y pico deben ser números mayores o iguales a 0.', 'error');
+      return;
+    }
+
+    setSavingService(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const cleanUser = currentUserLabel.trim() || 'Usuario EAAAM';
+      const monthPadded = String(editMonth).padStart(2, '0');
+      const existingMonthly =
+        monthlyPlans.find((p) => p.year === selectedYear && p.month === editMonth) ?? null;
+      const planMensualId = existingMonthly?.id || `eplan-${selectedYear}-${monthPadded}`;
+
+      const defaultTotal = MONTHS_LIST.find((m) => m.month === editMonth)?.defaultAssigned ?? 0;
+      const presetMonthData = PRESET_DESGLOSES_MENSUALES[editMonth];
+      const assigned = existingMonthly
+        ? existingMonthly.planMensualAsignado
+        : presetMonthData
+          ? presetMonthData.planMensualAsignado
+          : defaultTotal || 100000;
+
+      const monthlyPlan: ElectricidadPlanMensualRecord = {
+        id: planMensualId,
+        year: selectedYear,
+        month: editMonth,
+        planMensualAsignado: assigned,
+        organismo: existingMonthly?.organismo || 'Organismo Superior',
+        observaciones: existingMonthly?.observaciones || '',
+        createdAt: existingMonthly?.createdAt || nowIso,
+        createdBy: existingMonthly?.createdBy || cleanUser,
+        updatedAt: nowIso,
+        updatedBy: cleanUser,
+      };
+
+      const existingRows = servicePlans.filter(
+        (sp) => sp.year === selectedYear && sp.month === editMonth
+      );
+      const serviceMap = new Map<string, ElectricidadPlanServicioRecord>();
+      existingRows.forEach((r) => serviceMap.set(r.servicioId, r));
+
+      const totalNew = round2(diaNum + picoNum);
+      serviceMap.set(editServicioId, {
+        id: `eplansvc-${selectedYear}-${monthPadded}-${editServicioId}`,
+        planMensualId,
+        servicioId: editServicioId,
+        year: selectedYear,
+        month: editMonth,
+        planDia: diaNum,
+        planPico: picoNum,
+        planTotal: totalNew,
+        observaciones: editObservaciones.trim(),
+        updatedAt: nowIso,
+        updatedBy: cleanUser,
+      });
+
+      const serviceAllocations: ElectricidadPlanServicioRecord[] = services.map((svc) => {
+        const found = serviceMap.get(svc.id);
+        if (found) return found;
+        return {
+          id: `eplansvc-${selectedYear}-${monthPadded}-${svc.id}`,
+          planMensualId,
+          servicioId: svc.id,
+          year: selectedYear,
+          month: editMonth,
+          planDia: 0,
+          planPico: 0,
+          planTotal: 0,
+          observaciones: '',
+          updatedAt: nowIso,
+          updatedBy: cleanUser,
+        };
+      });
+
+      const ok = await onSavePlanMonth({ monthlyPlan, serviceAllocations });
+      if (ok) {
+        onNotify(
+          'Servicio actualizado',
+          `Plan de ${MONTHS_LIST.find((m) => m.month === editMonth)?.label} actualizado para el servicio.`,
+          'success'
+        );
+        setEditModalOpen(false);
+      }
+    } finally {
+      setSavingService(false);
+    }
   };
 
   const handleRegisterPresetMonth = async (month: number) => {
@@ -248,6 +442,8 @@ export function PlanesElectricosView({
     }
   };
 
+  const editingServiceRecord = services.find((s) => s.id === editServicioId);
+
   return (
     <div className="space-y-6">
       {/* Encabezado */}
@@ -334,7 +530,7 @@ export function PlanesElectricosView({
                 <th className="px-4 py-3 text-right">Plan Asignado (kWh)</th>
                 <th className="px-4 py-3 text-right">Σ Desglose Servicios (kWh)</th>
                 <th className="px-4 py-3 text-center">Estado</th>
-                <th className="px-4 py-3 text-right">Acción</th>
+                <th className="px-4 py-3 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -348,10 +544,11 @@ export function PlanesElectricosView({
                   ? monthlyRecord.planMensualAsignado
                   : mInfo.defaultAssigned;
                 const sumTotal = itemsForMonth.reduce((acc, curr) => acc + curr.planTotal, 0);
-                const isRegistered = Boolean(monthlyRecord);
+                const isRegistered = Boolean(monthlyRecord && assigned > 0);
                 const isBalanced =
                   isRegistered && Math.abs(assigned - sumTotal) <= 0.01 && itemsForMonth.length > 0;
                 const isSaving = savingMonthKey === `month-${mInfo.month}`;
+                const isOpen = Boolean(expandedMonths[mInfo.month]);
 
                 return (
                   <tr key={mInfo.month} className="hover:bg-slate-50/70">
@@ -384,31 +581,43 @@ export function PlanesElectricosView({
                       )}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5 justify-end">
+                      <div className="inline-flex items-center gap-2 justify-end">
+                        {/* Botón Ver Desglose con ícono de Ojo */}
                         <button
                           type="button"
+                          title={isOpen ? 'Ocultar desglose' : 'Ver desglose'}
                           onClick={() => toggleMonthExpand(mInfo.month)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors ${
+                            isOpen
+                              ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
                         >
-                          {expandedMonths[mInfo.month] ? (
-                            <>
-                              Ocultar desglose <ChevronUp className="h-3 w-3" />
-                            </>
-                          ) : (
-                            <>
-                              Ver desglose <ChevronDown className="h-3 w-3" />
-                            </>
-                          )}
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
+
+                        {/* Botón Editar Plan Mensual Asignado con ícono de Lápiz */}
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            title={`Editar plan asignado de ${mInfo.label}`}
+                            onClick={() => handleOpenEditMonthTotal(mInfo.month, assigned)}
+                            className="inline-flex items-center justify-center h-7 w-7 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                          </button>
+                        )}
+
+                        {/* Botón Registrar Plan Asignado con símbolo de + */}
                         {!isRegistered && !readOnly && (
                           <button
                             type="button"
+                            title={`Registrar plan de ${mInfo.label}`}
                             disabled={isSaving}
                             onClick={() => void handleRegisterPresetMonth(mInfo.month)}
-                            className="inline-flex items-center gap-1 rounded-md bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+                            className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors"
                           >
-                            {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
-                            Registrar mes
+                            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />}
                           </button>
                         )}
                       </div>
@@ -451,6 +660,7 @@ export function PlanesElectricosView({
             if (saved) {
               return {
                 servicio: svc,
+                hasSaved: true,
                 planDia: saved.planDia,
                 planPico: saved.planPico,
                 planTotal: saved.planTotal,
@@ -465,6 +675,7 @@ export function PlanesElectricosView({
               if (matchPreset) {
                 return {
                   servicio: svc,
+                  hasSaved: false,
                   planDia: matchPreset.planDia,
                   planPico: matchPreset.planPico,
                   planTotal: matchPreset.planTotal,
@@ -474,6 +685,7 @@ export function PlanesElectricosView({
             }
             return {
               servicio: svc,
+              hasSaved: false,
               planDia: 0,
               planPico: 0,
               planTotal: 0,
@@ -482,7 +694,7 @@ export function PlanesElectricosView({
           });
 
           const rec = computeElectricidadPlanReconciliation(assignedVal, rowsToDisplay);
-          const isRegistered = Boolean(monthlyRecord);
+          const isRegistered = Boolean(monthlyRecord && assignedVal > 0);
           const isSaving = savingMonthKey === `month-${mInfo.month}`;
           const daysInMonthCount = getDaysInMonth(selectedYear, mInfo.month);
 
@@ -504,7 +716,7 @@ export function PlanesElectricosView({
                       </span>
                     ) : (
                       <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                        No registrado (mostrando sugerencia predefinida)
+                        No registrado (sugerencia predefinida)
                       </span>
                     )}
                   </div>
@@ -553,17 +765,15 @@ export function PlanesElectricosView({
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
                       <th className="px-3 py-2.5 text-center">#</th>
                       <th className="px-3 py-2.5">Servicio eléctrico</th>
-                      <th className="px-3 py-2.5">Municipio</th>
-                      <th className="px-3 py-2.5">Folio</th>
-                      <th className="px-3 py-2.5">Tarifa</th>
                       <th className="px-3 py-2.5 text-right">Plan Día (kWh)</th>
                       <th className="px-3 py-2.5 text-right">Plan Pico (kWh)</th>
                       <th className="px-3 py-2.5 text-right">Plan Total (kWh)</th>
                       <th className="px-3 py-2.5">Observaciones</th>
+                      <th className="px-3 py-2.5 text-right">Acción</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {rowsToDisplay.map(({ servicio, planDia, planPico, planTotal, observaciones }, index) => (
+                    {rowsToDisplay.map(({ servicio, hasSaved, planDia, planPico, planTotal, observaciones }, index) => (
                       <tr key={servicio.id} className="hover:bg-slate-50/70">
                         <td className="px-3 py-2 text-center font-mono text-[11px] text-slate-400">
                           {index + 1}
@@ -571,9 +781,6 @@ export function PlanesElectricosView({
                         <td className="px-3 py-2 font-medium text-slate-900">
                           {servicio.nombreServicio}
                         </td>
-                        <td className="px-3 py-2 text-slate-700">{servicio.municipio}</td>
-                        <td className="px-3 py-2 font-mono text-slate-700">{servicio.folio}</td>
-                        <td className="px-3 py-2 font-mono text-slate-700">{servicio.tarifa}</td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900">
                           {formatNumber(planDia)}
                         </td>
@@ -586,12 +793,43 @@ export function PlanesElectricosView({
                         <td className="px-3 py-2 text-slate-600 text-[11px]">
                           {observaciones || '—'}
                         </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOpenEditService(
+                                  mInfo.month,
+                                  servicio.id,
+                                  planDia,
+                                  planPico,
+                                  observaciones
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                                hasSaved
+                                  ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                  : 'bg-blue-50 text-[#1E3A5F] hover:bg-blue-100'
+                              }`}
+                            >
+                              {hasSaved ? (
+                                <>
+                                  <Edit2 className="h-3 w-3" /> Editar
+                                </>
+                              ) : (
+                                <>
+                                  <PlusCircle className="h-3 w-3" /> Añadir
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-slate-200 bg-slate-100 font-mono text-xs font-bold tabular-nums text-slate-900">
-                      <td colSpan={5} className="px-3 py-2.5 font-sans">
+                      <td colSpan={2} className="px-3 py-2.5 font-sans">
                         TOTALES {mInfo.label.toUpperCase()} ({services.length} servicios)
                       </td>
                       <td className="px-3 py-2.5 text-right">
@@ -603,8 +841,8 @@ export function PlanesElectricosView({
                       <td className="px-3 py-2.5 text-right text-[#1E3A5F]">
                         {formatNumber(rec.sumaPlanTotal)}
                       </td>
-                      <td className="px-3 py-2.5 font-sans text-[11px] font-medium text-slate-600">
-                        Asignado: {formatNumber(assignedVal)} kWh
+                      <td colSpan={2} className="px-3 py-2.5 font-sans text-[11px] font-medium text-slate-600 text-right">
+                        Plan asignado: {formatNumber(assignedVal)} kWh
                       </td>
                     </tr>
                   </tfoot>
@@ -614,6 +852,137 @@ export function PlanesElectricosView({
           );
         })}
       </div>
+
+      {/* Modal para Editar el Total Asignado del Mes */}
+      <Modal
+        open={editMonthModalOpen}
+        title={`Modificar plan mensual asignado · ${MONTHS_LIST.find((m) => m.month === targetMonthForEdit)?.label} ${selectedYear}`}
+        subtitle="Actualizar el total asignado por el organismo superior"
+        onClose={() => !savingMonthTotal && setEditMonthModalOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingMonthTotal}
+              onClick={() => setEditMonthModalOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingMonthTotal}
+              onClick={() => void handleSaveMonthTotal()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+            >
+              {savingMonthTotal && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Guardar nuevo total
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs text-slate-700">
+          <label className="block">
+            <span className="text-[11px] font-medium text-slate-600">Nuevo Plan Mensual Asignado (kWh)</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={targetMonthAssignedInput}
+              onChange={(e) => setTargetMonthAssignedInput(e.target.value)}
+              placeholder="Ej. 175000"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+            />
+          </label>
+          <p className="text-[11px] text-slate-500">
+            Modificar este valor te permite reajustar el plan mensual ante cualquier cambio o actualización enviada por el organismo superior antes o durante el mes.
+          </p>
+        </div>
+      </Modal>
+
+      {/* Modal para Añadir / Editar Plan de un Servicio */}
+      <Modal
+        open={editModalOpen}
+        title={`Asignar plan a servicio · ${MONTHS_LIST.find((m) => m.month === editMonth)?.label} ${selectedYear}`}
+        subtitle={editingServiceRecord ? editingServiceRecord.nombreServicio : undefined}
+        onClose={() => !savingService && setEditModalOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingService}
+              onClick={() => setEditModalOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingService}
+              onClick={() => void handleSaveSingleServiceAllocation()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+            >
+              {savingService && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Guardar asignación
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs text-slate-700">
+          <div>
+            <p className="font-semibold text-slate-900">{editingServiceRecord?.nombreServicio}</p>
+            <p className="text-[11px] text-slate-500">
+              Municipio: {editingServiceRecord?.municipio} | Folio: {editingServiceRecord?.folio} | Tarifa: {editingServiceRecord?.tarifa}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-[11px] font-medium text-slate-600">Plan Día (kWh)</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={editPlanDia}
+                onChange={(e) => setEditPlanDia(e.target.value)}
+                placeholder="0.00"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-medium text-slate-600">Plan Pico (kWh)</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={editPlanPico}
+                onChange={(e) => setEditPlanPico(e.target.value)}
+                placeholder="0.00"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </label>
+          </div>
+
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-[11px] text-slate-500">Plan Total calculado</p>
+            <p className="font-mono text-sm font-bold text-[#1E3A5F] mt-0.5">
+              {formatNumber(round2((Number(editPlanDia.replace(/,/g, '')) || 0) + (Number(editPlanPico.replace(/,/g, '')) || 0)))} kWh
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="text-[11px] font-medium text-slate-600">Observaciones del servicio</span>
+            <input
+              type="text"
+              maxLength={500}
+              value={editObservaciones}
+              onChange={(e) => setEditObservaciones(e.target.value)}
+              placeholder="Notas opcionales..."
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+            />
+          </label>
+        </div>
+      </Modal>
 
       {/* Modal de confirmación para eliminar plan mensual */}
       <Modal

@@ -150,7 +150,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'creadoEn', 'actualizadoEn']) &&
-        data.keys().hasOnly(['id', 'email', 'username', 'authMethod', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'creadoEn', 'actualizadoEn']) &&
+        data.keys().hasOnly(['id', 'email', 'username', 'authMethod', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'debeCambiarPassword', 'creadoEn', 'actualizadoEn']) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
         data.email is string && data.email.size() <= 200 &&
         isOptString(data, 'username', 80) &&
@@ -162,6 +162,7 @@ service cloud.firestore {
         data.observaciones is string && data.observaciones.size() <= 500 &&
         isOptString(data, 'autorizadoPor', 128) &&
         isOptString(data, 'autorizadoEn', 64) &&
+        (!('debeCambiarPassword' in data) || data.debeCambiarPassword is bool) &&
         data.creadoEn is string && data.creadoEn.size() <= 64 &&
         data.actualizadoEn is string && data.actualizadoEn.size() <= 64;
     }
@@ -627,11 +628,11 @@ service cloud.firestore {
         (
           (
             isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'actualizadoEn'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'debeCambiarPassword', 'actualizadoEn'])
           ) ||
           (
             isOwner(userId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'actualizadoEn']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'debeCambiarPassword', 'actualizadoEn']) &&
             incoming().rol == existing().rol &&
             incoming().estado == existing().estado &&
             incoming().permisosModulos == existing().permisosModulos

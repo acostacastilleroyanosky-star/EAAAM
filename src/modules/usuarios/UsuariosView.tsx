@@ -25,6 +25,7 @@ import {
   adminDeleteRole,
   adminDeleteUserProfile,
   adminSaveRole,
+  adminSendPasswordResetEmail,
   adminUpdateUserProfile,
   fetchAllRoles,
   fetchAllUserProfiles,
@@ -140,6 +141,7 @@ export function UsuariosView({
   const [modalStatus, setModalStatus] = useState<UserAccountStatus>('activo');
   const [modalPermissions, setModalPermissions] = useState<ModulePermissionsMap>({});
   const [modalObservations, setModalObservations] = useState('');
+  const [modalMustChangePassword, setModalMustChangePassword] = useState<boolean>(false);
 
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfileRecord | null>(null);
 
@@ -155,6 +157,7 @@ export function UsuariosView({
   const [createObservations, setCreateObservations] = useState('');
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
+  const [sendingReset, setSendingReset] = useState(false);
 
   // Modal de creación / edición de roles
   const [roleModalOpen, setRoleModalOpen] = useState(false);
@@ -280,7 +283,7 @@ export function UsuariosView({
         observaciones: createObservations.trim(),
         actorUserId: currentUserId,
       });
-      setProfiles((prev) => [...prev, created]);
+      setProfiles((prev) => [...prev.filter((p) => p.id !== created.id), created]);
       setCreateUserModalOpen(false);
       onNotify(
         'Usuario creado y autorizado',
@@ -309,6 +312,7 @@ export function UsuariosView({
     setModalStatus(user.estado === 'bloqueado' ? 'activo' : 'activo');
     setModalPermissions(buildUserEffectivePermissionsDraft(user, roleDef));
     setModalObservations(user.observaciones);
+    setModalMustChangePassword(Boolean(user.debeCambiarPassword));
   };
 
   const handleModalRoleChange = (nextRoleCode: string) => {
@@ -346,6 +350,7 @@ export function UsuariosView({
         estado: modalStatus,
         permisosModulos: finalPermissions,
         observaciones: modalObservations.trim(),
+        debeCambiarPassword: modalMustChangePassword,
         actorUserId: currentUserId,
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -729,24 +734,32 @@ export function UsuariosView({
                           </td>
 
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                                isBlocked
-                                  ? 'border-red-300 bg-red-50 text-red-800'
-                                  : isPending
-                                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                              }`}
-                            >
-                              {isBlocked ? (
-                                <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                              ) : isPending ? (
-                                <Clock className="h-3 w-3" aria-hidden="true" />
-                              ) : (
-                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                            <div className="flex flex-col gap-1 items-start">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                  isBlocked
+                                    ? 'border-red-300 bg-red-50 text-red-800'
+                                    : isPending
+                                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
+                                {isBlocked ? (
+                                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                                ) : isPending ? (
+                                  <Clock className="h-3 w-3" aria-hidden="true" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                )}
+                                {ACCOUNT_STATUS_LABELS[user.estado]}
+                              </span>
+                              {user.debeCambiarPassword && (
+                                <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-800">
+                                  <KeyRound className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Clave provisional
+                                </span>
                               )}
-                              {ACCOUNT_STATUS_LABELS[user.estado]}
-                            </span>
+                            </div>
                           </td>
 
                           <td className="px-4 py-3 whitespace-nowrap">
@@ -1085,6 +1098,25 @@ export function UsuariosView({
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={modalMustChangePassword}
+                onChange={(e) => setModalMustChangePassword(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1E3A5F] focus:ring-[#1E3A5F]"
+              />
+              <div>
+                <span className="text-xs font-semibold text-slate-800">
+                  Exigir cambio obligatorio de contraseña en el próximo inicio
+                </span>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Al iniciar sesión, el sistema obligará al usuario a establecer una nueva contraseña personal confidencial en Firebase.
+                </p>
+              </div>
+            </label>
+          </div>
         </div>
       </Modal>
 
@@ -1321,8 +1353,41 @@ export function UsuariosView({
       >
         <div className="space-y-4 text-xs">
           {createUserError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-red-900">
-              {createUserError}
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900 space-y-2.5">
+              <p className="leading-relaxed">{createUserError}</p>
+              {createIdentifier.includes('@') && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={sendingReset}
+                    onClick={async () => {
+                      setSendingReset(true);
+                      try {
+                        const targetEmail = await adminSendPasswordResetEmail(createIdentifier);
+                        onNotify(
+                          'Enlace enviado',
+                          `Se envió el correo para restablecer la contraseña a ${targetEmail}.`,
+                          'success'
+                        );
+                      } catch (err) {
+                        onNotify(
+                          'No se pudo enviar el correo',
+                          err instanceof Error ? err.message : 'Error al enviar enlace.',
+                          'error'
+                        );
+                      } finally {
+                        setSendingReset(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 shadow-xs hover:bg-red-100 disabled:opacity-60"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    {sendingReset
+                      ? 'Enviando enlace...'
+                      : `Enviar correo para restablecer contraseña a ${createIdentifier}`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1425,6 +1490,13 @@ export function UsuariosView({
                 <option value="bloqueado">Bloqueado</option>
               </select>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+            <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              <strong>Cambio obligatorio:</strong> El sistema obligará al usuario a cambiar esta contraseña provisional en su primer inicio de sesión para definir su propia clave confidencial en Firebase.
+            </span>
           </div>
 
           {findRoleDefinition(createRoleCode, roles).nivelBase === 'administrador' ? (

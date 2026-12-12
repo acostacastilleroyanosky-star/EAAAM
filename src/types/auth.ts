@@ -31,6 +31,7 @@ export interface UserProfileRecord {
   observaciones: string;
   autorizadoPor: string | null;
   autorizadoEn: string | null;
+  debeCambiarPassword?: boolean;
   creadoEn: string;
   actualizadoEn: string;
 }

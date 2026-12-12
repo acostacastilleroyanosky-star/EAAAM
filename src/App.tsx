@@ -8,6 +8,7 @@ import { ToastContainer, type ToastItem, type ToastVariant } from './components/
 import { getDefaultSubmodule, NAVIGATION_MODULES } from './config/navigation';
 import { AppDataProvider } from './context/AppDataContext';
 import { AguaView } from './modules/agua/AguaView';
+import { ForcePasswordChangeModal } from './modules/auth/ForcePasswordChangeModal';
 import { LoginScreen } from './modules/auth/LoginScreen';
 import { PendingAuthorizationScreen } from './modules/auth/PendingAuthorizationScreen';
 import { CombustibleView } from './modules/combustible/CombustibleView';
@@ -212,6 +213,27 @@ export default function App() {
           errorMessage={profileError}
           checking={profileLoading}
           onRecheck={() => void verifyUserProfile()}
+          onSignOut={() => void handleSignOut()}
+        />
+      </div>
+    );
+  }
+
+  if (userProfile?.debeCambiarPassword) {
+    return (
+      <div className="min-h-screen w-full">
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <ForcePasswordChangeModal
+          profile={userProfile}
+          userEmail={authUser.email ?? ''}
+          onPasswordChanged={() => {
+            notify(
+              'Contraseña actualizada',
+              'Tu nueva contraseña ha sido guardada en Firebase exitosamente.',
+              'success'
+            );
+            void verifyUserProfile();
+          }}
           onSignOut={() => void handleSignOut()}
         />
       </div>

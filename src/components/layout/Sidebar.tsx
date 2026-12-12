@@ -150,13 +150,13 @@ export function Sidebar({
                     type="button"
                     onClick={() => handleModuleClick(mod.id)}
                     aria-expanded={hasSubmenus ? isOpen : undefined}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
+                    className={`flex w-full items-center gap-3.5 rounded-xl px-4 py-3.5 text-left text-[14px] font-medium transition-all duration-200 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
                       isCurrentModule
-                        ? 'bg-white/12 text-white'
+                        ? 'bg-white/15 text-white shadow-xs'
                         : 'text-slate-300 hover:bg-white/8 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{mod.label}</span>
                     {hasSubmenus && (
                       <ChevronDown
@@ -180,9 +180,9 @@ export function Sidebar({
                                 onNavigate(mod.id, sub.id);
                                 onCloseMobile();
                               }}
-                              className={`flex w-full items-center rounded-md px-3 py-2 text-left text-xs transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
+                              className={`flex w-full items-center rounded-xl px-3.5 py-3 text-left text-xs transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
                                 isActiveSub
-                                  ? 'bg-[#2563EB] font-medium text-white'
+                                  ? 'bg-[#2563EB] font-medium text-white shadow-xs'
                                   : 'text-slate-300 hover:bg-white/8 hover:text-white'
                               }`}
                             >
