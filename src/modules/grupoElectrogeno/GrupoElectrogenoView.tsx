@@ -760,109 +760,111 @@ export function GrupoElectrogenoView({
             {renderSharedPeriodControls()}
           </div>
 
-          {/* 8 Tarjetas KPI compactas */}
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-            <KpiCard
-              compact
-              title="Total horas trabajadas"
-              value={`${formatNumber(dashboardStats.totalHorasTrabajadas)} h`}
-              meta={activePeriodLabel}
-              icon={Clock}
-            />
-            <KpiCard
-              compact
-              title="Total energía generada"
-              value={formatNumber(dashboardStats.totalEnergiaGenerada)}
-              meta={`Coef.: ${formatNumber(activeGenerator.parameters.coeficienteEnergia)}`}
-              icon={Zap}
-            />
-            <KpiCard
-              compact
-              title="Combustible abastecido"
-              value={`${formatNumber(dashboardStats.totalCombustibleAbastecido)} L`}
-              meta="Entradas al tanque"
-              icon={Fuel}
-            />
-            <KpiCard
-              compact
-              title="Combustible consumido"
-              value={`${formatNumber(dashboardStats.totalCombustibleConsumido)} L`}
-              meta="Consumo real registrado"
-              icon={Activity}
-            />
-            <KpiCard
-              compact
-              title="Existencia combustible"
-              value={
-                dashboardStats.existenciaActualCombustible !== null
-                  ? `${formatNumber(dashboardStats.existenciaActualCombustible)} L`
-                  : 'Sin registros'
-              }
-              meta={
-                dashboardStats.ultimaOperacionPeriodo
-                  ? `Saldo al ${dashboardStats.ultimaOperacionPeriodo.fecha}`
-                  : 'Sin registros en el período'
-              }
-              icon={BatteryCharging}
-            />
-            <KpiCard
-              compact
-              title="Índice real consumo (IC)"
-              value={
-                dashboardStats.indiceRealConsumo !== null
-                  ? `${formatNumber(dashboardStats.indiceRealConsumo)} L/h`
-                  : 'No disponible'
-              }
-              meta={
-                dashboardStats.totalHorasTrabajadas > 0
-                  ? 'Consumido / Horas trabajadas'
-                  : 'Requiere horas > 0.00'
-              }
-              icon={Gauge}
-            />
-            <KpiCard
-              compact
-              title="Cobertura estimada (h)"
-              value={
-                dashboardStats.coberturaHoras !== null
-                  ? dashboardStats.coberturaHoras < 0
-                    ? '0.00 h'
-                    : `${formatNumber(dashboardStats.coberturaHoras)} h`
-                  : 'No disponible'
-              }
-              meta={
-                dashboardStats.existenciaActualCombustible === null
-                  ? `Reserva: ${formatNumber(reservaMinimaLitros)} L`
-                  : dashboardStats.bajoReservaMinima
-                    ? `Bajo reserva (${formatNumber(reservaMinimaLitros)} L)`
-                    : `${formatNumber(activeGenerator.parameters.indiceConCargaLh)} L/h · res. ${formatNumber(reservaMinimaLitros)} L`
-              }
-              icon={Timer}
-            />
-            <KpiCard
-              compact
-              title="Cobertura estimada (d)"
-              value={
-                dashboardStats.coberturaDias !== null
-                  ? dashboardStats.coberturaDias < 0
-                    ? '0.00 d'
-                    : `${formatNumber(dashboardStats.coberturaDias)} d`
-                  : 'No disponible'
-              }
-              meta="Cobertura en horas / 24"
-              icon={Calendar}
-            />
-          </div>
+          {/* Tarjetas KPI (4 filas x 2 columnas) a la izquierda + Tanque CUPET a la derecha */}
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
+            <div className="grid grid-cols-2 gap-2.5 lg:col-span-7">
+              <KpiCard
+                compact
+                title="Total horas trabajadas"
+                value={`${formatNumber(dashboardStats.totalHorasTrabajadas)} h`}
+                meta={activePeriodLabel}
+                icon={Clock}
+              />
+              <KpiCard
+                compact
+                title="Total energía generada"
+                value={formatNumber(dashboardStats.totalEnergiaGenerada)}
+                meta={`Coef.: ${formatNumber(activeGenerator.parameters.coeficienteEnergia)}`}
+                icon={Zap}
+              />
+              <KpiCard
+                compact
+                title="Combustible abastecido"
+                value={`${formatNumber(dashboardStats.totalCombustibleAbastecido)} L`}
+                meta="Entradas al tanque"
+                icon={Fuel}
+              />
+              <KpiCard
+                compact
+                title="Combustible consumido"
+                value={`${formatNumber(dashboardStats.totalCombustibleConsumido)} L`}
+                meta="Consumo real registrado"
+                icon={Activity}
+              />
+              <KpiCard
+                compact
+                title="Existencia combustible"
+                value={
+                  dashboardStats.existenciaActualCombustible !== null
+                    ? `${formatNumber(dashboardStats.existenciaActualCombustible)} L`
+                    : 'Sin registros'
+                }
+                meta={
+                  dashboardStats.ultimaOperacionPeriodo
+                    ? `Saldo al ${dashboardStats.ultimaOperacionPeriodo.fecha}`
+                    : 'Sin registros en el período'
+                }
+                icon={BatteryCharging}
+              />
+              <KpiCard
+                compact
+                title="Índice real consumo (IC)"
+                value={
+                  dashboardStats.indiceRealConsumo !== null
+                    ? `${formatNumber(dashboardStats.indiceRealConsumo)} L/h`
+                    : 'No disponible'
+                }
+                meta={
+                  dashboardStats.totalHorasTrabajadas > 0
+                    ? 'Consumido / Horas trabajadas'
+                    : 'Requiere horas > 0.00'
+                }
+                icon={Gauge}
+              />
+              <KpiCard
+                compact
+                title="Cobertura estimada (h)"
+                value={
+                  dashboardStats.coberturaHoras !== null
+                    ? dashboardStats.coberturaHoras < 0
+                      ? '0.00 h'
+                      : `${formatNumber(dashboardStats.coberturaHoras)} h`
+                    : 'No disponible'
+                }
+                meta={
+                  dashboardStats.existenciaActualCombustible === null
+                    ? `Reserva: ${formatNumber(reservaMinimaLitros)} L`
+                    : dashboardStats.bajoReservaMinima
+                      ? `Bajo reserva (${formatNumber(reservaMinimaLitros)} L)`
+                      : `${formatNumber(activeGenerator.parameters.indiceConCargaLh)} L/h · res. ${formatNumber(reservaMinimaLitros)} L`
+                }
+                icon={Timer}
+              />
+              <KpiCard
+                compact
+                title="Cobertura estimada (d)"
+                value={
+                  dashboardStats.coberturaDias !== null
+                    ? dashboardStats.coberturaDias < 0
+                      ? '0.00 d'
+                      : `${formatNumber(dashboardStats.coberturaDias)} d`
+                    : 'No disponible'
+                }
+                meta="Cobertura en horas / 24"
+                icon={Calendar}
+              />
+            </div>
 
-          <CupetFuelTankWidget
-            currentLiters={dashboardStats.ultimaOperacion?.existenciaActual ?? null}
-            lastOperationDate={dashboardStats.ultimaOperacion?.fecha ?? null}
-            lastOperationType={dashboardStats.ultimaOperacion?.tipoOperacion ?? null}
-            generatorCode={activeGenerator.idgee}
-            generatorLocation={activeGenerator.entidadObjetivo}
-            minReserveLiters={reservaMinimaLitros}
-            maxCapacityLiters={10000}
-          />
+            <div className="flex lg:col-span-5">
+              <CupetFuelTankWidget
+                currentLiters={dashboardStats.ultimaOperacion?.existenciaActual ?? null}
+                generatorCode={activeGenerator.idgee}
+                generatorLocation={activeGenerator.entidadObjetivo}
+                minReserveLiters={reservaMinimaLitros}
+                maxCapacityLiters={10000}
+              />
+            </div>
+          </div>
 
           {dashboardStats.alertasHorarioCount > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
