@@ -14,11 +14,13 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   runTransaction,
   setDoc,
   updateDoc,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   DEFAULT_ROLE_FALLBACKS,
@@ -581,4 +583,111 @@ export async function adminDeleteUserProfile(userId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export function subscribeCurrentUserProfileAndRoles(
+  userId: string,
+  onProfileUpdate: (profile: UserProfileRecord | null) => void,
+  onRolesUpdate: (roles: RoleDefinitionRecord[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const profileRef = doc(db, PROFILES_COLLECTION, sanitizeDocId(userId));
+  const rolesQuery = query(collection(db, ROLES_COLLECTION), limit(100));
+
+  let unsubRoles: Unsubscribe | null = null;
+  let lastCanListRoles = false;
+
+  const startRolesListener = () => {
+    if (unsubRoles) return;
+    unsubRoles = onSnapshot(
+      rolesQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => mapRoleDoc(d.id, d.data()));
+        onRolesUpdate(mergeWithDefaultRoles(list));
+      },
+      (err) => {
+        console.warn('No se pudieron escuchar los roles en tiempo real:', err);
+        if (onError) onError(err);
+      }
+    );
+  };
+
+  const stopRolesListener = () => {
+    if (unsubRoles) {
+      unsubRoles();
+      unsubRoles = null;
+    }
+  };
+
+  const unsubProfile = onSnapshot(
+    profileRef,
+    (snap) => {
+      if (!snap.exists()) {
+        lastCanListRoles = false;
+        stopRolesListener();
+        onProfileUpdate(null);
+        onRolesUpdate(mergeWithDefaultRoles([]));
+        return;
+      }
+
+      const mapped = mapPerfilDoc(snap.id, snap.data());
+      onProfileUpdate(mapped);
+
+      const canListRoles = mapped.estado === 'activo' && mapped.rol !== 'pendiente';
+      if (canListRoles && !lastCanListRoles) {
+        lastCanListRoles = true;
+        startRolesListener();
+      } else if (!canListRoles && lastCanListRoles) {
+        lastCanListRoles = false;
+        stopRolesListener();
+        onRolesUpdate(mergeWithDefaultRoles([]));
+      }
+    },
+    (err) => {
+      console.error('Error al escuchar perfil del usuario:', err);
+      if (onError) onError(err);
+    }
+  );
+
+  return () => {
+    unsubProfile();
+    stopRolesListener();
+  };
+}
+
+export function subscribeAllUserProfilesAndRoles(
+  onProfilesUpdate: (profiles: UserProfileRecord[]) => void,
+  onRolesUpdate: (roles: RoleDefinitionRecord[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const unsubProfiles = onSnapshot(
+    query(collection(db, PROFILES_COLLECTION), limit(300)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapPerfilDoc(d.id, d.data()))
+        .sort(sortUserProfiles);
+      onProfilesUpdate(list);
+    },
+    (err) => {
+      console.error('Error al sincronizar lista de usuarios:', err);
+      if (onError) onError(err);
+    }
+  );
+
+  const unsubRoles = onSnapshot(
+    query(collection(db, ROLES_COLLECTION), limit(100)),
+    (snap) => {
+      const list = snap.docs.map((d) => mapRoleDoc(d.id, d.data()));
+      onRolesUpdate(mergeWithDefaultRoles(list));
+    },
+    (err) => {
+      console.error('Error al sincronizar roles:', err);
+      if (onError) onError(err);
+    }
+  );
+
+  return () => {
+    unsubProfiles();
+    unsubRoles();
+  };
 }

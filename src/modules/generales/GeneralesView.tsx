@@ -33,6 +33,7 @@ import {
   updateCombustibleDb,
 } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { TableColumn } from '../../types/domain';
 import type {
   ActividadEstado,
@@ -104,6 +105,7 @@ interface GeneralesRow extends TableRowData {
 
 interface GeneralesViewProps {
   activeSubmodule: SubmoduleId | null;
+  activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
 }
@@ -137,6 +139,7 @@ function statusTextClass(status: string): string {
 
 export function GeneralesView({
   activeSubmodule,
+  activeWriters = [],
   onSelectSubmodule,
   onNotify,
 }: GeneralesViewProps) {
@@ -1123,11 +1126,23 @@ export function GeneralesView({
         {GENERALES_TABS.map((tab) => {
           const active = tab.id === currentTab;
           const count = catalogs[tab.id].length;
+          const tabWriters = activeWriters.filter(
+            (w) => w.moduleId === 'generales' && w.submoduleId === tab.id
+          );
+          const firstWriterName =
+            tabWriters.length > 0
+              ? tabWriters[0].displayName.trim().split(/\s+/)[0] || tabWriters[0].displayName
+              : '';
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => handleTabChange(tab.id)}
+              title={
+                tabWriters.length > 0
+                  ? `Editando aquí: ${tabWriters.map((w) => w.displayName).join(', ')}`
+                  : undefined
+              }
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 active
                   ? 'bg-[#1E3A5F] text-white'
@@ -1142,6 +1157,20 @@ export function GeneralesView({
               >
                 {count}
               </span>
+              {tabWriters.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    active
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>
+                    {tabWriters.length > 1 ? `${firstWriterName} +${tabWriters.length - 1}` : firstWriterName}
+                  </span>
+                </span>
+              )}
             </button>
           );
         })}

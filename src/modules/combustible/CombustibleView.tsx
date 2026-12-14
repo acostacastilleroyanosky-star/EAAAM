@@ -34,6 +34,7 @@ import {
   upsertFuelMovementDb,
 } from '../../services/operativosRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedCardMovement,
@@ -81,6 +82,7 @@ interface MovementTableRow extends TableRowData {
 
 interface CombustibleViewProps {
   activeSubmodule: SubmoduleId | null;
+  activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
 }
@@ -101,6 +103,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 
 export function CombustibleView({
   activeSubmodule,
+  activeWriters = [],
   onSelectSubmodule,
   onNotify,
 }: CombustibleViewProps) {
@@ -715,18 +718,44 @@ export function CombustibleView({
       <div className="no-print workspace-scroll flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5">
         {SUBTABS.map((tab) => {
           const active = tab.id === currentSub;
+          const tabWriters = activeWriters.filter(
+            (w) => w.moduleId === 'control_combustible' && w.submoduleId === tab.id
+          );
+          const firstWriterName =
+            tabWriters.length > 0
+              ? tabWriters[0].displayName.trim().split(/\s+/)[0] || tabWriters[0].displayName
+              : '';
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => onSelectSubmodule(tab.id)}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+              title={
+                tabWriters.length > 0
+                  ? `Editando aquí: ${tabWriters.map((w) => w.displayName).join(', ')}`
+                  : undefined
+              }
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 active
                   ? 'bg-[#1E3A5F] text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              {tabWriters.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    active
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>
+                    {tabWriters.length > 1 ? `${firstWriterName} +${tabWriters.length - 1}` : firstWriterName}
+                  </span>
+                </span>
+              )}
             </button>
           );
         })}

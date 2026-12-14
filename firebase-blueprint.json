@@ -49,6 +49,23 @@
       },
       "required": ["id", "email", "nombreCompleto", "rol", "estado", "permisosModulos", "observaciones", "creadoEn", "actualizadoEn"]
     },
+    "UserPresence": {
+      "title": "UserPresence",
+      "description": "Estado de presencia en tiempo real de usuarios activos con permisos de escritura por menú/submenú.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "roleLabel": { "type": "string", "maxLength": 100 },
+        "moduleId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "submoduleId": { "type": "string", "maxLength": 64 },
+        "canWrite": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "enteredMenuAt": { "type": "string", "maxLength": 64 },
+        "lastSeenAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "displayName", "roleLabel", "moduleId", "canWrite", "active", "enteredMenuAt", "lastSeenAt"]
+    },
     "Combustible": {
       "title": "Combustible",
       "description": "Catálogo maestro de tipos de combustible y tarifa vigente.",
@@ -515,6 +532,10 @@
     "/perfiles_usuario/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Perfiles de usuario, rol asignado y matriz de permisos por módulo."
+    },
+    "/presencia_usuarios/{userId}": {
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "Presencia en tiempo real de usuarios con permisos de escritura por menú y submenú."
     },
     "/combustibles/{docId}": {
       "schema": { "$ref": "#/entities/Combustible" },

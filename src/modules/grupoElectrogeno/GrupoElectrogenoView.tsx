@@ -31,6 +31,7 @@ import {
 } from '../../services/grupoElectrogenoEngine';
 import {
   deleteGeneratorOperationDb,
+  ensureGeneratorExistsDb,
   upsertGeneratorOperationsBatchDb,
   upsertGeneratorOperationDb,
   upsertGeneratorDb,
@@ -287,7 +288,7 @@ export function GrupoElectrogenoView({
   const handleSaveOperation = async (record: GeneratorOperationRecord, isEdit: boolean) => {
     try {
       if (activeGenerator) {
-        await upsertGeneratorDb(activeGenerator);
+        await ensureGeneratorExistsDb(activeGenerator);
       }
       await upsertGeneratorOperationDb(record);
     } catch (err) {
@@ -539,7 +540,7 @@ export function GrupoElectrogenoView({
       updatedBy: currentUserLabel,
     };
 
-    void upsertGeneratorDb(activeGenerator)
+    void ensureGeneratorExistsDb(activeGenerator)
       .then(() => upsertUneMonthlyDb(record))
       .catch((err) =>
         onNotify(

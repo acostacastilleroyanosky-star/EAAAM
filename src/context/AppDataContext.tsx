@@ -11,13 +11,20 @@ import {
   createInitialReferenceGenerator,
 } from '../data/grupoElectrogenoDefaults';
 import { formatReadableFirebaseError } from '../services/firebaseClient';
-import { fetchAllGeneralesCatalogs } from '../services/generalesRepository';
+import {
+  fetchAllGeneralesCatalogs,
+  subscribeGeneralesCatalogs,
+} from '../services/generalesRepository';
 import {
   fetchCombustibleDb,
   fetchDistribucionesDb,
   fetchElectricidadDb,
   fetchElectricidadPlanesDb,
   fetchGrupoElectrogenoDb,
+  subscribeCombustibleDb,
+  subscribeDistribucionesDb,
+  subscribeElectricidadDb,
+  subscribeGrupoElectrogenoDb,
 } from '../services/operativosRepository';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 import type {
@@ -259,9 +266,111 @@ export function AppDataProvider({
   }, [allowedKey, authUserId]);
 
   useEffect(() => {
-    if (!authUserId || !allowedKey) return;
-    void reloadAll();
-  }, [authUserId, allowedKey, reloadAll]);
+    if (!authUserId || !allowedKey) {
+      setGeneralesLoading(false);
+      return;
+    }
+
+    const allowedSet = new Set<ModuleId>(
+      allowedKey ? (allowedKey.split(',') as ModuleId[]) : []
+    );
+
+    const canReadGenerales =
+      allowedSet.has('generales') ||
+      allowedSet.has('control_combustible') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('electricidad') ||
+      allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadCombustible =
+      allowedSet.has('control_combustible') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadElectricidad =
+      allowedSet.has('electricidad') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadDistribuciones =
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadGee =
+      allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('distribuciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const unsubs: Array<() => void> = [];
+
+    if (canReadGenerales) {
+      setGeneralesLoading(true);
+      setGeneralesError(null);
+      unsubs.push(
+        subscribeGeneralesCatalogs(
+          (remoteCatalogs) => {
+            setCatalogs(remoteCatalogs);
+            setGeneralesLoading(false);
+            setGeneralesError(null);
+          },
+          (err) => {
+            setGeneralesError(
+              formatReadableFirebaseError(
+                err,
+                'No se pudieron sincronizar los catálogos en tiempo real desde Firestore.'
+              )
+            );
+            setGeneralesLoading(false);
+          }
+        )
+      );
+    } else {
+      setGeneralesLoading(false);
+    }
+
+    if (canReadCombustible) {
+      unsubs.push(
+        subscribeCombustibleDb(
+          (nextFuelMovements) => setFuelMovements(nextFuelMovements),
+          (nextFincimexMovements) => setFincimexMovements(nextFincimexMovements)
+        )
+      );
+    }
+
+    if (canReadElectricidad) {
+      unsubs.push(
+        subscribeElectricidadDb(
+          (nextReadings) => setElectricidadReadings(nextReadings),
+          (patch) => setElectricidadPlanes((prev) => ({ ...prev, ...patch }))
+        )
+      );
+    }
+
+    if (canReadDistribuciones) {
+      unsubs.push(
+        subscribeDistribucionesDb((patch) =>
+          setDistribuciones((prev) => ({ ...prev, ...patch }))
+        )
+      );
+    }
+
+    if (canReadGee) {
+      unsubs.push(
+        subscribeGrupoElectrogenoDb((patch) =>
+          setGrupoElectrogeno((prev) => ({ ...prev, ...patch }))
+        )
+      );
+    }
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+    };
+  }, [authUserId, allowedKey]);
 
   return (
     <AppDataContext.Provider

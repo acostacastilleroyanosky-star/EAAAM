@@ -30,6 +30,7 @@ import {
   fetchAllRoles,
   fetchAllUserProfiles,
   sortUserProfiles,
+  subscribeAllUserProfilesAndRoles,
 } from '../../services/authProfileRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import {
@@ -189,8 +190,39 @@ export function UsuariosView({
   }, [onRolesChanged]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    setLoading(true);
+    setErrorMsg(null);
+    let profilesReady = false;
+    let rolesReady = false;
+
+    const finishIfReady = () => {
+      if (profilesReady && rolesReady) {
+        setLoading(false);
+      }
+    };
+
+    const unsub = subscribeAllUserProfilesAndRoles(
+      (userList) => {
+        setProfiles(userList);
+        profilesReady = true;
+        finishIfReady();
+      },
+      (roleList) => {
+        setRoles(roleList);
+        onRolesChanged?.(roleList);
+        rolesReady = true;
+        finishIfReady();
+      },
+      (err) => {
+        setErrorMsg(
+          formatReadableFirebaseError(err, 'No se pudieron sincronizar usuarios y roles desde Firestore.')
+        );
+        setLoading(false);
+      }
+    );
+
+    return unsub;
+  }, [onRolesChanged]);
 
   const assignableRoles = useMemo(
     () => roles.filter((r) => r.nivelBase !== 'pendiente'),

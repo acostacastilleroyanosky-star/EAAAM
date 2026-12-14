@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { SchemaPreviewModal } from '../../components/ui/SchemaPreviewModal';
+import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { FormFieldSchema, TableColumn } from '../../types/domain';
 import type { SubmoduleId } from '../../types/navigation';
 
@@ -30,12 +31,14 @@ const VIAJE_FIELDS: FormFieldSchema[] = [
 
 interface TransporteViewProps {
   activeSubmodule: SubmoduleId | null;
+  activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
 }
 
 export function TransporteView({
   activeSubmodule,
+  activeWriters = [],
   onSelectSubmodule,
   onNotify,
 }: TransporteViewProps) {
@@ -64,28 +67,52 @@ export function TransporteView({
       </div>
 
       <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
-        <button
-          type="button"
-          onClick={() => onSelectSubmodule('viajes')}
-          className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-            currentSub === 'viajes'
-              ? 'bg-[#1E3A5F] text-white'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          Registro de viajes
-        </button>
-        <button
-          type="button"
-          onClick={() => onSelectSubmodule('recorridos_resumen')}
-          className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-            currentSub === 'recorridos_resumen'
-              ? 'bg-[#1E3A5F] text-white'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          Indicadores de recorridos
-        </button>
+        {([
+          { id: 'viajes', label: 'Registro de viajes' },
+          { id: 'recorridos_resumen', label: 'Indicadores de recorridos' },
+        ] as const).map((tab) => {
+          const active = currentSub === tab.id;
+          const tabWriters = activeWriters.filter(
+            (w) => w.moduleId === 'transporte' && w.submoduleId === tab.id
+          );
+          const firstWriterName =
+            tabWriters.length > 0
+              ? tabWriters[0].displayName.trim().split(/\s+/)[0] || tabWriters[0].displayName
+              : '';
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onSelectSubmodule(tab.id)}
+              title={
+                tabWriters.length > 0
+                  ? `Editando aquí: ${tabWriters.map((w) => w.displayName).join(', ')}`
+                  : undefined
+              }
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                active
+                  ? 'bg-[#1E3A5F] text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tabWriters.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    active
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>
+                    {tabWriters.length > 1 ? `${firstWriterName} +${tabWriters.length - 1}` : firstWriterName}
+                  </span>
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {currentSub === 'viajes' ? (

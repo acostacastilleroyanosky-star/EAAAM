@@ -4,10 +4,12 @@ import {
   doc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   setDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import type {
   ActividadEstado,
@@ -29,6 +31,7 @@ import type {
 } from '../types/generales';
 import {
   OperationType,
+  auth,
   clampOptStr,
   clampStr,
   createUuid,
@@ -36,6 +39,7 @@ import {
   handleFirestoreError,
   nonNegativeNum,
   sanitizeDocId,
+  type FirestoreErrorInfo,
 } from './firebaseClient';
 
 const COL = {
@@ -189,6 +193,270 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     ),
     servicios_electricos: serviciosRaw.sort(compareServiciosElectricos),
     actividades: actividadesRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+  };
+}
+
+interface RawHistorialPrecioRow {
+  id: string;
+  combustibleId: string;
+  precio: number;
+  fechaDesde: string;
+  fechaHasta: string | null;
+  observaciones: string;
+  registradoEn: string;
+}
+
+type RawCombustibleRow = Omit<CombustibleRecord, 'historialPrecios'>;
+
+export function subscribeGeneralesCatalogs(
+  onUpdate: (state: GeneralesCatalogState) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const loadedKeys = new Set<string>();
+  let combustiblesRaw: RawCombustibleRow[] = [];
+  let historialRaw: RawHistorialPrecioRow[] = [];
+  let choferesRaw: ChoferRecord[] = [];
+  let vehiculosRaw: VehiculoRecord[] = [];
+  let tarjetasRaw: TarjetaCombustibleRecord[] = [];
+  let fincimexRaw: CuentaFincimexRecord[] = [];
+  let serviciosRaw: ServicioElectricoRecord[] = [];
+  let actividadesRaw: ActividadRecord[] = [];
+
+  const emitIfReady = () => {
+    if (loadedKeys.size < 8) return;
+
+    const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
+    [...historialRaw]
+      .sort((a, b) => {
+        const d = a.fechaDesde.localeCompare(b.fechaDesde);
+        return d !== 0 ? d : a.registradoEn.localeCompare(b.registradoEn);
+      })
+      .forEach((entry) => {
+        const list = historyByFuelId.get(entry.combustibleId) ?? [];
+        list.push({
+          id: entry.id,
+          precio: entry.precio,
+          fechaDesde: entry.fechaDesde,
+          fechaHasta: entry.fechaHasta,
+          observaciones: entry.observaciones,
+          registradoEn: entry.registradoEn.slice(0, 10),
+        });
+        historyByFuelId.set(entry.combustibleId, list);
+      });
+
+    const combustible: CombustibleRecord[] = combustiblesRaw
+      .map((c) => ({
+        ...c,
+        historialPrecios: historyByFuelId.get(c.id) ?? [],
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
+    onUpdate({
+      combustible,
+      choferes: [...choferesRaw].sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
+      vehiculos: [...vehiculosRaw].sort((a, b) => a.matricula.localeCompare(b.matricula, 'es')),
+      tarjetas: [...tarjetasRaw].sort((a, b) => a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es')),
+      fincimex: [...fincimexRaw].sort((a, b) =>
+        a.identificacionCuenta.localeCompare(b.identificacionCuenta, 'es')
+      ),
+      servicios_electricos: [...serviciosRaw].sort(compareServiciosElectricos),
+      actividades: [...actividadesRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+    });
+  };
+
+  const handleSnapError = (colName: string, error: unknown) => {
+    const errInfo: FirestoreErrorInfo = {
+      error: error instanceof Error ? error.message : String(error),
+      operationType: OperationType.LIST,
+      path: colName,
+      authInfo: {
+        userId: auth.currentUser?.uid,
+        email: auth.currentUser?.email,
+        emailVerified: auth.currentUser?.emailVerified,
+        isAnonymous: auth.currentUser?.isAnonymous,
+        tenantId: auth.currentUser?.tenantId,
+        providerInfo:
+          auth.currentUser?.providerData?.map((provider) => ({
+            providerId: provider.providerId,
+            email: provider.email,
+          })) || [],
+      },
+    };
+    console.error('Firestore Snapshot Error: ', JSON.stringify(errInfo));
+    if (onError) onError(new Error(JSON.stringify(errInfo)));
+  };
+
+  const unsubs: Unsubscribe[] = [
+    onSnapshot(
+      query(collection(db, COL.combustibles), limit(500)),
+      (snap) => {
+        combustiblesRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            nombre: String(row.nombre ?? ''),
+            precioPorLitro: Number(row.precioPorLitro ?? 0),
+            fechaVigencia: String(row.fechaVigencia ?? ''),
+            estado: row.estado as CombustibleEstado,
+            observaciones: String(row.observaciones ?? ''),
+          };
+        });
+        loadedKeys.add(COL.combustibles);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.combustibles, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.historialPrecios), limit(500)),
+      (snap) => {
+        historialRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            combustibleId: String(row.combustibleId ?? ''),
+            precio: Number(row.precio ?? 0),
+            fechaDesde: String(row.fechaDesde ?? ''),
+            fechaHasta: row.fechaHasta ? String(row.fechaHasta) : null,
+            observaciones: String(row.observaciones ?? ''),
+            registradoEn: String(row.registradoEn ?? ''),
+          };
+        });
+        loadedKeys.add(COL.historialPrecios);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.historialPrecios, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.choferes), limit(500)),
+      (snap) => {
+        choferesRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            nombreApellidos: String(row.nombreApellidos ?? ''),
+            carneIdentidad: String(row.carneIdentidad ?? ''),
+            numeroLicencia: String(row.numeroLicencia ?? ''),
+            telefono: String(row.telefono ?? ''),
+            observaciones: String(row.observaciones ?? ''),
+          };
+        });
+        loadedKeys.add(COL.choferes);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.choferes, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.vehiculos), limit(500)),
+      (snap) => {
+        vehiculosRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            matricula: String(row.matricula ?? ''),
+            marca: String(row.marca ?? ''),
+            modelo: String(row.modelo ?? ''),
+            tipoVehiculo: String(row.tipoVehiculo ?? ''),
+            area: String(row.area ?? ''),
+            choferId: row.choferId ? String(row.choferId) : null,
+            capacidadTanque: Number(row.capacidadTanque ?? 0),
+            indiceConsumoKm: Number(row.indiceConsumoKm ?? 0),
+            indiceConsumoHoras: Number(row.indiceConsumoHoras ?? 0),
+            estado: row.estado as VehiculoEstado,
+          };
+        });
+        loadedKeys.add(COL.vehiculos);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.vehiculos, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.tarjetas), limit(500)),
+      (snap) => {
+        tarjetasRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            numeroTarjeta: String(row.numeroTarjeta ?? ''),
+            combustibleId: String(row.combustibleId ?? ''),
+            vehiculoId: row.vehiculoId ? String(row.vehiculoId) : null,
+            estado: row.estado as TarjetaEstado,
+            fechaVencimiento: String(row.fechaVencimiento ?? ''),
+            saldoInicial: Number(row.saldoInicial ?? 0),
+            observaciones: String(row.observaciones ?? ''),
+          };
+        });
+        loadedKeys.add(COL.tarjetas);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.tarjetas, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.fincimex), limit(500)),
+      (snap) => {
+        fincimexRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            identificacionCuenta: String(row.identificacionCuenta ?? ''),
+            combustibleId: String(row.combustibleId ?? ''),
+            informacionCuenta: String(row.informacionCuenta ?? ''),
+            saldoCorrespondiente: Number(row.saldoCorrespondiente ?? 0),
+            estado: row.estado as CuentaFincimexEstado,
+            observaciones: String(row.observaciones ?? ''),
+          };
+        });
+        loadedKeys.add(COL.fincimex);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.fincimex, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.serviciosElectricos), limit(500)),
+      (snap) => {
+        serviciosRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            municipio: String(row.municipio ?? ''),
+            ruta: String(row.ruta ?? ''),
+            folio: String(row.folio ?? ''),
+            codigoCliente: String(row.codigoCliente ?? ''),
+            tipoConsumidor: row.tipoConsumidor as TipoConsumidorElectrico,
+            nombreServicio: String(row.nombreServicio ?? ''),
+            tarifa: row.tarifa as TarifaElectrica,
+            demandaContratada: Number(row.demandaContratada ?? 0),
+            numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
+            actividad: String(row.actividad ?? ''),
+            observaciones: String(row.observaciones ?? ''),
+          };
+        });
+        loadedKeys.add(COL.serviciosElectricos);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.serviciosElectricos, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.actividades), limit(500)),
+      (snap) => {
+        actividadesRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            codigo: String(row.codigo ?? ''),
+            nombre: String(row.nombre ?? ''),
+            descripcion: String(row.descripcion ?? ''),
+            estado: row.estado as ActividadEstado,
+          };
+        });
+        loadedKeys.add(COL.actividades);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.actividades, err)
+    ),
+  ];
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
   };
 }
 

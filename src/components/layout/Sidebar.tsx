@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { NAVIGATION_MODULES } from '../../config/navigation';
+import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { ModuleId, SubmoduleId, UserSessionInfo } from '../../types/navigation';
 
 interface SidebarProps {
@@ -24,6 +25,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   session: UserSessionInfo;
   allowedModuleIds?: ModuleId[];
+  activeWriters?: UserPresenceRecord[];
   onCloseMobile: () => void;
   onNavigate: (moduleId: ModuleId, submoduleId: SubmoduleId | null) => void;
   onSignOut?: () => void;
@@ -42,12 +44,26 @@ const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
   usuarios: ShieldCheck,
 };
 
+function formatCompactWriters(writers: UserPresenceRecord[]): {
+  shortName: string;
+  tooltip: string;
+} {
+  if (writers.length === 0) return { shortName: '', tooltip: '' };
+  const first = writers[0].displayName.trim().split(/\s+/)[0] || writers[0].displayName;
+  const shortName = writers.length > 1 ? `${first} +${writers.length - 1}` : first;
+  const tooltip = writers
+    .map((w) => (w.roleLabel ? `${w.displayName} (${w.roleLabel})` : w.displayName))
+    .join(', ');
+  return { shortName, tooltip };
+}
+
 export function Sidebar({
   activeModule,
   activeSubmodule,
   mobileOpen,
   session,
   allowedModuleIds,
+  activeWriters = [],
   onCloseMobile,
   onNavigate,
   onSignOut,
@@ -143,6 +159,8 @@ export function Sidebar({
               const isCurrentModule = activeModule === mod.id;
               const hasSubmenus = mod.submodules.length > 0;
               const isOpen = expandedGroup === mod.id;
+              const modWriters = activeWriters.filter((w) => w.moduleId === mod.id);
+              const modBadge = formatCompactWriters(modWriters);
 
               return (
                 <li key={mod.id}>
@@ -150,7 +168,8 @@ export function Sidebar({
                     type="button"
                     onClick={() => handleModuleClick(mod.id)}
                     aria-expanded={hasSubmenus ? isOpen : undefined}
-                    className={`flex w-full items-center gap-3.5 rounded-xl px-4 py-3.5 text-left text-[14px] font-medium transition-all duration-200 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
+                    title={modWriters.length > 0 ? `Editando aquí: ${modBadge.tooltip}` : undefined}
+                    className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left text-[14px] font-medium transition-all duration-200 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
                       isCurrentModule
                         ? 'bg-white/15 text-white shadow-xs'
                         : 'text-slate-300 hover:bg-white/8 hover:text-white'
@@ -158,6 +177,15 @@ export function Sidebar({
                   >
                     <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{mod.label}</span>
+                    {modWriters.length > 0 && (
+                      <span className="inline-flex max-w-[82px] shrink-0 items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                        <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        </span>
+                        <span className="truncate">{modBadge.shortName}</span>
+                      </span>
+                    )}
                     {hasSubmenus && (
                       <ChevronDown
                         className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 ${
@@ -172,6 +200,10 @@ export function Sidebar({
                     <ul className="mt-1 space-y-0.5 pl-7 pr-1">
                       {mod.submodules.map((sub) => {
                         const isActiveSub = isCurrentModule && activeSubmodule === sub.id;
+                        const subWriters = modWriters.filter(
+                          (w) => (w.submoduleId ?? null) === sub.id
+                        );
+                        const subBadge = formatCompactWriters(subWriters);
                         return (
                           <li key={sub.id}>
                             <button
@@ -180,13 +212,27 @@ export function Sidebar({
                                 onNavigate(mod.id, sub.id);
                                 onCloseMobile();
                               }}
-                              className={`flex w-full items-center rounded-xl px-3.5 py-3 text-left text-xs transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
+                              title={
+                                subWriters.length > 0
+                                  ? `Editando aquí: ${subBadge.tooltip}`
+                                  : undefined
+                              }
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-3 text-left text-xs transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
                                 isActiveSub
                                   ? 'bg-[#2563EB] font-medium text-white shadow-xs'
                                   : 'text-slate-300 hover:bg-white/8 hover:text-white'
                               }`}
                             >
-                              <span className="truncate">{sub.label}</span>
+                              <span className="min-w-0 truncate">{sub.label}</span>
+                              {subWriters.length > 0 && (
+                                <span className="inline-flex max-w-[82px] shrink-0 items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200">
+                                  <span
+                                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">{subBadge.shortName}</span>
+                                </span>
+                              )}
                             </button>
                           </li>
                         );

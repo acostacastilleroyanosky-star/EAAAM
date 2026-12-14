@@ -10,13 +10,31 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 const SECONDARY_APP_NAME = 'admin-user-provisioner';
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreDb() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 15,
+        },
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
@@ -127,7 +145,16 @@ export function formatReadableFirebaseError(error: unknown, fallback: string): s
       return parsed.error;
     }
   } catch {
-    // No es JSON estructurado; usar mensaje directo
+    // No es JSON estructurado; verificar mensajes directos comunes
+  }
+  const rawLower = raw.toLowerCase();
+  if (
+    rawLower.includes('the client is offline') ||
+    rawLower.includes('could not reach cloud firestore backend') ||
+    rawLower.includes('network-request-failed') ||
+    rawLower.includes('unavailable')
+  ) {
+    return 'No hay conexión con Firebase Firestore. Verifica tu acceso a internet e inténtalo nuevamente.';
   }
   return raw || fallback;
 }

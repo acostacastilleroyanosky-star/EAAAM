@@ -5,9 +5,11 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   setDoc,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { createInitialDistribucionesAuxiliary } from '../data/distribucionesDefaults';
 import type {
@@ -46,11 +48,13 @@ import type {
 } from '../types/grupoElectrogeno';
 import {
   OperationType,
+  auth,
   clampStr,
   db,
   handleFirestoreError,
   nonNegativeNum,
   sanitizeDocId,
+  type FirestoreErrorInfo,
 } from './firebaseClient';
 
 const COL = {
@@ -98,6 +102,31 @@ async function commitInChunks(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+function logOperationalSnapshotError(
+  error: unknown,
+  operationType: OperationType,
+  path: string
+): void {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+  };
+  console.error('Firestore Snapshot Error: ', JSON.stringify(errInfo));
 }
 
 // ============================================================================
@@ -725,14 +754,28 @@ export async function upsertDailyDistributionWithDetailsDb(
   detailsToUpsert: DailyDistributionDetailRecord[]
 ): Promise<void> {
   const distDoc = buildDistributionDoc(distribution);
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
-    (batch) => batch.set(doc(db, COL.distDiarias, distDoc.id), distDoc),
-    ...detailsToUpsert.map((d) => {
-      const detDoc = buildDetailDoc(d);
-      return (batch: ReturnType<typeof writeBatch>) =>
-        batch.set(doc(db, COL.distDetalles, detDoc.id), detDoc);
-    }),
-  ];
+  const distRef = doc(db, COL.distDiarias, distDoc.id);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  if (detailsToUpsert.length > 0) {
+    // Si otro usuario ya creó/actualizó la cabecera diaria, no la sobrescribimos al guardar solo líneas de detalle
+    try {
+      const existingDistSnap = await getDoc(distRef);
+      if (!existingDistSnap.exists()) {
+        ops.push((batch) => batch.set(distRef, distDoc));
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `${COL.distDiarias}/${distDoc.id}`);
+    }
+  } else {
+    ops.push((batch) => batch.set(distRef, distDoc));
+  }
+
+  detailsToUpsert.forEach((d) => {
+    const detDoc = buildDetailDoc(d);
+    ops.push((batch) => batch.set(doc(db, COL.distDetalles, detDoc.id), detDoc));
+  });
+
   await commitInChunks(ops, `${COL.distDiarias}/${distDoc.id}`);
 }
 
@@ -942,6 +985,19 @@ export async function upsertGeneratorDb(record: GeneratorRecord): Promise<void> 
   }
 }
 
+export async function ensureGeneratorExistsDb(record: GeneratorRecord): Promise<void> {
+  const id = sanitizeDocId(record.id);
+  const ref = doc(db, COL.geeGeneradores, id);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await upsertGeneratorDb(record);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `${COL.geeGeneradores}/${id}`);
+  }
+}
+
 export async function upsertOperationTypeDb(record: OperationTypeConfig): Promise<void> {
   const cleanCode = sanitizeDocId(record.codigo);
   const payload: OperationTypeConfig = {
@@ -1031,4 +1087,482 @@ export async function upsertUneMonthlyDb(record: GeneratorUneMonthlyRecord): Pro
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COL.geeUneMensual}/${id}`);
   }
+}
+
+// ============================================================================
+// 5. SUSCRIPCIONES EN TIEMPO REAL (MULTI-USUARIO)
+// ============================================================================
+
+export function subscribeCombustibleDb(
+  onFuelMovements: (list: FuelMovementRecord[]) => void,
+  onFincimexMovements: (list: FincimexMovementRecord[]) => void
+): Unsubscribe {
+  const unsubFuel = onSnapshot(
+    query(collection(db, COL.movCombustible), limit(2000)),
+    (snap) => {
+      const list = snap.docs
+        .map((d): FuelMovementRecord => {
+          const r = d.data();
+          return {
+            id: String(r.id ?? d.id),
+            fecha: String(r.fecha ?? ''),
+            createdAt: String(r.createdAt ?? ''),
+            tarjetaId: String(r.tarjetaId ?? ''),
+            vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+            choferId: r.choferId ? String(r.choferId) : null,
+            combustibleId: String(r.combustibleId ?? ''),
+            numeroComprobante: String(r.numeroComprobante ?? ''),
+            tipoOperacion: r.tipoOperacion as FuelOperationType,
+            litros: Number(r.litros ?? 0),
+            precioAplicado: Number(r.precioAplicado ?? 0),
+            importeCup: Number(r.importeCup ?? 0),
+            observaciones: String(r.observaciones ?? ''),
+          };
+        })
+        .sort((a, b) => {
+          const d = a.fecha.localeCompare(b.fecha);
+          return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+        });
+      onFuelMovements(list);
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.movCombustible)
+  );
+
+  const unsubFincimex = onSnapshot(
+    query(collection(db, COL.movFincimex), limit(2000)),
+    (snap) => {
+      const list = snap.docs
+        .map((d): FincimexMovementRecord => {
+          const r = d.data();
+          return {
+            id: String(r.id ?? d.id),
+            cuentaId: String(r.cuentaId ?? ''),
+            fecha: String(r.fecha ?? ''),
+            createdAt: String(r.createdAt ?? ''),
+            documento: String(r.documento ?? ''),
+            debito: Number(r.debito ?? 0),
+            credito: Number(r.credito ?? 0),
+            enganchePos: Number(r.enganchePos ?? 0),
+            devoluciones: Number(r.devoluciones ?? 0),
+            otrasEntradas: Number(r.otrasEntradas ?? 0),
+            otrasSalidas: Number(r.otrasSalidas ?? 0),
+            observaciones: String(r.observaciones ?? ''),
+          };
+        })
+        .sort((a, b) => {
+          const d = a.fecha.localeCompare(b.fecha);
+          return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+        });
+      onFincimexMovements(list);
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.movFincimex)
+  );
+
+  return () => {
+    unsubFuel();
+    unsubFincimex();
+  };
+}
+
+export function subscribeElectricidadDb(
+  onReadings: (list: AutolecturaRecord[]) => void,
+  onPlanesPatch: (patch: Partial<ElectricidadPlanesPersistedState>) => void
+): Unsubscribe {
+  const unsubAuto = onSnapshot(
+    query(collection(db, COL.autolecturas), limit(2000)),
+    (snap) => {
+      const list = snap.docs
+        .map((d): AutolecturaRecord => {
+          const r = d.data();
+          return {
+            id: String(r.id ?? d.id),
+            servicioId: String(r.servicioId ?? ''),
+            fecha: String(r.fecha ?? ''),
+            createdAt: String(r.createdAt ?? ''),
+            lecturaPico: Number(r.lecturaPico ?? 0),
+            lecturaDia: Number(r.lecturaDia ?? 0),
+            lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
+            lecturaReactivo: Number(r.lecturaReactivo ?? 0),
+            observaciones: String(r.observaciones ?? ''),
+          };
+        })
+        .sort((a, b) => {
+          const d = a.fecha.localeCompare(b.fecha);
+          return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+        });
+      onReadings(list);
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.autolecturas)
+  );
+
+  const unsubMonthly = onSnapshot(
+    query(collection(db, COL.elecPlanesMensuales), limit(2000)),
+    (snap) => {
+      const monthlyPlans = snap.docs
+        .map((d): ElectricidadPlanMensualRecord => {
+          const r = d.data();
+          return {
+            id: String(r.id ?? d.id),
+            year: Number(r.year ?? new Date().getFullYear()),
+            month: Number(r.month ?? 1),
+            planMensualAsignado: Number(r.planMensualAsignado ?? 0),
+            organismo: String(r.organismo ?? ''),
+            observaciones: String(r.observaciones ?? ''),
+            createdAt: String(r.createdAt ?? ''),
+            createdBy: String(r.createdBy ?? ''),
+            updatedAt: String(r.updatedAt ?? ''),
+            updatedBy: String(r.updatedBy ?? ''),
+          };
+        })
+        .sort((a, b) => b.year - a.year || b.month - a.month);
+      onPlanesPatch({ monthlyPlans });
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.elecPlanesMensuales)
+  );
+
+  const unsubServicePlans = onSnapshot(
+    query(collection(db, COL.elecPlanesServicios), limit(2000)),
+    (snap) => {
+      const servicePlans = snap.docs
+        .map((d): ElectricidadPlanServicioRecord => {
+          const r = d.data();
+          return {
+            id: String(r.id ?? d.id),
+            planMensualId: String(r.planMensualId ?? ''),
+            servicioId: String(r.servicioId ?? ''),
+            year: Number(r.year ?? new Date().getFullYear()),
+            month: Number(r.month ?? 1),
+            planDia: Number(r.planDia ?? 0),
+            planPico: Number(r.planPico ?? 0),
+            planTotal: Number(r.planTotal ?? 0),
+            observaciones: String(r.observaciones ?? ''),
+            updatedAt: String(r.updatedAt ?? ''),
+            updatedBy: String(r.updatedBy ?? ''),
+          };
+        })
+        .sort((a, b) => b.year - a.year || b.month - a.month || a.servicioId.localeCompare(b.servicioId));
+      onPlanesPatch({ servicePlans });
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.elecPlanesServicios)
+  );
+
+  return () => {
+    unsubAuto();
+    unsubMonthly();
+    unsubServicePlans();
+  };
+}
+
+export function subscribeDistribucionesDb(
+  onPatch: (patch: Partial<DistribucionesPersistedState>) => void
+): Unsubscribe {
+  const unsubs: Unsubscribe[] = [
+    onSnapshot(
+      query(collection(db, COL.distPlanes), limit(2000)),
+      (snap) => {
+        const plans = snap.docs
+          .map((d): FuelPlanRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              codigo: String(r.codigo ?? ''),
+              nombre: String(r.nombre ?? ''),
+              year: Number(r.year ?? new Date().getFullYear()),
+              month: Number(r.month ?? 1),
+              combustibleId: String(r.combustibleId ?? ''),
+              cantidadPlanificadaLitros: Number(r.cantidadPlanificadaLitros ?? 0),
+              importePlanificadoCup: Number(r.importePlanificadoCup ?? 0),
+              estado: r.estado as PlanStatus,
+              observaciones: String(r.observaciones ?? ''),
+              modificationHistory: Array.isArray(r.modificationHistory)
+                ? (r.modificationHistory as PlanModificationLog[])
+                : [],
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => b.year - a.year || b.month - a.month);
+        onPatch({ plans });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.distPlanes)
+    ),
+    onSnapshot(
+      query(collection(db, COL.distAsignaciones), limit(2000)),
+      (snap) => {
+        const assignments = snap.docs
+          .map((d): FuelAssignmentRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              planId: String(r.planId ?? ''),
+              year: Number(r.year ?? new Date().getFullYear()),
+              month: Number(r.month ?? 1),
+              tarjetaId: String(r.tarjetaId ?? ''),
+              numeroTarjetaSnapshot: String(r.numeroTarjetaSnapshot ?? ''),
+              vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+              choferId: r.choferId ? String(r.choferId) : null,
+              combustibleId: String(r.combustibleId ?? ''),
+              area: String(r.area ?? ''),
+              cantidadAsignadaLitros: Number(r.cantidadAsignadaLitros ?? 0),
+              importeAsignadoCup: Number(r.importeAsignadoCup ?? 0),
+              estado: r.estado as AssignmentStatus,
+              observaciones: String(r.observaciones ?? ''),
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        onPatch({ assignments });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.distAsignaciones)
+    ),
+    onSnapshot(
+      query(collection(db, COL.distDiarias), limit(2000)),
+      (snap) => {
+        const distributions = snap.docs
+          .map((d): DailyDistributionRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              codigo: String(r.codigo ?? ''),
+              fecha: String(r.fecha ?? ''),
+              year: Number(r.year ?? new Date().getFullYear()),
+              month: Number(r.month ?? 1),
+              codigoEntidad: String(r.codigoEntidad ?? ''),
+              nombreEntidad: String(r.nombreEntidad ?? ''),
+              aprobadoPor: String(r.aprobadoPor ?? ''),
+              observaciones: String(r.observaciones ?? ''),
+              estado: r.estado as DistributionDocStatus,
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => b.fecha.localeCompare(a.fecha));
+        onPatch({ distributions });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.distDiarias)
+    ),
+    onSnapshot(
+      query(collection(db, COL.distDetalles), limit(2000)),
+      (snap) => {
+        const details = snap.docs
+          .map((d): DailyDistributionDetailRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              distributionId: String(r.distributionId ?? ''),
+              fecha: String(r.fecha ?? ''),
+              tarjetaId: String(r.tarjetaId ?? ''),
+              numeroTarjetaSnapshot: String(r.numeroTarjetaSnapshot ?? ''),
+              vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
+              choferId: r.choferId ? String(r.choferId) : null,
+              combustibleId: String(r.combustibleId ?? ''),
+              planId: r.planId ? String(r.planId) : null,
+              assignmentId: r.assignmentId ? String(r.assignmentId) : null,
+              sourceMovementId: r.sourceMovementId ? String(r.sourceMovementId) : null,
+              numeroComprobante: String(r.numeroComprobante ?? ''),
+              origen: r.origen as DistributionDetailOrigin,
+              planLitros: Number(r.planLitros ?? 0),
+              litros: Number(r.litros ?? 0),
+              precioAplicado: Number(r.precioAplicado ?? 0),
+              importeCup: Number(r.importeCup ?? 0),
+              observaciones: String(r.observaciones ?? ''),
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => a.fecha.localeCompare(b.fecha));
+        onPatch({ details });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.distDetalles)
+    ),
+    onSnapshot(
+      query(collection(db, COL.otrosAbast), limit(2000)),
+      (snap) => {
+        const otherSupplies = snap.docs
+          .map((d): OtherFuelSupplyRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              fecha: String(r.fecha ?? ''),
+              combustibleId: String(r.combustibleId ?? ''),
+              procedimiento: String(r.procedimiento ?? ''),
+              documento: String(r.documento ?? ''),
+              destino: String(r.destino ?? ''),
+              litros: Number(r.litros ?? 0),
+              precioAplicado: Number(r.precioAplicado ?? 0),
+              importeCup: Number(r.importeCup ?? 0),
+              observaciones: String(r.observaciones ?? ''),
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => b.fecha.localeCompare(a.fecha));
+        onPatch({ otherSupplies });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.otrosAbast)
+    ),
+    onSnapshot(
+      doc(db, COL.distConfig, 'default'),
+      (snap) => {
+        const defaultsAux = createInitialDistribucionesAuxiliary();
+        const cfgRow = snap.exists() ? snap.data() : null;
+        const auxiliary: DistribucionesAuxiliaryCatalogs = cfgRow
+          ? {
+              codigoEntidad: String(cfgRow.codigoEntidad ?? defaultsAux.codigoEntidad),
+              nombreEntidad: String(cfgRow.nombreEntidad ?? defaultsAux.nombreEntidad),
+              aprobadoPorDefault: String(cfgRow.aprobadoPorDefault ?? defaultsAux.aprobadoPorDefault),
+              excluirTarjetasReservaEnDiaria: Boolean(cfgRow.excluirTarjetasReservaEnDiaria),
+              excluirSinVehiculoOperativoEnDiaria: Boolean(
+                cfgRow.excluirSinVehiculoOperativoEnDiaria
+              ),
+              fuelSlotMappings:
+                cfgRow.fuelSlotMappings && typeof cfgRow.fuelSlotMappings === 'object'
+                  ? (cfgRow.fuelSlotMappings as DistribucionesAuxiliaryCatalogs['fuelSlotMappings'])
+                  : defaultsAux.fuelSlotMappings,
+              procedimientosAbastecimiento: Array.isArray(cfgRow.procedimientosAbastecimiento)
+                ? (cfgRow.procedimientosAbastecimiento as string[])
+                : defaultsAux.procedimientosAbastecimiento,
+            }
+          : defaultsAux;
+        onPatch({ auxiliary });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.GET, `${COL.distConfig}/default`)
+    ),
+  ];
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
+}
+
+export function subscribeGrupoElectrogenoDb(
+  onPatch: (patch: Partial<GrupoElectrogenoPersistedState>) => void
+): Unsubscribe {
+  const unsubs: Unsubscribe[] = [
+    onSnapshot(
+      query(collection(db, COL.geeGeneradores), limit(500)),
+      (snap) => {
+        const generators = snap.docs
+          .map((d): GeneratorRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              provincia: String(r.provincia ?? ''),
+              municipio: String(r.municipio ?? ''),
+              organismo: String(r.organismo ?? ''),
+              empresa: String(r.empresa ?? ''),
+              entidadObjetivo: String(r.entidadObjetivo ?? ''),
+              marca: String(r.marca ?? ''),
+              capacidadKva: Number(r.capacidadKva ?? 0),
+              idgee: String(r.idgee ?? ''),
+              estado: r.estado as GeneratorRecord['estado'],
+              parameters: (r.parameters ?? {}) as GeneratorParameters,
+              parameterHistory: Array.isArray(r.parameterHistory)
+                ? (r.parameterHistory as ParameterChangeHistoryEntry[])
+                : [],
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => a.idgee.localeCompare(b.idgee, 'es'));
+        if (generators.length > 0) {
+          onPatch({ generators });
+        }
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.geeGeneradores)
+    ),
+    onSnapshot(
+      query(collection(db, COL.geeTiposOp), limit(500)),
+      (snap) => {
+        const operationTypes = snap.docs
+          .map((d): OperationTypeConfig => {
+            const r = d.data();
+            return {
+              codigo: String(r.codigo ?? d.id),
+              descripcion: String(r.descripcion ?? ''),
+              protectedCode: Boolean(r.protectedCode),
+            };
+          })
+          .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es'));
+        if (operationTypes.length > 0) {
+          onPatch({ operationTypes });
+        }
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.geeTiposOp)
+    ),
+    onSnapshot(
+      query(collection(db, COL.geeOperaciones), limit(2000)),
+      (snap) => {
+        const operations = snap.docs
+          .map((d): GeneratorOperationRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              generatorId: String(r.generatorId ?? ''),
+              fecha: String(r.fecha ?? ''),
+              tipoOperacion: String(r.tipoOperacion ?? ''),
+              horaInicial: String(r.horaInicial ?? ''),
+              horaFinal: String(r.horaFinal ?? ''),
+              horometroInicial: Number(r.horometroInicial ?? 0),
+              horometroFinal: Number(r.horometroFinal ?? 0),
+              combustibleAbastecido: Number(r.combustibleAbastecido ?? 0),
+              combustibleConsumido: Number(r.combustibleConsumido ?? 0),
+              existenciaInicialManual:
+                r.existenciaInicialManual === null || r.existenciaInicialManual === undefined
+                  ? null
+                  : Number(r.existenciaInicialManual),
+              coeficienteEnergiaAplicado: Number(r.coeficienteEnergiaAplicado ?? 0),
+              observaciones: String(r.observaciones ?? ''),
+              firmaSupervisor: String(r.firmaSupervisor ?? ''),
+              createdAt: String(r.createdAt ?? ''),
+              createdBy: String(r.createdBy ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => a.fecha.localeCompare(b.fecha));
+        onPatch({ operations });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.geeOperaciones)
+    ),
+    onSnapshot(
+      query(collection(db, COL.geeUneMensual), limit(2000)),
+      (snap) => {
+        const uneMonthly = snap.docs
+          .map((d): GeneratorUneMonthlyRecord => {
+            const r = d.data();
+            return {
+              id: String(r.id ?? d.id),
+              generatorId: String(r.generatorId ?? ''),
+              year: Number(r.year ?? new Date().getFullYear()),
+              month: Number(r.month ?? 1),
+              combustibleCertificadoUne: Number(r.combustibleCertificadoUne ?? 0),
+              observaciones: String(r.observaciones ?? ''),
+              updatedAt: String(r.updatedAt ?? ''),
+              updatedBy: String(r.updatedBy ?? ''),
+            };
+          })
+          .sort((a, b) => b.year - a.year || b.month - a.month);
+        onPatch({ uneMonthly });
+      },
+      (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.geeUneMensual)
+    ),
+  ];
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
 }

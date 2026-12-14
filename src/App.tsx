@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { Eye, Loader2 } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { ConcurrentEditorModal } from './components/ui/ConcurrentEditorModal';
 import { Modal } from './components/ui/Modal';
 import { ToastContainer, type ToastItem, type ToastVariant } from './components/ui/ToastContainer';
 import { getDefaultSubmodule, NAVIGATION_MODULES } from './config/navigation';
@@ -20,14 +21,26 @@ import { GrupoElectrogenoView } from './modules/grupoElectrogeno/GrupoElectrogen
 import { ReportesView } from './modules/reportes/ReportesView';
 import { TransporteView } from './modules/transporte/TransporteView';
 import { UsuariosView } from './modules/usuarios/UsuariosView';
-import { ensureCurrentUserProfile } from './services/authProfileRepository';
+import {
+  ensureCurrentUserProfile,
+  subscribeCurrentUserProfileAndRoles,
+} from './services/authProfileRepository';
 import {
   BACKEND_STATUS,
   auth,
   formatReadableFirebaseError,
 } from './services/firebaseClient';
 import {
+  PRESENCE_HEARTBEAT_MS,
+  clearUserPresence,
+  isPresenceFresh,
+  publishUserPresence,
+  subscribeUsersPresence,
+  type UserPresenceRecord,
+} from './services/presenceRepository';
+import {
   CONFIGURABLE_MODULES,
+  canWriteModule,
   findRoleDefinition,
   getAllowedModules,
   getEffectiveModuleAccess,
@@ -69,6 +82,24 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [rolesList, setRolesList] = useState<RoleDefinitionRecord[]>([]);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [verifiedUid, setVerifiedUid] = useState<string | null>(null);
+  const [rawPresence, setRawPresence] = useState<UserPresenceRecord[]>([]);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const [dismissedConflictKey, setDismissedConflictKey] = useState<string | null>(null);
+  const [routeEntry, setRouteEntry] = useState<{
+    sessionRouteKey: string;
+    enteredAtIso: string;
+    enteredAtMs: number;
+    priorWriterIdsOnEntry: string[];
+  }>(() => {
+    const nowMs = Date.now();
+    return {
+      sessionRouteKey: '',
+      enteredAtIso: new Date(nowMs).toISOString(),
+      enteredAtMs: nowMs,
+      priorWriterIdsOnEntry: [],
+    };
+  });
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -110,6 +141,7 @@ export default function App() {
       setUserProfile(null);
       setRolesList([]);
       setProfileError(null);
+      setVerifiedUid(null);
       setProfileLoading(false);
       return;
     }
@@ -121,8 +153,10 @@ export default function App() {
       const { profile, roles } = await ensureCurrentUserProfile(authUser);
       setUserProfile(profile);
       setRolesList(roles);
+      setVerifiedUid(authUser.uid);
     } catch (err) {
       setUserProfile(null);
+      setVerifiedUid(null);
       setProfileError(
         formatReadableFirebaseError(err, 'No se pudo verificar el rol y autorización del usuario.')
       );
@@ -135,14 +169,34 @@ export default function App() {
     void verifyUserProfile();
   }, [verifyUserProfile]);
 
+  useEffect(() => {
+    if (!authUser || verifiedUid !== authUser.uid) return;
+    return subscribeCurrentUserProfileAndRoles(
+      authUser.uid,
+      (nextProfile) => {
+        if (nextProfile) {
+          setUserProfile(nextProfile);
+        }
+      },
+      (nextRoles) => {
+        setRolesList(nextRoles);
+      }
+    );
+  }, [authUser, verifiedUid]);
+
   const handleSignOut = useCallback(async () => {
+    if (authUser?.uid) {
+      await clearUserPresence(authUser.uid);
+    }
     await signOut(auth);
     setAuthUser(null);
     setUserProfile(null);
     setRolesList([]);
     setProfileError(null);
+    setVerifiedUid(null);
+    setRawPresence([]);
     notify('Sesión cerrada', 'Has salido del entorno autenticado.', 'info');
-  }, [notify]);
+  }, [authUser?.uid, notify]);
 
   const activeRoleDef = useMemo(
     () => findRoleDefinition(userProfile?.rol ?? 'pendiente', rolesList),
@@ -181,6 +235,178 @@ export default function App() {
     if (!modMeta?.supportsWrite) return false;
     return getEffectiveModuleAccess(userProfile, rolesList, effectiveRoute.moduleId) === 'lectura';
   }, [effectiveRoute.moduleId, rolesList, userProfile]);
+
+  const canUserEnterWorkspace = Boolean(
+    authUser &&
+      userProfile &&
+      !userProfile.debeCambiarPassword &&
+      isUserAuthorized(userProfile, rolesList)
+  );
+
+  const currentModuleSupportsWrite = useMemo(() => {
+    const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === effectiveRoute.moduleId);
+    return modMeta ? modMeta.supportsWrite : effectiveRoute.moduleId === 'usuarios';
+  }, [effectiveRoute.moduleId]);
+
+  const currentModuleCanWrite = useMemo(() => {
+    if (!canUserEnterWorkspace || !userProfile || !currentModuleSupportsWrite) return false;
+    return canWriteModule(userProfile, rolesList, effectiveRoute.moduleId);
+  }, [canUserEnterWorkspace, currentModuleSupportsWrite, effectiveRoute.moduleId, rolesList, userProfile]);
+
+  useEffect(() => {
+    if (!canUserEnterWorkspace) {
+      setRawPresence([]);
+      return;
+    }
+    const unsub = subscribeUsersPresence((records) => {
+      setRawPresence(records);
+    });
+    const timer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+    }, 30_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [canUserEnterWorkspace]);
+
+  const activeWriters = useMemo<UserPresenceRecord[]>(() => {
+    if (!authUser) return [];
+    return rawPresence.filter(
+      (p) =>
+        p.id !== authUser.uid &&
+        p.active &&
+        p.canWrite &&
+        isPresenceFresh(p.lastSeenAt, presenceNowMs)
+    );
+  }, [authUser, presenceNowMs, rawPresence]);
+
+  const activeWritersRef = useRef<UserPresenceRecord[]>([]);
+  activeWritersRef.current = activeWriters;
+
+  const currentRouteKey = `${effectiveRoute.moduleId}::${effectiveRoute.submoduleId ?? ''}`;
+  const activeSessionRouteKey = canUserEnterWorkspace && authUser ? `${authUser.uid}::${currentRouteKey}` : '';
+
+  useEffect(() => {
+    if (!activeSessionRouteKey) return;
+
+    if (routeEntry.sessionRouteKey !== activeSessionRouteKey) {
+      const nowMs = Date.now();
+      const alreadyHereIds = activeWritersRef.current
+        .filter(
+          (w) =>
+            w.moduleId === effectiveRoute.moduleId &&
+            (w.submoduleId ?? null) === (effectiveRoute.submoduleId ?? null)
+        )
+        .map((w) => w.id);
+      setRouteEntry({
+        sessionRouteKey: activeSessionRouteKey,
+        enteredAtIso: new Date(nowMs).toISOString(),
+        enteredAtMs: nowMs,
+        priorWriterIdsOnEntry: alreadyHereIds,
+      });
+      setDismissedConflictKey(null);
+      return;
+    }
+
+    if (!authUser) return;
+
+    const sendHeartbeat = () => {
+      const nowIso = new Date().toISOString();
+      void publishUserPresence({
+        id: authUser.uid,
+        displayName: userSessionInfo.displayName,
+        roleLabel: userSessionInfo.roleLabel,
+        moduleId: effectiveRoute.moduleId,
+        submoduleId: effectiveRoute.submoduleId,
+        canWrite: currentModuleCanWrite,
+        active: true,
+        enteredMenuAt: routeEntry.enteredAtIso,
+        lastSeenAt: nowIso,
+      });
+    };
+
+    sendHeartbeat();
+
+    const intervalId = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    }, PRESENCE_HEARTBEAT_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+
+    const handlePageHide = () => {
+      void clearUserPresence(authUser.uid);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [
+    activeSessionRouteKey,
+    authUser,
+    currentModuleCanWrite,
+    effectiveRoute.moduleId,
+    effectiveRoute.submoduleId,
+    routeEntry.enteredAtIso,
+    routeEntry.sessionRouteKey,
+    userSessionInfo.displayName,
+    userSessionInfo.roleLabel,
+  ]);
+
+  const priorWritersInCurrentMenu = useMemo<UserPresenceRecord[]>(() => {
+    if (!currentModuleSupportsWrite || !activeSessionRouteKey) return [];
+    if (routeEntry.sessionRouteKey !== activeSessionRouteKey) return [];
+    const myEnteredMs = routeEntry.enteredAtMs;
+    const priorSet = new Set(routeEntry.priorWriterIdsOnEntry);
+    return activeWriters.filter((w) => {
+      if (
+        w.moduleId !== effectiveRoute.moduleId ||
+        (w.submoduleId ?? null) !== (effectiveRoute.submoduleId ?? null)
+      ) {
+        return false;
+      }
+      if (priorSet.has(w.id)) return true;
+      const otherEnteredMs = Date.parse(w.enteredMenuAt);
+      if (!Number.isFinite(otherEnteredMs)) return true;
+      // Solo mostrar modal al segundo usuario que accede (margen de 1.5s por desfase de relojes)
+      return otherEnteredMs <= myEnteredMs + 1500;
+    });
+  }, [
+    activeSessionRouteKey,
+    activeWriters,
+    currentModuleSupportsWrite,
+    effectiveRoute.moduleId,
+    effectiveRoute.submoduleId,
+    routeEntry.enteredAtMs,
+    routeEntry.priorWriterIdsOnEntry,
+    routeEntry.sessionRouteKey,
+  ]);
+
+  const currentConflictKey = useMemo(() => {
+    if (priorWritersInCurrentMenu.length === 0) return null;
+    const writerIds = priorWritersInCurrentMenu
+      .map((w) => w.id)
+      .sort()
+      .join(',');
+    return `${currentRouteKey}::${writerIds}`;
+  }, [currentRouteKey, priorWritersInCurrentMenu]);
+
+  const showConcurrentEditorModal = Boolean(
+    canUserEnterWorkspace &&
+      currentConflictKey &&
+      dismissedConflictKey !== currentConflictKey
+  );
 
   if (authLoading || (authUser && profileLoading && !userProfile)) {
     return (
@@ -271,6 +497,7 @@ export default function App() {
             mobileOpen={mobileMenuOpen}
             session={userSessionInfo}
             allowedModuleIds={allowedModuleIds}
+            activeWriters={activeWriters}
             onCloseMobile={() => setMobileMenuOpen(false)}
             onNavigate={navigate}
             onSignOut={() => void handleSignOut()}
@@ -281,6 +508,7 @@ export default function App() {
               activeModule={effectiveRoute.moduleId}
               activeSubmodule={effectiveRoute.submoduleId}
               session={userSessionInfo}
+              activeWriters={activeWriters}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onOpenSystemInfo={() => setSystemInfoOpen(true)}
               onSignOut={() => void handleSignOut()}
@@ -305,6 +533,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'generales' && (
                   <GeneralesView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('generales', sub)}
                     onNotify={notify}
                   />
@@ -313,6 +542,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'control_combustible' && (
                   <CombustibleView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('control_combustible', sub)}
                     onNotify={notify}
                   />
@@ -351,6 +581,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'transporte' && (
                   <TransporteView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('transporte', sub)}
                     onNotify={notify}
                   />
@@ -374,6 +605,24 @@ export default function App() {
             </main>
           </div>
 
+          <ConcurrentEditorModal
+            open={showConcurrentEditorModal}
+            moduleId={effectiveRoute.moduleId}
+            submoduleId={effectiveRoute.submoduleId}
+            activeWriters={priorWritersInCurrentMenu}
+            onReturnToDashboard={() => {
+              if (currentConflictKey) {
+                setDismissedConflictKey(currentConflictKey);
+              }
+              navigate('dashboard', null);
+            }}
+            onContinue={() => {
+              if (currentConflictKey) {
+                setDismissedConflictKey(currentConflictKey);
+              }
+            }}
+          />
+
           <Modal
             open={systemInfoOpen}
             title="Estado estructural del sistema · EAAAM"
@@ -394,9 +643,9 @@ export default function App() {
                 <p className="font-semibold text-slate-900">1. Implementado y conectado</p>
                 <ul className="mt-2 list-disc space-y-1 pl-4">
                   <li>Autenticación dual (Google y usuario/contraseña administrado) mediante Firebase Auth y control de acceso por roles (RBAC).</li>
-                  <li>Persistencia en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
+                  <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
+                  <li>Presencia en tiempo real de usuarios con permiso de escritura por menú y submenú, con advertencia ante edición concurrente.</li>
                   <li>Layout empresarial con barra lateral azul oscuro responsive, encabezado con ruta contextual y área de trabajo clara.</li>
-                  <li>Componentes reutilizables: tablas con búsqueda/filtros, tarjetas KPI, modales accesibles y notificaciones toast.</li>
                 </ul>
               </div>
 

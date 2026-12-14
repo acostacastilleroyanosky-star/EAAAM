@@ -1,11 +1,13 @@
 import { HelpCircle, LogOut, Menu } from 'lucide-react';
 import { getModuleById, getSubmoduleById } from '../../config/navigation';
+import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { ModuleId, SubmoduleId, UserSessionInfo } from '../../types/navigation';
 
 interface HeaderProps {
   activeModule: ModuleId;
   activeSubmodule: SubmoduleId | null;
   session: UserSessionInfo;
+  activeWriters?: UserPresenceRecord[];
   onOpenMobileMenu: () => void;
   onOpenSystemInfo: () => void;
   onSignOut?: () => void;
@@ -15,12 +17,30 @@ export function Header({
   activeModule,
   activeSubmodule,
   session,
+  activeWriters = [],
   onOpenMobileMenu,
   onOpenSystemInfo,
   onSignOut,
 }: HeaderProps) {
   const currentModule = getModuleById(activeModule);
   const currentSub = getSubmoduleById(activeModule, activeSubmodule);
+
+  const writersHere = activeWriters.filter(
+    (w) =>
+      w.moduleId === activeModule &&
+      (w.submoduleId ?? null) === (activeSubmodule ?? null)
+  );
+
+  const writersLabel =
+    writersHere.length === 1
+      ? writersHere[0].displayName
+      : writersHere.length > 1
+        ? `${writersHere[0].displayName} +${writersHere.length - 1}`
+        : '';
+
+  const writersTooltip = writersHere
+    .map((w) => (w.roleLabel ? `${w.displayName} (${w.roleLabel})` : w.displayName))
+    .join(', ');
 
   const initials = session.displayName
     .split(' ')
@@ -31,7 +51,7 @@ export function Header({
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 lg:px-6">
-      {/* Izquierda: Menú móvil + Ruta contextual */}
+      {/* Izquierda: Menú móvil + Ruta contextual + Presencia activa de escritura */}
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
@@ -53,6 +73,19 @@ export function Header({
             </>
           )}
         </nav>
+
+        {writersHere.length > 0 && (
+          <div
+            title={`Editando en este apartado: ${writersTooltip}`}
+            className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/90 px-2 py-1 text-[11px] font-medium text-emerald-800"
+          >
+            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            <span className="truncate">{writersLabel}</span>
+          </div>
+        )}
       </div>
 
       {/* Derecha: Herramienta de estado estructural + Perfil usuario + Salida */}
