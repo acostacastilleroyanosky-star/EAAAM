@@ -4,11 +4,9 @@ import {
   AlertTriangle,
   ArrowRight,
   BatteryCharging,
-  Calendar,
   Clock,
   Fuel,
   Gauge,
-  Timer,
   Zap,
 } from 'lucide-react';
 import { KpiCard } from '../../../components/ui/KpiCard';
@@ -149,7 +147,7 @@ export function DashboardGeePanel({
         )}
       </div>
 
-      {/* 4 filas x 2 columnas a la izquierda + Tanque CUPET a la derecha */}
+      {/* 3 filas x 2 columnas a la izquierda + Tanque CUPET a la derecha */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
         <div className="grid grid-cols-2 gap-2.5 lg:col-span-7">
           <KpiCard
@@ -210,43 +208,12 @@ export function DashboardGeePanel({
             }
             icon={Gauge}
           />
-          <KpiCard
-            compact
-            title="Cobertura estimada (h)"
-            value={
-              dashboardStats.coberturaHoras !== null
-                ? dashboardStats.coberturaHoras < 0
-                  ? '0.00 h'
-                  : `${formatNumber(dashboardStats.coberturaHoras)} h`
-                : 'No disponible'
-            }
-            meta={
-              dashboardStats.existenciaActualCombustible === null
-                ? `Reserva: ${formatNumber(reservaMinimaLitros)} L`
-                : dashboardStats.bajoReservaMinima
-                  ? `Bajo reserva (${formatNumber(reservaMinimaLitros)} L)`
-                  : `${formatNumber(activeGenerator.parameters.indiceConCargaLh)} L/h · res. ${formatNumber(reservaMinimaLitros)} L`
-            }
-            icon={Timer}
-          />
-          <KpiCard
-            compact
-            title="Cobertura estimada (d)"
-            value={
-              dashboardStats.coberturaDias !== null
-                ? dashboardStats.coberturaDias < 0
-                  ? '0.00 d'
-                  : `${formatNumber(dashboardStats.coberturaDias)} d`
-                : 'No disponible'
-            }
-            meta="Cobertura en horas / 24"
-            icon={Calendar}
-          />
         </div>
 
         <div className="flex lg:col-span-5">
           <CupetFuelTankWidget
             currentLiters={dashboardStats.ultimaOperacion?.existenciaActual ?? null}
+            coberturaHoras={dashboardStats.ultimaOperacion?.coberturaHoras ?? null}
             generatorCode={activeGenerator.idgee}
             generatorLocation={activeGenerator.entidadObjetivo}
             minReserveLiters={reservaMinimaLitros}

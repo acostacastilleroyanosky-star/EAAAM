@@ -11,21 +11,23 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 const SECONDARY_APP_NAME = 'admin-user-provisioner';
 
-function createFirestoreDb() {
+function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 15,
-        },
+        localCache: memoryLocalCache(),
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 6 },
+        ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -34,7 +36,7 @@ function createFirestoreDb() {
   }
 }
 
-export const db = createFirestoreDb();
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
@@ -191,6 +193,7 @@ async function testConnection() {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
+    await auth.authStateReady();
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {

@@ -176,6 +176,7 @@ export function CombustibleView({
     open: boolean;
     mode: 'create' | 'edit';
     record: FuelMovementRecord | null;
+    defaultCardId?: string;
   }>({ open: false, mode: 'create', record: null });
   const [movDetailRecord, setMovDetailRecord] = useState<ComputedCardMovement | null>(null);
   const [movDeleteTarget, setMovDeleteTarget] = useState<FuelMovementRecord | null>(null);
@@ -310,6 +311,17 @@ export function CombustibleView({
     setFuelMovements((prev) =>
       isEdit ? prev.map((m) => (m.id === record.id ? record : m)) : [...prev, record]
     );
+    if (currentSub === 'submayor_tarjeta') {
+      setSubCardId(record.tarjetaId);
+      const recordYear = record.fecha.slice(0, 4);
+      const recordMonth = record.fecha.slice(5, 7);
+      if (subCardYear !== 'all' && recordYear && subCardYear !== recordYear) {
+        setSubCardYear(recordYear);
+      }
+      if (subCardYear !== 'all' && subCardMonth !== 'all' && recordMonth && subCardMonth !== recordMonth) {
+        setSubCardMonth(recordMonth);
+      }
+    }
     setMovModalState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Movimiento actualizado' : 'Movimiento registrado',
@@ -1030,10 +1042,26 @@ export function CombustibleView({
                 type="button"
                 disabled={!activeSubCard || !cardSubmayor}
                 onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                Imprimir submayor
+              </button>
+              <button
+                type="button"
+                disabled={catalogs.tarjetas.length === 0}
+                onClick={() =>
+                  setMovModalState({
+                    open: true,
+                    mode: 'create',
+                    record: null,
+                    defaultCardId: activeSubCard?.id,
+                  })
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                Imprimir submayor
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Registrar operación
               </button>
             </div>
           </div>
@@ -1152,6 +1180,9 @@ export function CombustibleView({
                         <th colSpan={2} className="px-3 py-2 text-center">
                           Saldo final
                         </th>
+                        <th rowSpan={2} className="no-print border-l border-slate-200 px-3 py-2.5 text-center">
+                          Acciones
+                        </th>
                       </tr>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
                         <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
@@ -1195,6 +1226,7 @@ export function CombustibleView({
                           <td className="px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
                             {formatNumber(cardSubmayor.saldoFinalLitros)}
                           </td>
+                          <td className="no-print border-l border-slate-100" />
                         </tr>
                       ) : (
                         cardSubmayor.movimientos.map((m) => (
@@ -1236,6 +1268,31 @@ export function CombustibleView({
                             <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
                               {formatNumber(m.saldoFinalLitros)}
                             </td>
+                            <td className="no-print border-l border-slate-100 px-3 py-2 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
+                                    setMovModalState({ open: true, mode: 'edit', record: raw });
+                                  }}
+                                  title="Editar operación"
+                                  aria-label="Editar operación"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestDeleteMovement(m.id)}
+                                  title="Eliminar operación"
+                                  aria-label="Eliminar operación"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))
                       )}
@@ -1270,6 +1327,7 @@ export function CombustibleView({
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums">
                           {formatNumber(cardSubmayor.saldoFinalLitros)}
                         </td>
+                        <td className="no-print border-l border-slate-200" />
                       </tr>
                     </tfoot>
                   </table>
@@ -1814,6 +1872,7 @@ export function CombustibleView({
         open={movModalState.open}
         mode={movModalState.mode}
         initialRecord={movModalState.record}
+        defaultCardId={movModalState.defaultCardId}
         catalogs={catalogs}
         allMovements={fuelMovements}
         onClose={() => setMovModalState({ open: false, mode: 'create', record: null })}

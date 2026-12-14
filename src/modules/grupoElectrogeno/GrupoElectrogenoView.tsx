@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   BatteryCharging,
-  Calendar,
   Clock,
   Fuel,
   Gauge,
@@ -13,7 +12,6 @@ import {
   Printer,
   RefreshCw,
   ShieldCheck,
-  Timer,
   X,
   Zap,
 } from 'lucide-react';
@@ -821,43 +819,12 @@ export function GrupoElectrogenoView({
                 }
                 icon={Gauge}
               />
-              <KpiCard
-                compact
-                title="Cobertura estimada (h)"
-                value={
-                  dashboardStats.coberturaHoras !== null
-                    ? dashboardStats.coberturaHoras < 0
-                      ? '0.00 h'
-                      : `${formatNumber(dashboardStats.coberturaHoras)} h`
-                    : 'No disponible'
-                }
-                meta={
-                  dashboardStats.existenciaActualCombustible === null
-                    ? `Reserva: ${formatNumber(reservaMinimaLitros)} L`
-                    : dashboardStats.bajoReservaMinima
-                      ? `Bajo reserva (${formatNumber(reservaMinimaLitros)} L)`
-                      : `${formatNumber(activeGenerator.parameters.indiceConCargaLh)} L/h · res. ${formatNumber(reservaMinimaLitros)} L`
-                }
-                icon={Timer}
-              />
-              <KpiCard
-                compact
-                title="Cobertura estimada (d)"
-                value={
-                  dashboardStats.coberturaDias !== null
-                    ? dashboardStats.coberturaDias < 0
-                      ? '0.00 d'
-                      : `${formatNumber(dashboardStats.coberturaDias)} d`
-                    : 'No disponible'
-                }
-                meta="Cobertura en horas / 24"
-                icon={Calendar}
-              />
             </div>
 
             <div className="flex lg:col-span-5">
               <CupetFuelTankWidget
                 currentLiters={dashboardStats.ultimaOperacion?.existenciaActual ?? null}
+                coberturaHoras={dashboardStats.ultimaOperacion?.coberturaHoras ?? null}
                 generatorCode={activeGenerator.idgee}
                 generatorLocation={activeGenerator.entidadObjetivo}
                 minReserveLiters={reservaMinimaLitros}

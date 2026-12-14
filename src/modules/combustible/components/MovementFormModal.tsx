@@ -15,6 +15,7 @@ interface MovementFormModalProps {
   open: boolean;
   mode: 'create' | 'edit';
   initialRecord: FuelMovementRecord | null;
+  defaultCardId?: string;
   catalogs: GeneralesCatalogState;
   allMovements: FuelMovementRecord[];
   onClose: () => void;
@@ -25,6 +26,7 @@ export function MovementFormModal({
   open,
   mode,
   initialRecord,
+  defaultCardId,
   catalogs,
   allMovements,
   onClose,
@@ -70,7 +72,9 @@ export function MovementFormModal({
     }
 
     const firstCard =
-      catalogs.tarjetas.find((t) => t.estado === 'Activa') ?? catalogs.tarjetas[0];
+      (defaultCardId ? catalogs.tarjetas.find((t) => t.id === defaultCardId) : undefined) ??
+      catalogs.tarjetas.find((t) => t.estado === 'Activa') ??
+      catalogs.tarjetas[0];
     const linkedVehicle = firstCard?.vehiculoId
       ? catalogs.vehiculos.find((v) => v.id === firstCard.vehiculoId)
       : undefined;
@@ -86,7 +90,7 @@ export function MovementFormModal({
     setImporteCup('');
     setLastEditedAmountField('litros');
     setObservaciones('');
-  }, [open, mode, initialRecord, catalogs.tarjetas, catalogs.vehiculos, catalogs.combustible]);
+  }, [open, mode, initialRecord, defaultCardId, catalogs.tarjetas, catalogs.vehiculos, catalogs.combustible]);
 
   const selectedCard = useMemo(
     () => catalogs.tarjetas.find((t) => t.id === tarjetaId),

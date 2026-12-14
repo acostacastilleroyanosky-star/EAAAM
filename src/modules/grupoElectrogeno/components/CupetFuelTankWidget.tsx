@@ -1,8 +1,9 @@
-import { AlertTriangle, CheckCircle2, Droplets, Fuel } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Droplets, Fuel, Timer } from 'lucide-react';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface CupetFuelTankWidgetProps {
   currentLiters: number | null;
+  coberturaHoras?: number | null;
   generatorCode: string;
   generatorLocation: string;
   minReserveLiters: number;
@@ -11,6 +12,7 @@ interface CupetFuelTankWidgetProps {
 
 export function CupetFuelTankWidget({
   currentLiters,
+  coberturaHoras = null,
   generatorCode,
   generatorLocation,
   minReserveLiters,
@@ -50,6 +52,11 @@ export function CupetFuelTankWidget({
   const fillHeight = (fillPct / 100) * tankHeight;
   const fillTopY = tankTopY + (tankHeight - fillHeight);
   const reserveLineY = tankTopY + (tankHeight - (reservePct / 100) * tankHeight);
+
+  const formattedCoverageHours =
+    coberturaHoras !== null && Number.isFinite(coberturaHoras)
+      ? `${formatNumber(Math.max(0, coberturaHoras))} h`
+      : 'No disponible';
 
   return (
     <div className="flex w-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -101,6 +108,10 @@ export function CupetFuelTankWidget({
             <defs>
               <clipPath id="cupet-tank-cavity">
                 <rect x="34" y="38" width="276" height="110" rx="46" ry="55" />
+              </clipPath>
+
+              <clipPath id="cupet-logo-rounded">
+                <rect x="127" y="62" width="90" height="62" rx="20" ry="20" />
               </clipPath>
 
               <linearGradient id="cupet-shell-grad" x1="0" y1="0" x2="0" y2="1">
@@ -222,46 +233,17 @@ export function CupetFuelTankWidget({
               strokeOpacity="0.75"
             />
 
-            {/* Emblema / Marca CUPET en el centro del tanque */}
-            <g transform="translate(119, 71)">
-              <rect
-                x="0"
-                y="0"
-                width="106"
-                height="42"
-                rx="6"
-                fill="#ffffff"
-                fillOpacity="0.92"
-                stroke="#1e3a5f"
-                strokeWidth="1.5"
-              />
-              <rect x="2" y="2" width="102" height="5" rx="2" fill="#dc2626" />
-              <rect x="2" y="7" width="102" height="3" fill="#eab308" />
-              <text
-                x="53"
-                y="29"
-                textAnchor="middle"
-                fill="#1e3a5f"
-                fontSize="18"
-                fontWeight="800"
-                fontFamily="system-ui, -apple-system, sans-serif"
-                letterSpacing="2"
-              >
-                CUPET
-              </text>
-              <text
-                x="53"
-                y="38"
-                textAnchor="middle"
-                fill="#475569"
-                fontSize="6.5"
-                fontWeight="700"
-                fontFamily="system-ui, -apple-system, sans-serif"
-                letterSpacing="1.2"
-              >
-                DIÉSEL · 10,000 L
-              </text>
-            </g>
+            {/* Logo oficial CUPET centrado sobre el tanque con esquinas redondeadas */}
+            <image
+              href="/assets/aistudio/images_59e6220c.png"
+              x="127"
+              y="62"
+              width="90"
+              height="62"
+              opacity="0.85"
+              clipPath="url(#cupet-logo-rounded)"
+              preserveAspectRatio="xMidYMid slice"
+            />
 
             {/* Contorno limpio del tanque */}
             <rect
@@ -309,30 +291,38 @@ export function CupetFuelTankWidget({
           </svg>
         </div>
 
-        {/* Únicos datos junto al tanque: Nivel en tanque, porcentaje y litros */}
-        <div className="flex w-full max-w-[260px] flex-col items-center rounded-xl border border-slate-200 bg-slate-50/80 px-6 py-4 text-center">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <Droplets className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
-            Nivel en tanque
-          </span>
-          <span
-            className={`mt-1 font-mono text-4xl font-bold tracking-tight tabular-nums ${
-              !hasData
-                ? 'text-slate-400'
-                : isBelowReserve
-                  ? 'text-red-700'
-                  : isLowLevel
-                    ? 'text-amber-700'
+        {/* Parte inferior del tanque: litros en existencia y cobertura estimada en horas */}
+        <div className="grid w-full max-w-[320px] grid-cols-2 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/80 text-center">
+          <div className="flex flex-col items-center justify-center px-4 py-3">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+              <Droplets className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              Nivel en tanque
+            </span>
+            <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
+              {hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos'}
+            </p>
+          </div>
+
+          <div className="flex flex-col items-center justify-center px-4 py-3">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+              <Timer className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              Cobertura
+            </span>
+            <p
+              className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                !hasData || coberturaHoras === null
+                  ? 'text-slate-400'
+                  : isBelowReserve
+                    ? 'text-red-700'
                     : 'text-[#1E3A5F]'
-            }`}
-          >
-            {hasData ? `${rawPct.toFixed(1)}%` : '0.0%'}
-          </span>
-          <p className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900">
-            {hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos'}
-          </p>
+              }`}
+            >
+              {formattedCoverageHours}
+            </p>
+          </div>
         </div>
       </div>
     </div>
   );
 }
+
