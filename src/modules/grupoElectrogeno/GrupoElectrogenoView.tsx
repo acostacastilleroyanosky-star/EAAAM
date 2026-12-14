@@ -45,9 +45,11 @@ import type {
   GeneratorOperationRecord,
   GeneratorRecord,
   GeneratorUneMonthlyRecord,
+  OperationTypeConfig,
 } from '../../types/grupoElectrogeno';
 import type { SubmoduleId } from '../../types/navigation';
 import { formatNumber } from '../../utils/numberFormat';
+import { CupetFuelTankWidget } from './components/CupetFuelTankWidget';
 import { GeneratorFormModal } from './components/GeneratorFormModal';
 import { OperationDetailModal } from './components/OperationDetailModal';
 import { OperationFormModal } from './components/OperationFormModal';
@@ -851,6 +853,16 @@ export function GrupoElectrogenoView({
               icon={Calendar}
             />
           </div>
+
+          <CupetFuelTankWidget
+            currentLiters={dashboardStats.ultimaOperacion?.existenciaActual ?? null}
+            lastOperationDate={dashboardStats.ultimaOperacion?.fecha ?? null}
+            lastOperationType={dashboardStats.ultimaOperacion?.tipoOperacion ?? null}
+            generatorCode={activeGenerator.idgee}
+            generatorLocation={activeGenerator.entidadObjetivo}
+            minReserveLiters={reservaMinimaLitros}
+            maxCapacityLiters={10000}
+          />
 
           {dashboardStats.alertasHorarioCount > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">

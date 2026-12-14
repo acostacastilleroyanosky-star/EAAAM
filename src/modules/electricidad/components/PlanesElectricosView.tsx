@@ -1,24 +1,6 @@
 import { useState, useMemo } from 'react';
-import {
-  CalendarRange,
-  ClipboardList,
-  FileSpreadsheet,
-  CheckCircle2,
-  AlertTriangle,
-  Save,
-  Loader2,
-  Trash2,
-  Eye,
-  Plus,
-  Edit2,
-  PlusCircle,
-  Pencil,
-} from 'lucide-react';
+import { Loader2, Trash2, Eye, PlusCircle, Pencil, CalendarRange, ClipboardList, FileSpreadsheet, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import {
-  PRESET_DESGLOSES_MENSUALES,
-  PRESET_PLANES_MENSUALES_ENE_OCT,
-} from '../../../data/electricidadPlanesPreset';
 import {
   computeElectricidadPlanReconciliation,
   getDaysInMonth,
@@ -41,7 +23,6 @@ interface PlanesElectricosViewProps {
     monthlyPlan: ElectricidadPlanMensualRecord;
     serviceAllocations: ElectricidadPlanServicioRecord[];
   }) => Promise<boolean>;
-  onSaveMonthlyPlansBulk: (plans: ElectricidadPlanMensualRecord[]) => Promise<boolean>;
   onDeletePlanMonth: (
     planMensualId: string,
     serviceIdsToDelete: string[],
@@ -58,18 +39,18 @@ interface PlanesElectricosViewProps {
 }
 
 const MONTHS_LIST = [
-  { month: 1, label: 'Enero', defaultAssigned: 225000 },
-  { month: 2, label: 'Febrero', defaultAssigned: 176581 },
-  { month: 3, label: 'Marzo', defaultAssigned: 172500 },
-  { month: 4, label: 'Abril', defaultAssigned: 172500 },
-  { month: 5, label: 'Mayo', defaultAssigned: 140000 },
-  { month: 6, label: 'Junio', defaultAssigned: 144677 },
-  { month: 7, label: 'Julio', defaultAssigned: 140000 },
-  { month: 8, label: 'Agosto', defaultAssigned: 161000 },
-  { month: 9, label: 'Septiembre', defaultAssigned: 120000 },
-  { month: 10, label: 'Octubre', defaultAssigned: 120000 },
-  { month: 11, label: 'Noviembre', defaultAssigned: 0 },
-  { month: 12, label: 'Diciembre', defaultAssigned: 0 },
+  { month: 1, label: 'Enero' },
+  { month: 2, label: 'Febrero' },
+  { month: 3, label: 'Marzo' },
+  { month: 4, label: 'Abril' },
+  { month: 5, label: 'Mayo' },
+  { month: 6, label: 'Junio' },
+  { month: 7, label: 'Julio' },
+  { month: 8, label: 'Agosto' },
+  { month: 9, label: 'Septiembre' },
+  { month: 10, label: 'Octubre' },
+  { month: 11, label: 'Noviembre' },
+  { month: 12, label: 'Diciembre' },
 ];
 
 export function PlanesElectricosView({
@@ -79,7 +60,6 @@ export function PlanesElectricosView({
   readOnly = false,
   currentUserLabel,
   onSavePlanMonth,
-  onSaveMonthlyPlansBulk,
   onDeletePlanMonth,
   onGoToBitacora,
   onGoToAutolecturas,
@@ -87,16 +67,17 @@ export function PlanesElectricosView({
   onNotify,
 }: PlanesElectricosViewProps) {
   const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth() + 1;
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
-  const [expandedMonths, setExpandedMonths] = useState<Record<number, boolean>>({ 1: true });
-  const [savingMonthKey, setSavingMonthKey] = useState<string | null>(null);
-  const [savingBulk, setSavingBulk] = useState<boolean>(false);
+  const [expandedMonths, setExpandedMonths] = useState<Record<number, boolean>>(() => ({
+    [currentMonth]: true,
+  }));
   const [deleteTarget, setDeleteTarget] = useState<ElectricidadPlanMensualRecord | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
 
   // Modal para añadir/editar servicio individual
   const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
-  const [editMonth, setEditMonth] = useState<number>(1);
+  const [editMonth, setEditMonth] = useState<number>(currentMonth);
   const [editServicioId, setEditServicioId] = useState<string>('');
   const [editPlanDia, setEditPlanDia] = useState<string>('');
   const [editPlanPico, setEditPlanPico] = useState<string>('');
@@ -105,7 +86,7 @@ export function PlanesElectricosView({
 
   // Modal para editar el Total Asignado del Mes
   const [editMonthModalOpen, setEditMonthModalOpen] = useState<boolean>(false);
-  const [targetMonthForEdit, setTargetMonthForEdit] = useState<number>(1);
+  const [targetMonthForEdit, setTargetMonthForEdit] = useState<number>(currentMonth);
   const [targetMonthAssignedInput, setTargetMonthAssignedInput] = useState<string>('');
   const [savingMonthTotal, setSavingMonthTotal] = useState<boolean>(false);
 
@@ -221,13 +202,7 @@ export function PlanesElectricosView({
         monthlyPlans.find((p) => p.year === selectedYear && p.month === editMonth) ?? null;
       const planMensualId = existingMonthly?.id || `eplan-${selectedYear}-${monthPadded}`;
 
-      const defaultTotal = MONTHS_LIST.find((m) => m.month === editMonth)?.defaultAssigned ?? 0;
-      const presetMonthData = PRESET_DESGLOSES_MENSUALES[editMonth];
-      const assigned = existingMonthly
-        ? existingMonthly.planMensualAsignado
-        : presetMonthData
-          ? presetMonthData.planMensualAsignado
-          : defaultTotal || 100000;
+      const assigned = existingMonthly ? existingMonthly.planMensualAsignado : 0;
 
       const monthlyPlan: ElectricidadPlanMensualRecord = {
         id: planMensualId,
@@ -292,136 +267,6 @@ export function PlanesElectricosView({
       }
     } finally {
       setSavingService(false);
-    }
-  };
-
-  const handleRegisterPresetMonth = async (month: number) => {
-    if (readOnly || savingMonthKey) return;
-    const presetMonthData = PRESET_DESGLOSES_MENSUALES[month];
-    const defaultTotal = MONTHS_LIST.find((m) => m.month === month)?.defaultAssigned ?? 0;
-    const assigned = presetMonthData ? presetMonthData.planMensualAsignado : defaultTotal;
-
-    if (assigned <= 0) {
-      onNotify(
-        'Plan mensual requerido',
-        `No hay un total predefinido para ${MONTHS_LIST.find((m) => m.month === month)?.label}. Configura el total primero.`,
-        'warning'
-      );
-      return;
-    }
-
-    setSavingMonthKey(`month-${month}`);
-    try {
-      const nowIso = new Date().toISOString();
-      const cleanUser = currentUserLabel.trim() || 'Usuario EAAAM';
-      const monthPadded = String(month).padStart(2, '0');
-      const existingMonthly =
-        monthlyPlans.find((p) => p.year === selectedYear && p.month === month) ?? null;
-      const planMensualId = existingMonthly?.id || `eplan-${selectedYear}-${monthPadded}`;
-
-      const monthlyPlan: ElectricidadPlanMensualRecord = {
-        id: planMensualId,
-        year: selectedYear,
-        month,
-        planMensualAsignado: assigned,
-        organismo: existingMonthly?.organismo || 'Organismo Superior',
-        observaciones: existingMonthly?.observaciones || '',
-        createdAt: existingMonthly?.createdAt || nowIso,
-        createdBy: existingMonthly?.createdBy || cleanUser,
-        updatedAt: nowIso,
-        updatedBy: cleanUser,
-      };
-
-      const presetItemsMap = new Map<string, { planDia: number; planPico: number }>();
-      if (presetMonthData) {
-        presetMonthData.items.forEach((item) => {
-          const match = services.find(
-            (s) => s.nombreServicio.trim().toLowerCase() === item.servicioNombre.trim().toLowerCase()
-          );
-          if (match) {
-            presetItemsMap.set(match.id, { planDia: item.planDia, planPico: item.planPico });
-          }
-        });
-      }
-
-      const serviceAllocations: ElectricidadPlanServicioRecord[] = services.map((svc) => {
-        const alloc = presetItemsMap.get(svc.id) ?? { planDia: 0, planPico: 0 };
-        const prevSvc = servicePlans.find(
-          (sp) => sp.planMensualId === planMensualId && sp.servicioId === svc.id
-        );
-        return {
-          id: `eplansvc-${selectedYear}-${monthPadded}-${svc.id}`,
-          planMensualId,
-          servicioId: svc.id,
-          year: selectedYear,
-          month,
-          planDia: alloc.planDia,
-          planPico: alloc.planPico,
-          planTotal: round2(alloc.planDia + alloc.planPico),
-          observaciones: prevSvc?.observaciones ?? '',
-          updatedAt: nowIso,
-          updatedBy: cleanUser,
-        };
-      });
-
-      const ok = await onSavePlanMonth({ monthlyPlan, serviceAllocations });
-      if (ok) {
-        onNotify(
-          `Plan de ${MONTHS_LIST.find((m) => m.month === month)?.label} registrado`,
-          `Se guardó correctamente en Firestore el plan y su desglose para ${services.length} servicios.`,
-          'success'
-        );
-        setExpandedMonths((prev) => ({ ...prev, [month]: true }));
-      }
-    } finally {
-      setSavingMonthKey(null);
-    }
-  };
-
-  const handleRegisterAllRemaining = async () => {
-    if (readOnly || savingBulk) return;
-    setSavingBulk(true);
-    try {
-      const nowIso = new Date().toISOString();
-      const cleanUser = currentUserLabel.trim() || 'Usuario EAAAM';
-      const recordsToSave: ElectricidadPlanMensualRecord[] = [];
-
-      for (const mInfo of MONTHS_LIST) {
-        const existing = monthlyPlans.find(
-          (p) => p.year === selectedYear && p.month === mInfo.month
-        );
-        if (!existing && mInfo.defaultAssigned > 0) {
-          const monthPadded = String(mInfo.month).padStart(2, '0');
-          recordsToSave.push({
-            id: `eplan-${selectedYear}-${monthPadded}`,
-            year: selectedYear,
-            month: mInfo.month,
-            planMensualAsignado: mInfo.defaultAssigned,
-            organismo: 'Organismo Superior',
-            observaciones: '',
-            createdAt: nowIso,
-            createdBy: cleanUser,
-            updatedAt: nowIso,
-            updatedBy: cleanUser,
-          });
-        }
-      }
-
-      if (recordsToSave.length === 0) {
-        onNotify('Sin planes pendientes', 'Todos los meses con totales asignados ya están registrados.', 'info');
-        return;
-      }
-
-      const ok = await onSaveMonthlyPlansBulk(recordsToSave);
-      if (ok) {
-        onNotify(
-          'Planes registrados',
-          `Se registraron ${recordsToSave.length} meses pendientes en ${selectedYear}.`,
-          'success'
-        );
-      }
-    } finally {
-      setSavingBulk(false);
     }
   };
 
@@ -508,18 +353,6 @@ export function PlanesElectricosView({
               Estado de registro y cuadre del plan asignado frente al desglose total de servicios.
             </p>
           </div>
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={savingBulk}
-              onClick={() => void handleRegisterAllRemaining()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
-            >
-              {savingBulk && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              Registrar meses pendientes
-            </button>
-          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -540,14 +373,11 @@ export function PlanesElectricosView({
                 const itemsForMonth = servicePlans.filter(
                   (sp) => sp.year === selectedYear && sp.month === mInfo.month
                 );
-                const assigned = monthlyRecord
-                  ? monthlyRecord.planMensualAsignado
-                  : mInfo.defaultAssigned;
+                const assigned = monthlyRecord ? monthlyRecord.planMensualAsignado : 0;
                 const sumTotal = itemsForMonth.reduce((acc, curr) => acc + curr.planTotal, 0);
                 const isRegistered = Boolean(monthlyRecord && assigned > 0);
                 const isBalanced =
                   isRegistered && Math.abs(assigned - sumTotal) <= 0.01 && itemsForMonth.length > 0;
-                const isSaving = savingMonthKey === `month-${mInfo.month}`;
                 const isOpen = Boolean(expandedMonths[mInfo.month]);
 
                 return (
@@ -607,19 +437,6 @@ export function PlanesElectricosView({
                             <Pencil className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
                           </button>
                         )}
-
-                        {/* Botón Registrar Plan Asignado con símbolo de + */}
-                        {!isRegistered && !readOnly && (
-                          <button
-                            type="button"
-                            title={`Registrar plan de ${mInfo.label}`}
-                            disabled={isSaving}
-                            onClick={() => void handleRegisterPresetMonth(mInfo.month)}
-                            className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors"
-                          >
-                            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />}
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -642,9 +459,7 @@ export function PlanesElectricosView({
 
           const monthlyRecord =
             monthlyPlans.find((p) => p.year === selectedYear && p.month === mInfo.month) ?? null;
-          const assignedVal = monthlyRecord
-            ? monthlyRecord.planMensualAsignado
-            : mInfo.defaultAssigned;
+          const assignedVal = monthlyRecord ? monthlyRecord.planMensualAsignado : 0;
 
           const existingServiceRows = servicePlans.filter(
             (sp) => sp.year === selectedYear && sp.month === mInfo.month
@@ -652,8 +467,6 @@ export function PlanesElectricosView({
 
           const serviceMap = new Map<string, ElectricidadPlanServicioRecord>();
           existingServiceRows.forEach((r) => serviceMap.set(r.servicioId, r));
-
-          const presetData = PRESET_DESGLOSES_MENSUALES[mInfo.month];
 
           const rowsToDisplay = services.map((svc) => {
             const saved = serviceMap.get(svc.id);
@@ -667,22 +480,6 @@ export function PlanesElectricosView({
                 observaciones: saved.observaciones,
               };
             }
-            if (presetData) {
-              const matchPreset = presetData.items.find(
-                (item) =>
-                  item.servicioNombre.trim().toLowerCase() === svc.nombreServicio.trim().toLowerCase()
-              );
-              if (matchPreset) {
-                return {
-                  servicio: svc,
-                  hasSaved: false,
-                  planDia: matchPreset.planDia,
-                  planPico: matchPreset.planPico,
-                  planTotal: matchPreset.planTotal,
-                  observaciones: '',
-                };
-              }
-            }
             return {
               servicio: svc,
               hasSaved: false,
@@ -695,7 +492,6 @@ export function PlanesElectricosView({
 
           const rec = computeElectricidadPlanReconciliation(assignedVal, rowsToDisplay);
           const isRegistered = Boolean(monthlyRecord && assignedVal > 0);
-          const isSaving = savingMonthKey === `month-${mInfo.month}`;
           const daysInMonthCount = getDaysInMonth(selectedYear, mInfo.month);
 
           return (
@@ -716,7 +512,7 @@ export function PlanesElectricosView({
                       </span>
                     ) : (
                       <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                        No registrado (sugerencia predefinida)
+                        Sin plan asignado
                       </span>
                     )}
                   </div>
@@ -726,16 +522,14 @@ export function PlanesElectricosView({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {!isRegistered && !readOnly && (
+                  {!readOnly && (
                     <button
                       type="button"
-                      disabled={isSaving}
-                      onClick={() => void handleRegisterPresetMonth(mInfo.month)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+                      onClick={() => handleOpenEditMonthTotal(mInfo.month, assignedVal)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
-                      {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <Save className="h-3.5 w-3.5" />
-                      Insertar / Registrar plan de {mInfo.label}
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Definir plan del mes
                     </button>
                   )}
                   {isRegistered && !readOnly && monthlyRecord && (
@@ -814,7 +608,7 @@ export function PlanesElectricosView({
                             >
                               {hasSaved ? (
                                 <>
-                                  <Edit2 className="h-3 w-3" /> Editar
+                                  <Pencil className="h-3 w-3" /> Editar
                                 </>
                               ) : (
                                 <>

@@ -302,8 +302,10 @@ export function BitacoraElectricaView({
     return Array.from(years).sort().reverse();
   }, [readings, activeServiceId]);
 
-  const [yearFilter, setYearFilter] = useState('all');
-  const [monthFilter, setMonthFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState(() => String(new Date().getFullYear()));
+  const [monthFilter, setMonthFilter] = useState(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [dateSearch, setDateSearch] = useState('');

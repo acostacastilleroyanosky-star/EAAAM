@@ -24,7 +24,6 @@ import {
   deleteAutolecturaDb,
   deleteAutolecturasBatchDb,
   deleteElectricidadPlanMensualDb,
-  saveElectricidadMonthlyPlansBulkDb,
   saveElectricidadPlanMensualBatchDb,
   upsertAutolecturaDb,
   upsertAutolecturasBatchDb,
@@ -169,15 +168,19 @@ export function ElectricidadView({
   const [dashMunicipio, setDashMunicipio] = useState('todos');
   const [dashServiceId, setDashServiceId] = useState('todos');
   const [dashYear, setDashYear] = useState(() => String(new Date().getFullYear()));
-  const [dashMonth, setDashMonth] = useState('all');
+  const [dashMonth, setDashMonth] = useState(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
 
   // ==========================================================
   // ESTADO SECCIÓN AUTOLECTURAS
   // ==========================================================
   const [autoMunicipio, setAutoMunicipio] = useState('todos');
   const [autoRuta, setAutoRuta] = useState('todos');
-  const [autoYear, setAutoYear] = useState('all');
-  const [autoMonth, setAutoMonth] = useState('all');
+  const [autoYear, setAutoYear] = useState(() => String(new Date().getFullYear()));
+  const [autoMonth, setAutoMonth] = useState(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
 
   const [formState, setFormState] = useState<{
     open: boolean;
@@ -200,7 +203,9 @@ export function ElectricidadView({
   // ==========================================================
   const [histServiceId, setHistServiceId] = useState<string>(() => services[0]?.id ?? 'todos');
   const [histYear, setHistYear] = useState<string>(() => String(new Date().getFullYear()));
-  const [histMonth, setHistMonth] = useState<string>('all');
+  const [histMonth, setHistMonth] = useState<string>(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [compareBaseId, setCompareBaseId] = useState<string>('');
   const [compareTargetId, setCompareTargetId] = useState<string>('');
 
@@ -214,7 +219,9 @@ export function ElectricidadView({
   const [repRuta, setRepRuta] = useState('todos');
   const [repServiceId, setRepServiceId] = useState<string>(() => services[0]?.id ?? '');
   const [repYear, setRepYear] = useState(() => String(new Date().getFullYear()));
-  const [repMonth, setRepMonth] = useState('all');
+  const [repMonth, setRepMonth] = useState(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [repPeriodA, setRepPeriodA] = useState(() => {
     const d = new Date();
     d.setMonth(d.getMonth() - 1);
@@ -549,30 +556,6 @@ export function ElectricidadView({
       onNotify(
         'Error al eliminar plan en Firebase',
         formatReadableFirebaseError(err, 'No se pudo eliminar el plan mensual.'),
-        'error'
-      );
-      return false;
-    }
-  };
-
-  const handleSaveElectricidadMonthlyPlansBulk = async (
-    plans: ElectricidadPlanMensualRecord[]
-  ): Promise<boolean> => {
-    try {
-      const savedList = await saveElectricidadMonthlyPlansBulkDb(plans);
-      const savedIds = new Set(savedList.map((p) => p.id));
-      setElectricidadPlanes((prev) => ({
-        ...prev,
-        monthlyPlans: [
-          ...prev.monthlyPlans.filter((p) => !savedIds.has(p.id)),
-          ...savedList,
-        ].sort((a, b) => b.year - a.year || b.month - a.month),
-      }));
-      return true;
-    } catch (err) {
-      onNotify(
-        'Error al guardar planes en Firebase',
-        formatReadableFirebaseError(err, 'No se pudieron registrar los planes mensuales.'),
         'error'
       );
       return false;
@@ -1175,7 +1158,6 @@ export function ElectricidadView({
           readOnly={readOnly}
           currentUserLabel={currentUserLabel}
           onSavePlanMonth={handleSaveElectricidadPlan}
-          onSaveMonthlyPlansBulk={handleSaveElectricidadMonthlyPlansBulk}
           onDeletePlanMonth={handleDeleteElectricidadPlan}
           onGoToBitacora={() => onSelectSubmodule('bitacora_electrica')}
           onGoToAutolecturas={() => onSelectSubmodule('autolecturas')}

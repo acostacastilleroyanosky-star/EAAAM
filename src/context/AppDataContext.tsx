@@ -136,7 +136,7 @@ export function AppDataProvider({
   );
   const [geeFilter, setGeeFilter] = useState<GeePeriodFilter>(() => ({
     year: new Date().getFullYear(),
-    month: 'all',
+    month: new Date().getMonth() + 1,
     dateFrom: '',
     dateTo: '',
   }));
@@ -147,7 +147,7 @@ export function AppDataProvider({
   const [distribucionesFilter, setDistribucionesFilter] = useState<DistribucionesPeriodFilter>(
     () => ({
       year: new Date().getFullYear(),
-      month: 'all',
+      month: new Date().getMonth() + 1,
       fecha: new Date().toISOString().slice(0, 10),
     })
   );

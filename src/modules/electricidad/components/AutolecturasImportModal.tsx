@@ -3,14 +3,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
-  Sparkles,
   Upload,
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import {
-  MATIENZO_2026_CSV,
-  MATIENZO_SERVICE_NAME_HINT,
-} from '../../../data/matienzoReadingsSeed';
 import {
   buildAutolecturasImportPreview,
   type ImportConflictMode,
@@ -30,17 +25,6 @@ interface AutolecturasImportModalProps {
   ) => Promise<void>;
 }
 
-function findMatienzoServiceId(services: ServicioElectricoRecord[]): string {
-  const exact = services.find(
-    (s) => s.nombreServicio.trim().toLowerCase() === MATIENZO_SERVICE_NAME_HINT.toLowerCase()
-  );
-  if (exact) return exact.id;
-  const partial = services.find((s) =>
-    s.nombreServicio.toLowerCase().includes('matienzo')
-  );
-  return partial?.id ?? '';
-}
-
 export function AutolecturasImportModal({
   open,
   services,
@@ -54,16 +38,14 @@ export function AutolecturasImportModal({
   const [observaciones, setObservaciones] = useState('Importación CSV / Excel');
   const [submitting, setSubmitting] = useState(false);
 
-  const matienzoServiceId = useMemo(() => findMatienzoServiceId(services), [services]);
-
   useEffect(() => {
     if (!open) return;
-    setServicioId(matienzoServiceId || services[0]?.id || '');
+    setServicioId(services[0]?.id || '');
     setRawText('');
     setConflictMode('skip');
     setObservaciones('Importación CSV / Excel');
     setSubmitting(false);
-  }, [open, matienzoServiceId, services]);
+  }, [open, services]);
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === servicioId) ?? null,
@@ -93,15 +75,6 @@ export function AutolecturasImportModal({
       setRawText(String(reader.result ?? ''));
     };
     reader.readAsText(file, 'utf-8');
-  };
-
-  const handleLoadMatienzoPreset = () => {
-    if (matienzoServiceId) {
-      setServicioId(matienzoServiceId);
-    }
-    setConflictMode('skip');
-    setObservaciones('Historial Matienzo 1 y 2 (Excel 2026)');
-    setRawText(MATIENZO_2026_CSV);
   };
 
   const handleSubmit = async () => {
@@ -152,27 +125,6 @@ export function AutolecturasImportModal({
       }
     >
       <div className="space-y-4">
-        {/* Lote preparado para Matienzo 1 y 2 */}
-        <div className="flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5 text-xs">
-            <p className="flex items-center gap-1.5 font-semibold text-[#162B49]">
-              <Sparkles className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-              Lote preparado: Matienzo 1 y 2 (01-01-26 al 01-10-26)
-            </p>
-            <p className="text-[11px] text-slate-600">
-              274 lecturas válidas listas para cargar; omite filas vacías (29-02 y octubre–diciembre) y respeta fechas ya registradas.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleLoadMatienzoPreset}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            Cargar Matienzo 1 y 2
-          </button>
-        </div>
 
         {/* Selector de servicio y modo de conflicto */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

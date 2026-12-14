@@ -6,7 +6,6 @@ import type {
   ElectricidadPlanMensualRecord,
   ElectricidadPlanServicioRecord,
 } from '../../../types/electricidad';
-import { PRESET_PLANES_MENSUALES_ENE_OCT } from '../../../data/electricidadPlanesPreset';
 import { computeServiceReadingChain } from '../../../services/electricidadEngine';
 import { formatNumber } from '../../../utils/numberFormat';
 
@@ -45,7 +44,9 @@ export function ElectricidadDashboardCharts({
   dashServiceId,
 }: ElectricidadDashboardChartsProps) {
   // Segmentación específica para la segunda gráfica (mes seleccionado)
-  const [chart2Month, setChart2Month] = useState<string>('01');
+  const [chart2Month, setChart2Month] = useState<string>(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [chart2Municipio, setChart2Municipio] = useState<string>('todos');
 
   const yearNum = dashYear === 'all' ? new Date().getFullYear() : Number(dashYear) || new Date().getFullYear();
@@ -79,11 +80,6 @@ export function ElectricidadDashboardCharts({
   // Precalcular mapa de planes mensuales asignados (columna "Plan Asignado" de Resumen anual)
   const monthlyAssignedPlanMap = useMemo(() => {
     const map = new Map<number, number>();
-    if (yearNum === 2026) {
-      for (const preset of PRESET_PLANES_MENSUALES_ENE_OCT) {
-        map.set(preset.month, preset.planMensualAsignado);
-      }
-    }
     for (const mp of monthlyPlans) {
       if (mp.year === yearNum) {
         map.set(mp.month, mp.planMensualAsignado);

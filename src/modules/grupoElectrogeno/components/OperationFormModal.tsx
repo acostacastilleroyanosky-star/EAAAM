@@ -276,7 +276,7 @@ export function OperationFormModal({
           </div>
         )}
 
-        {/* Bloque 1: Fecha, Tipo y Horario */}
+        {/* Bloque 1: Fecha, Tipo, Hora inicial y Hora final en un solo renglón */}
         <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
           <h3 className="text-xs font-semibold text-slate-900">1. Datos de arranque y horario</h3>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -321,36 +321,22 @@ export function OperationFormModal({
             </div>
 
             <div>
-              <div className="flex items-center justify-between gap-1">
-                <label className="block text-[11px] font-medium text-slate-600">
-                  Hora final {autoSyncHoraFinal ? '(automática)' : ''}
-                </label>
-                {!autoSyncHoraFinal && horaInicial.trim() !== '' && (
-                  <button
-                    type="button"
-                    onClick={() => setAutoSyncHoraFinal(true)}
-                    className="text-[10px] font-medium text-blue-700 hover:underline"
-                  >
-                    Sincronizar
-                  </button>
-                )}
-              </div>
+              <label className="block text-[11px] font-medium text-slate-600">
+                Hora final (auto)
+              </label>
               <input
                 type="time"
+                readOnly
+                disabled
                 value={horaFinal}
-                onChange={(e) => {
-                  setAutoSyncHoraFinal(false);
-                  setHoraFinal(e.target.value);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 font-mono text-xs text-slate-600 cursor-not-allowed select-none"
+                title="Se completa automáticamente según los horómetros"
               />
             </div>
           </div>
-          {autoSyncHoraFinal && (
-            <p className="mt-2 text-[11px] text-slate-500">
-              Al indicar la hora inicial y los horómetros, la hora final se calcula automáticamente según el tiempo trabajado.
-            </p>
-          )}
+          <p className="mt-2 text-[11px] text-slate-500">
+            La hora final se calcula automáticamente en relación con los horómetros y la hora inicial.
+          </p>
           {timeLiveEval.cruzaMedianoche && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-600">
               <Info className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
@@ -359,27 +345,20 @@ export function OperationFormModal({
           )}
         </section>
 
-        {/* Bloque 2: Horómetros */}
+        {/* Bloque 2: Horómetros, Combustible consumido y combustible abastecido en un solo renglón */}
         <section className="rounded-lg border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-slate-900">2. Lecturas del horómetro</h3>
+            <h3 className="text-xs font-semibold text-slate-900">2. Horómetros y combustible</h3>
             <span className="font-mono text-xs font-semibold tabular-nums text-[#1E3A5F]">
-              Tiempo trabajado calculado: {formatNumber(timeLiveEval.tiempoTrabajado)} h
+              Tiempo trabajado: {formatNumber(timeLiveEval.tiempoTrabajado)} h
             </span>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <label className="block text-[11px] font-medium text-slate-600">
-                  Horómetro inicial (h) *
-                </label>
-                {!isEdit && (
-                  <span className="font-mono text-[10px] text-slate-500 tabular-nums">
-                    Últ. final: {formatNumber(lastHorometer)} h
-                  </span>
-                )}
-              </div>
+              <label className="block text-[11px] font-medium text-slate-600">
+                Horómetro inicial (h) *
+              </label>
               <input
                 type="number"
                 step="0.01"
@@ -405,6 +384,36 @@ export function OperationFormModal({
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 tabular-nums focus:border-blue-600 focus:outline-none"
               />
             </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600">
+                Combustible consumido (L) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={combustibleConsumido}
+                onChange={(e) => setCombustibleConsumido(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600">
+                Combustible abastecido (L) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={combustibleAbastecido}
+                onChange={(e) => setCombustibleAbastecido(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </div>
           </div>
 
           {timeLiveEval.hasTimeMismatchWarning && timeLiveEval.timeMismatchMessage && (
@@ -418,16 +427,11 @@ export function OperationFormModal({
           )}
         </section>
 
-        {/* Bloque 3: Combustible, Existencia Inicial (si es primer registro) y Cálculos */}
+        {/* Bloque 3: Existencia Inicial (si es primer registro) y Balance de Tanque */}
         <section className="rounded-lg border border-slate-200 bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-slate-900">
-              3. Combustible, energía y balance de tanque
-            </h3>
-            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-              Coeficiente aplicado: {formatNumber(appliedCoef)}
-            </span>
-          </div>
+          <h3 className="text-xs font-semibold text-slate-900">
+            3. Balance de tanque y energía generada
+          </h3>
 
           {validationPreview.isCandidateFirstChronological && (
             <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 p-3.5">

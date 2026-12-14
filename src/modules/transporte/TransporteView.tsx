@@ -165,9 +165,14 @@ export function TransporteView({
                 ))}
               </div>
               <input
+                key={periodMode}
                 type={periodMode === 'mes' ? 'month' : 'date'}
                 aria-label="Seleccionar período"
-                defaultValue={periodMode === 'mes' ? '2026-11' : '2026-11-16'}
+                defaultValue={
+                  periodMode === 'mes'
+                    ? new Date().toISOString().slice(0, 7)
+                    : new Date().toISOString().slice(0, 10)
+                }
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700"
               />
             </div>

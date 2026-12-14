@@ -377,7 +377,9 @@ export function CombustibleView({
   // ==========================================================
   const [subCardId, setSubCardId] = useState<string>(() => catalogs.tarjetas[0]?.id ?? '');
   const [subCardYear, setSubCardYear] = useState<string>(() => String(new Date().getFullYear()));
-  const [subCardMonth, setSubCardMonth] = useState<string>('all');
+  const [subCardMonth, setSubCardMonth] = useState<string>(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
 
   const activeSubCard = useMemo(
     () => cardById.get(subCardId) ?? catalogs.tarjetas[0],
@@ -417,7 +419,9 @@ export function CombustibleView({
   );
 
   const [finYear, setFinYear] = useState<string>(() => String(new Date().getFullYear()));
-  const [finMonth, setFinMonth] = useState<string>('all');
+  const [finMonth, setFinMonth] = useState<string>(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [finModalState, setFinModalState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -527,7 +531,9 @@ export function CombustibleView({
   // ESTADO SECCIÓN 4: RESUMEN DE COMBUSTIBLE
   // ==========================================================
   const [resYear, setResYear] = useState<string>(() => String(new Date().getFullYear()));
-  const [resMonth, setResMonth] = useState<string>('all');
+  const [resMonth, setResMonth] = useState<string>(() =>
+    String(new Date().getMonth() + 1).padStart(2, '0')
+  );
   const [resFuelId, setResFuelId] = useState<string>('todos');
 
   const resumenData = useMemo(() => {
