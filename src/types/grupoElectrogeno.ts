@@ -107,6 +107,7 @@ export interface MonthlyCumulativeRow {
   combustibleConsumido: number;
   indiceConsumoReal: number | null;
   combustibleCertificadoUne: number;
+  energiaGenerada: number;
   combustibleAbastecido: number;
   operacionesCount: number;
 }
@@ -120,6 +121,7 @@ export interface CumulativeSummaryResult {
     combustibleConsumido: number;
     indiceConsumoReal: number | null;
     combustibleCertificadoUne: number;
+    energiaGenerada: number;
     combustibleAbastecido: number;
     operacionesCount: number;
   };

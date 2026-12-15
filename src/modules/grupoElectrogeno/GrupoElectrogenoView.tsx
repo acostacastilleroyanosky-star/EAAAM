@@ -4,12 +4,13 @@ import {
   AlertTriangle,
   BatteryCharging,
   Clock,
+  FileSpreadsheet,
+  FileText,
   Fuel,
   Gauge,
   History,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   ShieldCheck,
   X,
@@ -34,7 +35,6 @@ import {
   upsertGeneratorOperationDb,
   upsertGeneratorDb,
   upsertOperationTypeDb,
-  upsertUneMonthlyDb,
 } from '../../services/operativosRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
@@ -42,7 +42,6 @@ import type {
   ComputedGeneratorOperation,
   GeneratorOperationRecord,
   GeneratorRecord,
-  GeneratorUneMonthlyRecord,
   OperationTypeConfig,
 } from '../../types/grupoElectrogeno';
 import type { SubmoduleId } from '../../types/navigation';
@@ -51,6 +50,7 @@ import { CupetFuelTankWidget } from './components/CupetFuelTankWidget';
 import { GeneratorFormModal } from './components/GeneratorFormModal';
 import { OperationDetailModal } from './components/OperationDetailModal';
 import { OperationFormModal } from './components/OperationFormModal';
+import { exportAnexo1Excel, exportAnexo1Pdf } from './utils/exportAnexo1';
 
 type GeeSubId =
   | 'gee_panel'
@@ -172,6 +172,9 @@ export function GrupoElectrogenoView({
   // Nuevo tipo de operación opcional
   const [newOpCode, setNewOpCode] = useState('');
   const [newOpDesc, setNewOpDesc] = useState('');
+
+  // Observaciones editables en blanco para el Reporte ANEXO 1
+  const [reportObservaciones, setReportObservaciones] = useState<Record<string, string>>({});
 
   const activeGenerator = useMemo(
     () => generators.find((g) => g.id === selectedGeneratorId) ?? generators[0],
@@ -518,56 +521,6 @@ export function GrupoElectrogenoView({
     setNewOpCode('');
     setNewOpDesc('');
     onNotify('Tipo de operación agregado', `Código "${cleanCode}" disponible en formularios.`, 'success');
-  };
-
-  // Handler Combustible Certificado por la UNE (Resumen Acumulativo)
-  const handleUpdateUneValue = (month: number, rawValue: string) => {
-    if (!activeGenerator) return;
-    const numeric = rawValue.trim() === '' ? 0 : Number(rawValue);
-    if (!Number.isFinite(numeric) || numeric < 0) return;
-
-    const nowIso = new Date().toISOString();
-    const id = `une-${activeGenerator.id}-${selectedYear}-${month}`;
-    const record: GeneratorUneMonthlyRecord = {
-      id,
-      generatorId: activeGenerator.id,
-      year: selectedYear,
-      month,
-      combustibleCertificadoUne: round2(numeric),
-      updatedAt: nowIso,
-      updatedBy: currentUserLabel,
-    };
-
-    void ensureGeneratorExistsDb(activeGenerator)
-      .then(() => upsertUneMonthlyDb(record))
-      .catch((err) =>
-        onNotify(
-          'Error al guardar UNE en Firebase',
-          formatReadableFirebaseError(err, 'No se pudo guardar el dato mensual UNE.'),
-          'error'
-        )
-      );
-
-    setGrupoElectrogeno((prev) => {
-      const exists = prev.uneMonthly.some(
-        (u) =>
-          u.generatorId === activeGenerator.id &&
-          u.year === selectedYear &&
-          u.month === month
-      );
-
-      const nextList: GeneratorUneMonthlyRecord[] = exists
-        ? prev.uneMonthly.map((u) =>
-            u.generatorId === activeGenerator.id &&
-            u.year === selectedYear &&
-            u.month === month
-              ? record
-              : u
-          )
-        : [...prev.uneMonthly, record];
-
-      return { ...prev, uneMonthly: nextList };
-    });
   };
 
   if (!activeGenerator || !dashboardStats || !cumulativeSummary) {
@@ -1253,7 +1206,7 @@ export function GrupoElectrogenoView({
                 Resumen acumulativo anual · Año {selectedYear}
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                Consolidado de 12 meses basado en operaciones registradas. El campo &quot;Combustible certificado por la UNE&quot; admite captura manual persistente por mes.
+                Consolidado de 12 meses basado en operaciones registradas.
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -1295,9 +1248,7 @@ export function GrupoElectrogenoView({
                     <th className="px-4 py-3 text-right">Horas trabajadas</th>
                     <th className="px-4 py-3 text-right">Combustible consumido</th>
                     <th className="px-4 py-3 text-right">Índice de consumo real</th>
-                    <th className="px-4 py-3 text-right">
-                      Combustible certificado por la UNE
-                    </th>
+                    <th className="px-4 py-3 text-right">Energía generada</th>
                     <th className="px-4 py-3 text-right">Combustible abastecido</th>
                   </tr>
                 </thead>
@@ -1318,21 +1269,8 @@ export function GrupoElectrogenoView({
                           ? formatNumber(row.indiceConsumoReal)
                           : 'No disponible'}
                       </td>
-                      <td className="px-4 py-2 text-right">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          aria-label={`Combustible certificado por la UNE en ${row.monthLabel}`}
-                          value={
-                            row.combustibleCertificadoUne === 0
-                              ? ''
-                              : String(row.combustibleCertificadoUne)
-                          }
-                          placeholder="0.00"
-                          onChange={(e) => handleUpdateUneValue(row.month, e.target.value)}
-                          className="w-32 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-right font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
-                        />
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
+                        {formatNumber(row.energiaGenerada)}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-700">
                         {formatNumber(row.combustibleAbastecido)}
@@ -1354,8 +1292,8 @@ export function GrupoElectrogenoView({
                         ? formatNumber(cumulativeSummary.totals.indiceConsumoReal)
                         : 'No disponible'}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                      {formatNumber(cumulativeSummary.totals.combustibleCertificadoUne)}
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                      {formatNumber(cumulativeSummary.totals.energiaGenerada)}
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-800">
                       {formatNumber(cumulativeSummary.totals.combustibleAbastecido)}
@@ -1373,17 +1311,43 @@ export function GrupoElectrogenoView({
       {/* ===================================================================== */}
       {currentTab === 'gee_reporte' && (
         <div className="space-y-4">
-          {/* Controles compartidos de período/intervalo + impresión en un mismo renglón */}
+          {/* Controles compartidos de período/intervalo + exportación en un mismo renglón */}
           <div className="no-print rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
             {renderSharedPeriodControls(
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
-              >
-                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                Imprimir / PDF (ANEXO 1)
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportAnexo1Excel({
+                      generator: activeGenerator,
+                      periodLabel: activePeriodLabel,
+                      operations: reportOperationsChain,
+                      observacionesById: reportObservaciones,
+                      totals: reportTotals,
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-800 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-600"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exportar Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportAnexo1Pdf({
+                      generator: activeGenerator,
+                      periodLabel: activePeriodLabel,
+                      operations: reportOperationsChain,
+                      observacionesById: reportObservaciones,
+                      totals: reportTotals,
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exportar PDF
+                </button>
+              </div>
             )}
           </div>
 
@@ -1510,8 +1474,23 @@ export function GrupoElectrogenoView({
                         <td className="border border-slate-300 px-2 py-1.5 text-right font-mono tabular-nums">
                           {op.ic !== null ? formatNumber(op.ic) : 'N/D'}
                         </td>
-                        <td className="border border-slate-300 px-2 py-1.5">
-                          {op.observaciones || '—'}
+                        <td className="border border-slate-300 px-1.5 py-1">
+                          <input
+                            type="text"
+                            aria-label={`Observación del registro ${op.fecha} ${op.horaInicial}`}
+                            value={reportObservaciones[op.id] ?? ''}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setReportObservaciones((prev) => ({
+                                ...prev,
+                                [op.id]: nextVal,
+                              }));
+                            }}
+                            className="w-full min-w-[130px] rounded border border-slate-200 bg-slate-50/40 px-1.5 py-0.5 text-[11px] text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none print:hidden"
+                          />
+                          <span className="hidden print:inline">
+                            {reportObservaciones[op.id] ?? ''}
+                          </span>
                         </td>
                         <td className="border border-slate-300 px-2 py-1.5 whitespace-nowrap">
                           {op.firmaSupervisor || ''}
@@ -1549,22 +1528,6 @@ export function GrupoElectrogenoView({
                   </tr>
                 </tfoot>
               </table>
-            </div>
-
-            {/* Pie de firmas institucionales */}
-            <div className="mt-8 grid grid-cols-1 gap-6 pt-4 text-center text-xs text-slate-700 sm:grid-cols-3">
-              <div>
-                <div className="mx-auto w-48 border-b border-slate-500 pt-8" />
-                <p className="mt-1.5 font-medium">Operador / Elaborado por</p>
-              </div>
-              <div>
-                <div className="mx-auto w-48 border-b border-slate-500 pt-8" />
-                <p className="mt-1.5 font-medium">Supervisor técnico</p>
-              </div>
-              <div>
-                <div className="mx-auto w-48 border-b border-slate-500 pt-8" />
-                <p className="mt-1.5 font-medium">Aprobado · EAAAM</p>
-              </div>
             </div>
           </div>
         </div>

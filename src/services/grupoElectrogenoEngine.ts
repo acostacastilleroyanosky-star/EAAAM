@@ -418,6 +418,9 @@ export function computeMonthlyCumulativeSummary(params: {
     const combustibleConsumido = round2(
       monthOps.reduce((acc, item) => acc + item.combustibleConsumido, 0)
     );
+    const energiaGenerada = round2(
+      monthOps.reduce((acc, item) => acc + item.energiaGenerada, 0)
+    );
     const combustibleAbastecido = round2(
       monthOps.reduce((acc, item) => acc + item.combustibleAbastecido, 0)
     );
@@ -437,6 +440,7 @@ export function computeMonthlyCumulativeSummary(params: {
       combustibleConsumido,
       indiceConsumoReal,
       combustibleCertificadoUne,
+      energiaGenerada,
       combustibleAbastecido,
       operacionesCount: monthOps.length,
     };
@@ -445,6 +449,7 @@ export function computeMonthlyCumulativeSummary(params: {
   const totalHoras = round2(months.reduce((acc, m) => acc + m.horasTrabajadas, 0));
   const totalConsumido = round2(months.reduce((acc, m) => acc + m.combustibleConsumido, 0));
   const totalUne = round2(months.reduce((acc, m) => acc + m.combustibleCertificadoUne, 0));
+  const totalEnergia = round2(months.reduce((acc, m) => acc + m.energiaGenerada, 0));
   const totalAbastecido = round2(months.reduce((acc, m) => acc + m.combustibleAbastecido, 0));
   const totalOps = months.reduce((acc, m) => acc + m.operacionesCount, 0);
 
@@ -458,6 +463,7 @@ export function computeMonthlyCumulativeSummary(params: {
       // El índice total nunca suma índices mensuales: divide total consumido / total horas
       indiceConsumoReal: totalHoras > 0 ? round2(totalConsumido / totalHoras) : null,
       combustibleCertificadoUne: totalUne,
+      energiaGenerada: totalEnergia,
       combustibleAbastecido: totalAbastecido,
       operacionesCount: totalOps,
     },
