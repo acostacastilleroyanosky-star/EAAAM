@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowLeftRight, Calendar, Fuel, Info } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { AlertCircle, ArrowLeftRight, Calendar, Fuel, Info, Loader2 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   computeCurrentBalancesMap,
@@ -19,7 +19,7 @@ interface MovementFormModalProps {
   catalogs: GeneralesCatalogState;
   allMovements: FuelMovementRecord[];
   onClose: () => void;
-  onSave: (record: FuelMovementRecord) => void;
+  onSave: (record: FuelMovementRecord) => Promise<void> | void;
 }
 
 export function MovementFormModal({
@@ -45,6 +45,8 @@ export function MovementFormModal({
   const [observaciones, setObservaciones] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [chainError, setChainError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   const currentCardBalances = useMemo(
     () => computeCurrentBalancesMap(catalogs.tarjetas, catalogs.combustible, allMovements),
@@ -52,9 +54,18 @@ export function MovementFormModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (!justOpened) return;
+
     setErrors({});
     setChainError(null);
+    setSubmitting(false);
 
     if (mode === 'edit' && initialRecord) {
       setFecha(initialRecord.fecha);
@@ -193,8 +204,9 @@ export function MovementFormModal({
     setLitros(String(round2(num / applicablePriceInfo.precio)));
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const nextErrors: Record<string, string> = {};
 
     if (!fecha) nextErrors.fecha = 'La fecha del movimiento es obligatoria.';
@@ -263,7 +275,12 @@ export function MovementFormModal({
       return;
     }
 
-    onSave(candidate);
+    setSubmitting(true);
+    try {
+      await onSave(candidate);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const selectedCardBalance = selectedCard ? currentCardBalances.get(selectedCard.id) : undefined;
@@ -279,17 +296,24 @@ export function MovementFormModal({
         <>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             Cancelar
           </button>
           <button
             type="submit"
+            disabled={submitting}
             form="combustible-movement-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
           >
-            {mode === 'create' ? 'Registrar movimiento' : 'Guardar cambios'}
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            {submitting
+              ? 'Guardando...'
+              : mode === 'create'
+                ? 'Registrar movimiento'
+                : 'Guardar cambios'}
           </button>
         </>
       }

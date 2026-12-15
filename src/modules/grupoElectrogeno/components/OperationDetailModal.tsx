@@ -154,21 +154,6 @@ export function OperationDetailModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
-          <div>
-            <p className="text-[11px] text-slate-500">Observaciones</p>
-            <p className="mt-1 text-slate-800">
-              {operation.observaciones || 'Sin observaciones registradas.'}
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] text-slate-500">Firma / Supervisor</p>
-            <p className="mt-1 font-medium text-slate-800">
-              {operation.firmaSupervisor || 'Pendiente de firma'}
-            </p>
-          </div>
-        </div>
-
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
           <div className="flex flex-wrap justify-between gap-2">
             <span>

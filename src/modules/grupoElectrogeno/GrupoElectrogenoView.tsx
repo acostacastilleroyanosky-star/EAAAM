@@ -132,8 +132,6 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
     align: 'right',
     mono: true,
   },
-  { key: 'observaciones', label: 'Observaciones' },
-  { key: 'firmaSupervisor', label: 'Firma' },
 ];
 
 export function GrupoElectrogenoView({
@@ -592,8 +590,6 @@ export function GrupoElectrogenoView({
     combustibleConsumido: op.combustibleConsumido,
     existenciaActual: op.existenciaActual,
     icLabel: op.ic !== null ? formatNumber(op.ic) : 'N/D',
-    observaciones: op.observaciones || '—',
-    firmaSupervisor: op.firmaSupervisor || '—',
   }));
 
   const reservaMinimaLitros = round2(
@@ -1222,22 +1218,6 @@ export function GrupoElectrogenoView({
                 return (
                   <span className="font-semibold text-slate-900">
                     {formatNumber(full.existenciaActual)}
-                  </span>
-                );
-              }
-              if (colKey === 'observaciones') {
-                const text = String(value ?? '—');
-                return (
-                  <span className="block max-w-[85px] truncate" title={text}>
-                    {text}
-                  </span>
-                );
-              }
-              if (colKey === 'firmaSupervisor') {
-                const text = String(value ?? '—');
-                return (
-                  <span className="block max-w-[60px] truncate" title={text}>
-                    {text}
                   </span>
                 );
               }

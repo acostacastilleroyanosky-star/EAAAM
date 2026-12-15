@@ -1049,7 +1049,6 @@ export function CombustibleView({
               </button>
               <button
                 type="button"
-                disabled={catalogs.tarjetas.length === 0}
                 onClick={() =>
                   setMovModalState({
                     open: true,
@@ -1058,7 +1057,7 @@ export function CombustibleView({
                     defaultCardId: activeSubCard?.id,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Registrar operación

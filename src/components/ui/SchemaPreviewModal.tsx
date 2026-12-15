@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Database } from 'lucide-react';
+import { Clock24hInput } from './Clock24hInput';
 import { Modal } from './Modal';
 import type { FormFieldSchema } from '../../types/domain';
 
@@ -19,6 +21,8 @@ export function SchemaPreviewModal({
   onClose,
   onNotifyPending,
 }: SchemaPreviewModalProps) {
+  const [timeValues, setTimeValues] = useState<Record<string, string>>({});
+
   return (
     <Modal
       open={open}
@@ -86,6 +90,20 @@ export function SchemaPreviewModal({
                 rows={3}
                 placeholder={field.placeholder ?? 'Escriba aquí...'}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+              />
+            ) : field.type === 'time' ? (
+              <Clock24hInput
+                value={timeValues[field.key] ?? ''}
+                onChange={(val) =>
+                  setTimeValues((prev) => ({
+                    ...prev,
+                    [field.key]: val,
+                  }))
+                }
+                readOnly={field.readOnly}
+                required={field.required}
+                placeholder={field.placeholder ?? '00:00'}
+                ariaLabel={`${field.label} (formato 24 horas)`}
               />
             ) : (
               <input
