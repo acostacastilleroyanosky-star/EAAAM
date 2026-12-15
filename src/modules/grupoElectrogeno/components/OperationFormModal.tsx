@@ -131,9 +131,10 @@ export function OperationFormModal({
 
   const parsedCandidate: GeneratorOperationRecord = useMemo(() => {
     const parseReqNum = (raw: string) => (raw.trim() === '' ? NaN : Number(raw));
+    const parseOptNum = (raw: string) => (raw.trim() === '' ? 0 : Number(raw));
     const hIni = parseReqNum(horometroInicial);
     const hFin = parseReqNum(horometroFinal);
-    const abast = parseReqNum(combustibleAbastecido);
+    const abast = parseOptNum(combustibleAbastecido);
     const cons = parseReqNum(combustibleConsumido);
     const exIni =
       existenciaInicialManual.trim() === '' ? null : Number(existenciaInicialManual);
@@ -234,7 +235,6 @@ export function OperationFormModal({
 
   const hasAllNumericInputs =
     horometroFinal.trim() !== '' &&
-    combustibleAbastecido.trim() !== '' &&
     combustibleConsumido.trim() !== '';
 
   const hasHistoricalCoefDifference =
@@ -265,7 +265,8 @@ export function OperationFormModal({
           <button
             type="submit"
             form="gee-operation-form"
-            className="rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
+            disabled={!validationPreview.valid}
+            className="rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isEdit ? 'Guardar cambios' : 'Registrar operación'}
           </button>
@@ -393,13 +394,13 @@ export function OperationFormModal({
 
           <div>
             <label className="block text-[11px] font-medium text-slate-600">
-              Comb. abastecido (L) *
+              Comb. abastecido (L)
             </label>
             <input
               type="number"
               step="0.01"
               min="0"
-              required
+              placeholder="0.00 (opcional)"
               value={combustibleAbastecido}
               onChange={(e) => setCombustibleAbastecido(e.target.value)}
               className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 tabular-nums focus:border-blue-600 focus:outline-none"
