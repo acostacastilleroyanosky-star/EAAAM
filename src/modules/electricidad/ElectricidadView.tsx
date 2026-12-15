@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
@@ -8,7 +7,6 @@ import {
   Plus,
   Printer,
   Settings,
-  Trash2,
   Upload,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
@@ -20,9 +18,7 @@ import {
   computeServiceReadingChain,
 } from '../../services/electricidadEngine';
 import {
-  deleteAllAutolecturasDb,
   deleteAutolecturaDb,
-  deleteAutolecturasBatchDb,
   deleteElectricidadPlanMensualDb,
   saveElectricidadPlanMensualBatchDb,
   upsertAutolecturaDb,
@@ -141,21 +137,21 @@ export function ElectricidadView({
     [services]
   );
 
-  const uniqueMunicipalities = useMemo(
-    () => Array.from(new Set(services.map((s) => s.municipio))).sort(),
-    [services]
-  );
-
   const uniqueRoutes = useMemo(
     () => Array.from(new Set(services.map((s) => s.ruta))).sort(),
     [services]
   );
 
+  const currentYearStr = String(new Date().getFullYear());
+  const currentMonthStr = String(new Date().getMonth() + 1).padStart(2, '0');
+
   const availableYears = useMemo(() => {
-    const years = new Set<string>([String(new Date().getFullYear())]);
-    electricidadReadings.forEach((r) => years.add(r.fecha.slice(0, 4)));
+    const years = new Set<string>([currentYearStr]);
+    electricidadReadings.forEach((r) => {
+      if (/^\d{4}/.test(r.fecha)) years.add(r.fecha.slice(0, 4));
+    });
     return Array.from(years).sort().reverse();
-  }, [electricidadReadings]);
+  }, [currentYearStr, electricidadReadings]);
 
   const computedById = useMemo(
     () => computeAllReadingsWithVariations(services, electricidadReadings),
@@ -165,7 +161,6 @@ export function ElectricidadView({
   // ==========================================================
   // FILTROS DASHBOARD ELÉCTRICO
   // ==========================================================
-  const [dashMunicipio, setDashMunicipio] = useState('todos');
   const [dashServiceId, setDashServiceId] = useState('todos');
   const [dashYear, setDashYear] = useState(() => String(new Date().getFullYear()));
   const [dashMonth, setDashMonth] = useState(() =>
@@ -175,7 +170,7 @@ export function ElectricidadView({
   // ==========================================================
   // ESTADO SECCIÓN AUTOLECTURAS
   // ==========================================================
-  const [autoMunicipio, setAutoMunicipio] = useState('todos');
+  const [autoServiceId, setAutoServiceId] = useState('todos');
   const [autoRuta, setAutoRuta] = useState('todos');
   const [autoYear, setAutoYear] = useState(() => String(new Date().getFullYear()));
   const [autoMonth, setAutoMonth] = useState(() =>
@@ -192,11 +187,6 @@ export function ElectricidadView({
   const [detailReading, setDetailReading] = useState<ComputedAutolectura | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AutolecturaRecord | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [bulkDeleteScope, setBulkDeleteScope] = useState<'all' | 'filtered' | 'service'>('all');
-  const [bulkDeleteServiceId, setBulkDeleteServiceId] = useState('');
-  const [bulkDeleteConfirmed, setBulkDeleteConfirmed] = useState(false);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // ==========================================================
   // ESTADO SECCIÓN HISTORIAL Y COMPARACIÓN
@@ -215,7 +205,6 @@ export function ElectricidadView({
   const [reportType, setReportType] = useState<
     'municipio_ruta' | 'historial_servicio' | 'comparativo_periodos' | 'sin_lecturas'
   >('municipio_ruta');
-  const [repMunicipio, setRepMunicipio] = useState('todos');
   const [repRuta, setRepRuta] = useState('todos');
   const [repServiceId, setRepServiceId] = useState<string>(() => services[0]?.id ?? '');
   const [repYear, setRepYear] = useState(() => String(new Date().getFullYear()));
@@ -238,7 +227,6 @@ export function ElectricidadView({
   // ==========================================================
   const dashboardStats = useMemo(() => {
     const filteredServices = services.filter((s) => {
-      if (dashMunicipio !== 'todos' && s.municipio !== dashMunicipio) return false;
       if (dashServiceId !== 'todos' && s.id !== dashServiceId) return false;
       return true;
     });
@@ -260,7 +248,7 @@ export function ElectricidadView({
       totalServices: filteredServices.length,
       pendingServices,
     };
-  }, [services, electricidadReadings, dashMunicipio, dashServiceId, dashYear, dashMonth]);
+  }, [services, electricidadReadings, dashServiceId, dashYear, dashMonth]);
 
   // ==========================================================
   // FILAS TABLA AUTOLECTURAS
@@ -311,7 +299,7 @@ export function ElectricidadView({
       .filter((r) => {
         const s = serviceById.get(r.servicioId);
         if (!s) return false;
-        if (autoMunicipio !== 'todos' && s.municipio !== autoMunicipio) return false;
+        if (autoServiceId !== 'todos' && r.servicioId !== autoServiceId) return false;
         if (autoRuta !== 'todos' && s.ruta !== autoRuta) return false;
         if (autoYear !== 'all' && !r.fecha.startsWith(autoYear)) return false;
         if (autoYear !== 'all' && autoMonth !== 'all' && r.fecha.slice(5, 7) !== autoMonth) {
@@ -339,23 +327,23 @@ export function ElectricidadView({
   }, [
     electricidadReadings,
     serviceById,
-    autoMunicipio,
+    autoServiceId,
     autoRuta,
     autoYear,
     autoMonth,
   ]);
 
   const hasAutoExternalFilters =
-    autoMunicipio !== 'todos' ||
+    autoServiceId !== 'todos' ||
     autoRuta !== 'todos' ||
-    autoYear !== 'all' ||
-    autoMonth !== 'all';
+    autoYear !== currentYearStr ||
+    autoMonth !== currentMonthStr;
 
   const resetAutoExternalFilters = () => {
-    setAutoMunicipio('todos');
+    setAutoServiceId('todos');
     setAutoRuta('todos');
-    setAutoYear('all');
-    setAutoMonth('all');
+    setAutoYear(currentYearStr);
+    setAutoMonth(currentMonthStr);
   };
 
   const handleSaveReading = async (record: AutolecturaRecord) => {
@@ -404,7 +392,7 @@ export function ElectricidadView({
 
   const handleImportReadingsBatch = async (
     recordsToSave: AutolecturaRecord[],
-    summary: { created: number; updated: number; serviceName: string }
+    summary: { created: number; updated: number; serviceName: string; servicioId: string }
   ) => {
     try {
       await upsertAutolecturasBatchDb(recordsToSave);
@@ -425,6 +413,23 @@ export function ElectricidadView({
       return Array.from(byId.values());
     });
     setImportModalOpen(false);
+    setAutoServiceId(summary.servicioId);
+    setAutoRuta('todos');
+    const currentPrefix = `${currentYearStr}-${currentMonthStr}`;
+    const hasCurrentMonthImport = recordsToSave.some((r) => r.fecha.startsWith(currentPrefix));
+    if (hasCurrentMonthImport || recordsToSave.length === 0) {
+      setAutoYear(currentYearStr);
+      setAutoMonth(currentMonthStr);
+    } else {
+      const latestImportedFecha = recordsToSave
+        .map((r) => r.fecha)
+        .filter((f) => /^\d{4}-\d{2}/.test(f))
+        .sort()
+        .pop();
+      setAutoYear(latestImportedFecha ? latestImportedFecha.slice(0, 4) : currentYearStr);
+      setAutoMonth(latestImportedFecha ? latestImportedFecha.slice(5, 7) : currentMonthStr);
+    }
+    onSelectSubmodule('autolecturas');
     onNotify(
       'Importación eléctrica completada',
       `${summary.serviceName}: ${summary.created} nuevas y ${summary.updated} actualizadas en Firebase Firestore.`,
@@ -432,73 +437,6 @@ export function ElectricidadView({
     );
   };
 
-  const servicesWithReadingCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    electricidadReadings.forEach((r) => {
-      counts.set(r.servicioId, (counts.get(r.servicioId) ?? 0) + 1);
-    });
-    return services
-      .filter((s) => (counts.get(s.id) ?? 0) > 0)
-      .map((s) => ({ service: s, count: counts.get(s.id) ?? 0 }));
-  }, [services, electricidadReadings]);
-
-  const openBulkDeleteModal = () => {
-    setBulkDeleteScope('all');
-    setBulkDeleteServiceId(servicesWithReadingCounts[0]?.service.id ?? '');
-    setBulkDeleteConfirmed(false);
-    setBulkDeleting(false);
-    setBulkDeleteOpen(true);
-  };
-
-  const bulkDeleteTargetIds = useMemo(() => {
-    if (bulkDeleteScope === 'all') {
-      return electricidadReadings.map((r) => r.id);
-    }
-    if (bulkDeleteScope === 'filtered') {
-      return autolecturaRows.map((r) => r.id);
-    }
-    if (bulkDeleteScope === 'service' && bulkDeleteServiceId) {
-      return electricidadReadings
-        .filter((r) => r.servicioId === bulkDeleteServiceId)
-        .map((r) => r.id);
-    }
-    return [];
-  }, [bulkDeleteScope, bulkDeleteServiceId, electricidadReadings, autolecturaRows]);
-
-  const handleConfirmBulkDelete = async () => {
-    if (readOnly || bulkDeleting || !bulkDeleteConfirmed) return;
-    if (bulkDeleteScope !== 'all' && bulkDeleteTargetIds.length === 0) return;
-
-    setBulkDeleting(true);
-    try {
-      let deletedCount = 0;
-      if (bulkDeleteScope === 'all') {
-        deletedCount = await deleteAllAutolecturasDb();
-        setElectricidadReadings([]);
-      } else {
-        const idsToDelete = bulkDeleteTargetIds;
-        await deleteAutolecturasBatchDb(idsToDelete);
-        const deleteSet = new Set(idsToDelete);
-        deletedCount = idsToDelete.length;
-        setElectricidadReadings((prev) => prev.filter((r) => !deleteSet.has(r.id)));
-      }
-      setBulkDeleteOpen(false);
-      setBulkDeleteConfirmed(false);
-      onNotify(
-        'Registros de electricidad eliminados',
-        `Se eliminaron ${deletedCount} autolectura${deletedCount === 1 ? '' : 's'} de Firebase Firestore.`,
-        'success'
-      );
-    } catch (err) {
-      onNotify(
-        'Error al eliminar en Firebase',
-        formatReadableFirebaseError(err, 'No se pudieron eliminar los registros seleccionados.'),
-        'error'
-      );
-    } finally {
-      setBulkDeleting(false);
-    }
-  };
 
   const handleSaveElectricidadPlan = async (params: {
     monthlyPlan: ElectricidadPlanMensualRecord;
@@ -613,7 +551,6 @@ export function ElectricidadView({
   // ==========================================================
   const reportData = useMemo(() => {
     const filteredServices = services.filter((s) => {
-      if (repMunicipio !== 'todos' && s.municipio !== repMunicipio) return false;
       if (repRuta !== 'todos' && s.ruta !== repRuta) return false;
       return true;
     });
@@ -668,7 +605,6 @@ export function ElectricidadView({
   }, [
     services,
     electricidadReadings,
-    repMunicipio,
     repRuta,
     repYear,
     repMonth,
@@ -819,16 +755,6 @@ export function ElectricidadView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          {!readOnly && electricidadReadings.length > 0 && (
-            <button
-              type="button"
-              onClick={openBulkDeleteModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/80 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
-              Eliminar registros ({electricidadReadings.length})
-            </button>
-          )}
           {!readOnly && (
             <button
               type="button"
@@ -859,33 +785,17 @@ export function ElectricidadView({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex flex-wrap items-center gap-2.5">
               <select
-                aria-label="Filtrar por municipio"
-                value={dashMunicipio}
-                onChange={(e) => setDashMunicipio(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-              >
-                <option value="todos">Todos los municipios</option>
-                {uniqueMunicipalities.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-
-              <select
                 aria-label="Filtrar por servicio"
                 value={dashServiceId}
                 onChange={(e) => setDashServiceId(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
               >
                 <option value="todos">Todos los servicios</option>
-                {services
-                  .filter((s) => dashMunicipio === 'todos' || s.municipio === dashMunicipio)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nombreServicio} (Folio {s.folio})
-                    </option>
-                  ))}
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombreServicio} (Folio {s.folio})
+                  </option>
+                ))}
               </select>
 
               <select
@@ -937,7 +847,6 @@ export function ElectricidadView({
             monthlyPlans={electricidadPlanes.monthlyPlans}
             servicePlans={electricidadPlanes.servicePlans}
             dashYear={dashYear}
-            dashMunicipio={dashMunicipio}
             dashServiceId={dashServiceId}
           />
 
@@ -1018,18 +927,6 @@ export function ElectricidadView({
           onPrimaryAction={() =>
             setFormState({ open: true, mode: 'create', record: null })
           }
-          onExportAction={() => {
-            downloadExcelCsv(
-              'eaaam_autolecturas.csv',
-              autolecturaColumns.map((c) => c.label),
-              autolecturaRows.map((r) => autolecturaColumns.map((c) => String(r[c.key] ?? '')))
-            );
-            onNotify(
-              'Autolecturas exportadas',
-              `Se descargaron ${autolecturaRows.length} registros en formato compatible con Excel.`,
-              'success'
-            );
-          }}
           onViewRow={(row) => {
             const comp = computedById.get(row.id);
             if (comp) setDetailReading(comp);
@@ -1045,15 +942,15 @@ export function ElectricidadView({
           secondaryFilterSlot={
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Municipio"
-                value={autoMunicipio}
-                onChange={(e) => setAutoMunicipio(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800"
+                aria-label="Servicio eléctrico"
+                value={autoServiceId}
+                onChange={(e) => setAutoServiceId(e.target.value)}
+                className="max-w-[230px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800"
               >
-                <option value="todos">Todos los municipios</option>
-                {uniqueMunicipalities.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
+                <option value="todos">Todos los servicios</option>
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombreServicio} (Folio {s.folio})
                   </option>
                 ))}
               </select>
@@ -1401,7 +1298,7 @@ export function ElectricidadView({
               <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
                 {(
                   [
-                    { id: 'municipio_ruta', label: 'Por municipio y ruta' },
+                    { id: 'municipio_ruta', label: 'Por ruta' },
                     { id: 'historial_servicio', label: 'Historial de servicio' },
                     { id: 'comparativo_periodos', label: 'Comparar períodos' },
                     { id: 'sin_lecturas', label: 'Servicios sin lecturas' },
@@ -1444,19 +1341,6 @@ export function ElectricidadView({
 
             {/* Filtros específicos del reporte */}
             <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-3">
-              <select
-                aria-label="Municipio reporte"
-                value={repMunicipio}
-                onChange={(e) => setRepMunicipio(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-              >
-                <option value="todos">Todos los municipios</option>
-                {uniqueMunicipalities.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
 
               <select
                 aria-label="Ruta reporte"
@@ -1553,7 +1437,7 @@ export function ElectricidadView({
                     Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM) · Electricidad
                   </p>
                   <h2 className="mt-0.5 font-display text-base font-bold text-slate-900">
-                    {reportType === 'municipio_ruta' && 'Reporte de autolecturas por municipio y ruta'}
+                    {reportType === 'municipio_ruta' && 'Reporte de autolecturas por ruta'}
                     {reportType === 'historial_servicio' &&
                       `Historial de lecturas · ${serviceById.get(selectedRepServiceId)?.nombreServicio ?? 'Sin servicio seleccionado'}`}
                     {reportType === 'comparativo_periodos' &&
@@ -1565,8 +1449,7 @@ export function ElectricidadView({
                 <div className="text-right font-mono text-xs text-slate-600">
                   <p>Fecha emisión: {new Date().toISOString().slice(0, 10)}</p>
                   <p className="text-[11px]">
-                    Municipio: {repMunicipio === 'todos' ? 'Todos' : repMunicipio} · Ruta:{' '}
-                    {repRuta === 'todos' ? 'Todas' : repRuta}
+                    Ruta: {repRuta === 'todos' ? 'Todas' : repRuta}
                   </p>
                 </div>
               </div>
@@ -1842,10 +1725,18 @@ export function ElectricidadView({
           setFormState({ open: true, mode: 'edit', record: raw });
         }}
         onGoToHistory={(servicioId) => {
+          const targetYear =
+            detailReading && /^\d{4}-\d{2}/.test(detailReading.fecha)
+              ? detailReading.fecha.slice(0, 4)
+              : currentYearStr;
+          const targetMonth =
+            detailReading && /^\d{4}-\d{2}/.test(detailReading.fecha)
+              ? detailReading.fecha.slice(5, 7)
+              : currentMonthStr;
           setDetailReading(null);
           setHistServiceId(servicioId);
-          setHistYear('all');
-          setHistMonth('all');
+          setHistYear(targetYear);
+          setHistMonth(targetMonth);
           onSelectSubmodule('historial_lecturas');
         }}
       />
@@ -1899,159 +1790,27 @@ export function ElectricidadView({
         services={services}
         existingReadings={electricidadReadings}
         onClose={() => setImportModalOpen(false)}
+        onViewServiceReadings={(sid) => {
+          setImportModalOpen(false);
+          setAutoServiceId(sid);
+          setAutoRuta('todos');
+          const currentPrefix = `${currentYearStr}-${currentMonthStr}`;
+          const serviceDates = electricidadReadings
+            .filter((r) => r.servicioId === sid && /^\d{4}-\d{2}/.test(r.fecha))
+            .map((r) => r.fecha)
+            .sort();
+          if (serviceDates.some((f) => f.startsWith(currentPrefix)) || serviceDates.length === 0) {
+            setAutoYear(currentYearStr);
+            setAutoMonth(currentMonthStr);
+          } else {
+            const latest = serviceDates[serviceDates.length - 1];
+            setAutoYear(latest.slice(0, 4));
+            setAutoMonth(latest.slice(5, 7));
+          }
+          onSelectSubmodule('autolecturas');
+        }}
         onConfirmImport={handleImportReadingsBatch}
       />
-
-      <Modal
-        open={bulkDeleteOpen}
-        title="Eliminación masiva de autolecturas"
-        subtitle="Borra múltiples registros de electricidad en Firebase Firestore de una sola vez"
-        onClose={() => {
-          if (!bulkDeleting) setBulkDeleteOpen(false);
-        }}
-        maxWidthClass="max-w-lg"
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={bulkDeleting}
-              onClick={() => setBulkDeleteOpen(false)}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={
-                bulkDeleting ||
-                !bulkDeleteConfirmed ||
-                (bulkDeleteScope !== 'all' && bulkDeleteTargetIds.length === 0)
-              }
-              onClick={() => void handleConfirmBulkDelete()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {bulkDeleting
-                ? 'Eliminando de Firestore...'
-                : `Eliminar ${bulkDeleteTargetIds.length} registros`}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4 text-xs text-slate-700">
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-red-900">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-              Acción permanente en Firebase Firestore
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-red-800">
-              Esta operación elimina únicamente las autolecturas del módulo Electricidad. El
-              catálogo de Servicios Eléctricos en Generales no se modifica.
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <p className="font-semibold text-slate-900">Selecciona qué registros deseas borrar:</p>
-
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:bg-slate-50">
-              <input
-                type="radio"
-                name="bulk-delete-scope"
-                checked={bulkDeleteScope === 'all'}
-                disabled={bulkDeleting}
-                onChange={() => setBulkDeleteScope('all')}
-                className="mt-0.5 text-red-600 focus:ring-red-600"
-              />
-              <div>
-                <p className="font-semibold text-slate-900">
-                  Todas las autolecturas efectuadas ({electricidadReadings.length} registros)
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Vacía por completo la colección de lecturas eléctricas para comenzar de cero.
-                </p>
-              </div>
-            </label>
-
-            <label
-              className={`flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 ${
-                servicesWithReadingCounts.length === 0
-                  ? 'cursor-not-allowed opacity-50'
-                  : 'cursor-pointer hover:bg-slate-50'
-              }`}
-            >
-              <input
-                type="radio"
-                name="bulk-delete-scope"
-                checked={bulkDeleteScope === 'service'}
-                disabled={bulkDeleting || servicesWithReadingCounts.length === 0}
-                onChange={() => setBulkDeleteScope('service')}
-                className="mt-0.5 text-red-600 focus:ring-red-600"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <div>
-                  <p className="font-semibold text-slate-900">
-                    Solo las lecturas de un servicio eléctrico específico
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Útil si la importación o carga errónea ocurrió en un único servicio.
-                  </p>
-                </div>
-                {bulkDeleteScope === 'service' && servicesWithReadingCounts.length > 0 && (
-                  <select
-                    aria-label="Servicio eléctrico a vaciar"
-                    value={bulkDeleteServiceId}
-                    disabled={bulkDeleting}
-                    onChange={(e) => setBulkDeleteServiceId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-                  >
-                    {servicesWithReadingCounts.map(({ service, count }) => (
-                      <option key={service.id} value={service.id}>
-                        {service.nombreServicio} · Folio {service.folio} ({count} lecturas)
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            </label>
-
-            {hasAutoExternalFilters && (
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:bg-slate-50">
-                <input
-                  type="radio"
-                  name="bulk-delete-scope"
-                  checked={bulkDeleteScope === 'filtered'}
-                  disabled={bulkDeleting}
-                  onChange={() => setBulkDeleteScope('filtered')}
-                  className="mt-0.5 text-red-600 focus:ring-red-600"
-                />
-                <div>
-                  <p className="font-semibold text-slate-900">
-                    Solo los registros filtrados en Autolecturas ({autolecturaRows.length} registros)
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Respeta el municipio, ruta, año y mes activos en la pestaña Autolecturas.
-                  </p>
-                </div>
-              </label>
-            )}
-          </div>
-
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-800">
-            <input
-              type="checkbox"
-              checked={bulkDeleteConfirmed}
-              disabled={bulkDeleting}
-              onChange={(e) => setBulkDeleteConfirmed(e.target.checked)}
-              className="rounded border-slate-300 text-red-600 focus:ring-red-600"
-            />
-            <span>
-              Confirmo que deseo eliminar permanentemente{' '}
-              <strong className="font-mono text-red-700">{bulkDeleteTargetIds.length}</strong>{' '}
-              registro{bulkDeleteTargetIds.length === 1 ? '' : 's'} de Firebase Firestore.
-            </span>
-          </label>
-        </div>
-      </Modal>
     </div>
   );
 }

@@ -11,9 +11,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  memoryLocalCache,
   type Firestore,
-  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -22,13 +20,11 @@ const SECONDARY_APP_NAME = 'admin-user-provisioner';
 
 function createFirestoreInstance(): Firestore {
   try {
-    const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
-      localCache: memoryLocalCache(),
-      experimentalForceLongPolling: true,
-      useFetchStreams: false,
-      ignoreUndefinedProperties: true,
-    };
-    return initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
+    return initializeFirestore(
+      app,
+      { ignoreUndefinedProperties: true },
+      firebaseConfig.firestoreDatabaseId
+    );
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }

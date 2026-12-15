@@ -261,31 +261,16 @@ export function BitacoraElectricaView({
   onGoToMasterCatalog,
   onNotify,
 }: BitacoraElectricaViewProps) {
-  const municipalities = useMemo(
-    () => Array.from(new Set(services.map((s) => s.municipio))).sort(),
-    [services]
-  );
-
-  const [municipioFilter, setMunicipioFilter] = useState('todos');
-
-  const filteredServices = useMemo(
-    () =>
-      services.filter(
-        (s) => municipioFilter === 'todos' || s.municipio === municipioFilter
-      ),
-    [services, municipioFilter]
-  );
-
   const defaultServiceId = useMemo(() => {
-    const withReadings = filteredServices.find((s) =>
+    const withReadings = services.find((s) =>
       readings.some((r) => r.servicioId === s.id)
     );
-    return withReadings?.id ?? filteredServices[0]?.id ?? '';
-  }, [filteredServices, readings]);
+    return withReadings?.id ?? services[0]?.id ?? '';
+  }, [services, readings]);
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
 
-  const activeServiceId = filteredServices.some((s) => s.id === selectedServiceId)
+  const activeServiceId = services.some((s) => s.id === selectedServiceId)
     ? selectedServiceId
     : defaultServiceId;
 
@@ -294,13 +279,18 @@ export function BitacoraElectricaView({
     [services, activeServiceId]
   );
 
+  const currentYearStr = String(new Date().getFullYear());
+  const currentMonthStr = String(new Date().getMonth() + 1).padStart(2, '0');
+
   const serviceYears = useMemo(() => {
-    const years = new Set<string>([String(new Date().getFullYear())]);
+    const years = new Set<string>([currentYearStr]);
     readings
       .filter((r) => r.servicioId === activeServiceId)
-      .forEach((r) => years.add(r.fecha.slice(0, 4)));
+      .forEach((r) => {
+        if (/^\d{4}/.test(r.fecha)) years.add(r.fecha.slice(0, 4));
+      });
     return Array.from(years).sort().reverse();
-  }, [readings, activeServiceId]);
+  }, [currentYearStr, readings, activeServiceId]);
 
   const [yearFilter, setYearFilter] = useState(() => String(new Date().getFullYear()));
   const [monthFilter, setMonthFilter] = useState(() =>
@@ -316,15 +306,15 @@ export function BitacoraElectricaView({
     yearFilter === 'all' || serviceYears.includes(yearFilter) ? yearFilter : 'all';
 
   const hasPeriodOrSearchFilters =
-    effectiveYearFilter !== 'all' ||
-    monthFilter !== 'all' ||
+    effectiveYearFilter !== currentYearStr ||
+    monthFilter !== currentMonthStr ||
     dateFrom !== '' ||
     dateTo !== '' ||
     dateSearch.trim() !== '';
 
   const resetFilters = () => {
-    setYearFilter('all');
-    setMonthFilter('all');
+    setYearFilter(currentYearStr);
+    setMonthFilter(currentMonthStr);
     setDateFrom('');
     setDateTo('');
     setDateSearch('');
@@ -462,26 +452,12 @@ export function BitacoraElectricaView({
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Filtrar por municipio"
-              value={municipioFilter}
-              onChange={(e) => setMunicipioFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-            >
-              <option value="todos">Todos los municipios</option>
-              {municipalities.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-
-            <select
               aria-label="Servicio eléctrico para Bitácora"
               value={activeServiceId}
               onChange={(e) => setSelectedServiceId(e.target.value)}
               className="min-w-[240px] max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900"
             >
-              {filteredServices.map((s) => (
+              {services.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nombreServicio} · Folio {s.folio} ({s.municipio})
                 </option>

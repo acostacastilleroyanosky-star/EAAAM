@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
   FileSpreadsheet,
   Upload,
 } from 'lucide-react';
@@ -19,9 +20,10 @@ interface AutolecturasImportModalProps {
   services: ServicioElectricoRecord[];
   existingReadings: AutolecturaRecord[];
   onClose: () => void;
+  onViewServiceReadings?: (servicioId: string) => void;
   onConfirmImport: (
     recordsToSave: AutolecturaRecord[],
-    summary: { created: number; updated: number; serviceName: string }
+    summary: { created: number; updated: number; serviceName: string; servicioId: string }
   ) => Promise<void>;
 }
 
@@ -30,6 +32,7 @@ export function AutolecturasImportModal({
   services,
   existingReadings,
   onClose,
+  onViewServiceReadings,
   onConfirmImport,
 }: AutolecturasImportModalProps) {
   const [servicioId, setServicioId] = useState('');
@@ -37,9 +40,12 @@ export function AutolecturasImportModal({
   const [conflictMode, setConflictMode] = useState<ImportConflictMode>('skip');
   const [observaciones, setObservaciones] = useState('Importación CSV / Excel');
   const [submitting, setSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setServicioId(services[0]?.id || '');
     setRawText('');
     setConflictMode('skip');
@@ -51,6 +57,20 @@ export function AutolecturasImportModal({
     () => services.find((s) => s.id === servicioId) ?? null,
     [services, servicioId]
   );
+
+  const existingServiceStats = useMemo(() => {
+    if (!servicioId) return null;
+    const dates = existingReadings
+      .filter((r) => r.servicioId === servicioId)
+      .map((r) => r.fecha)
+      .sort();
+    if (dates.length === 0) return null;
+    return {
+      count: dates.length,
+      minFecha: dates[0],
+      maxFecha: dates[dates.length - 1],
+    };
+  }, [existingReadings, servicioId]);
 
   const preview = useMemo(() => {
     if (!rawText.trim()) return null;
@@ -85,6 +105,7 @@ export function AutolecturasImportModal({
         created: preview?.newRecords.length ?? 0,
         updated: preview?.updateRecords.length ?? 0,
         serviceName: selectedService.nombreServicio,
+        servicioId: selectedService.id,
       });
     } finally {
       setSubmitting(false);
@@ -175,6 +196,28 @@ export function AutolecturasImportModal({
             </select>
           </div>
         </div>
+
+        {selectedService && existingServiceStats && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[11px] text-blue-950">
+            <span>
+              <strong>{selectedService.nombreServicio}</strong> ya tiene{' '}
+              <strong className="font-mono">{existingServiceStats.count}</strong> lecturas guardadas
+              (del <span className="font-mono">{existingServiceStats.minFecha}</span> al{' '}
+              <span className="font-mono">{existingServiceStats.maxFecha}</span>).
+            </span>
+            {onViewServiceReadings && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => onViewServiceReadings(selectedService.id)}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#1E3A5F] hover:bg-blue-50"
+              >
+                <Eye className="h-3 w-3" aria-hidden="true" />
+                Ver lecturas registradas
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
@@ -269,6 +312,17 @@ export function AutolecturasImportModal({
                 <strong className="text-slate-700">{preview.skippedEmptyCount}</strong>
               </div>
             </div>
+
+            {conflictMode === 'skip' &&
+              preview.newRecords.length === 0 &&
+              preview.skippedExistingCount > 0 && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-[11px] text-blue-900">
+                  Todas las fechas válidas de este archivo ya están guardadas para{' '}
+                  <strong>{selectedService?.nombreServicio}</strong>. Si deseas sobrescribirlas,
+                  cambia la opción superior a <em>&ldquo;Actualizar fechas existentes&rdquo;</em>; si
+                  solo quieres consultarlas, pulsa <strong>Ver lecturas registradas</strong>.
+                </div>
+              )}
 
             {preview.validRows.length > 0 && (
               <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 bg-white">

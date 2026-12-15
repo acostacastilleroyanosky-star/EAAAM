@@ -15,7 +15,7 @@ interface ElectricidadDashboardChartsProps {
   monthlyPlans: ElectricidadPlanMensualRecord[];
   servicePlans: ElectricidadPlanServicioRecord[];
   dashYear: string;
-  dashMunicipio: string;
+  dashMunicipio?: string;
   dashServiceId: string;
 }
 
@@ -40,14 +40,13 @@ export function ElectricidadDashboardCharts({
   monthlyPlans,
   servicePlans,
   dashYear,
-  dashMunicipio,
+  dashMunicipio = 'todos',
   dashServiceId,
 }: ElectricidadDashboardChartsProps) {
   // Segmentación específica para la segunda gráfica (mes seleccionado)
   const [chart2Month, setChart2Month] = useState<string>(() =>
     String(new Date().getMonth() + 1).padStart(2, '0')
   );
-  const [chart2Municipio, setChart2Municipio] = useState<string>('todos');
 
   const yearNum = dashYear === 'all' ? new Date().getFullYear() : Number(dashYear) || new Date().getFullYear();
 
@@ -161,7 +160,6 @@ export function ElectricidadDashboardCharts({
       .filter((s) => {
         if (dashMunicipio !== 'todos' && s.municipio !== dashMunicipio) return false;
         if (dashServiceId !== 'todos' && s.id !== dashServiceId) return false;
-        if (chart2Municipio !== 'todos' && s.municipio !== chart2Municipio) return false;
         return true;
       })
       .map((svc) => {
@@ -178,16 +176,12 @@ export function ElectricidadDashboardCharts({
         };
       })
       .sort((a, b) => b.real - a.real || b.plan - a.plan);
-  }, [services, dashMunicipio, dashServiceId, chart2Municipio, yearNum, chart2Month, servicePlanMap, realConsumptionMap]);
+  }, [services, dashMunicipio, dashServiceId, yearNum, chart2Month, servicePlanMap, realConsumptionMap]);
 
   const maxChart2Val = useMemo(() => {
     const vals = chart2Services.flatMap((item) => [item.plan, item.real]);
     return Math.max(1, ...vals);
   }, [chart2Services]);
-
-  const uniqueMunicipalities = useMemo(() => {
-    return Array.from(new Set(services.map((s) => s.municipio))).sort();
-  }, [services]);
 
   const selectedMonthLabel = MONTHS_LIST.find((m) => m.val === chart2Month)?.label ?? chart2Month;
 
@@ -264,7 +258,14 @@ export function ElectricidadDashboardCharts({
         </div>
 
         <div className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500 flex items-center justify-between">
-          <span>Filtro activo: {dashMunicipio === 'todos' ? 'Todos los municipios' : dashMunicipio}</span>
+          <span>
+            Filtro activo:{' '}
+            {dashServiceId !== 'todos'
+              ? (services.find((s) => s.id === dashServiceId)?.nombreServicio ?? 'Servicio seleccionado')
+              : dashMunicipio !== 'todos'
+                ? dashMunicipio
+                : 'Todos los servicios'}
+          </span>
           <span className="font-mono">Total anual plan: {formatNumber(chart1Data.reduce((acc, c) => acc + c.plan, 0))} kWh</span>
         </div>
       </div>
@@ -298,20 +299,6 @@ export function ElectricidadDashboardCharts({
                 {MONTHS_LIST.map((m) => (
                   <option key={m.val} value={m.val}>
                     {m.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Municipio de la gráfica 2"
-                value={chart2Municipio}
-                onChange={(e) => setChart2Municipio(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-              >
-                <option value="todos">Todos los municipios</option>
-                {uniqueMunicipalities.map((mun) => (
-                  <option key={mun} value={mun}>
-                    {mun}
                   </option>
                 ))}
               </select>

@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type {
   ComputedGeneratorOperation,
+  CumulativeSummaryResult,
   GeneratorRecord,
 } from '../../../types/grupoElectrogeno';
 import { formatNumber } from '../../../utils/numberFormat';
@@ -21,6 +22,17 @@ export interface Anexo1ExportParams {
   };
 }
 
+export interface OperacionesExportParams {
+  generator: GeneratorRecord;
+  periodLabel: string;
+  operations: ComputedGeneratorOperation[];
+}
+
+export interface AcumulativoExportParams {
+  generator: GeneratorRecord;
+  summary: CumulativeSummaryResult;
+}
+
 function escapeHtmlCell(value: string | number | null | undefined): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -34,10 +46,24 @@ function formatNumCell(value: number | null | undefined): string {
   return formatNumber(value);
 }
 
-function buildSafeFileSlug(idgee: string): string {
+function buildSafeFileSlug(prefix: string, idgee: string): string {
   const safeId = idgee.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
   const stamp = new Date().toISOString().slice(0, 10);
-  return `eaaam_anexo1_gee_${safeId || 'equipo'}_${stamp}`;
+  return `${prefix}_${safeId || 'equipo'}_${stamp}`;
+}
+
+function downloadExcelHtml(html: string, filename: string): void {
+  const blob = new Blob([`\uFEFF${html}`], {
+    type: 'application/vnd.ms-excel;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export function exportAnexo1Excel(params: Anexo1ExportParams): void {
@@ -172,17 +198,7 @@ export function exportAnexo1Excel(params: Anexo1ExportParams): void {
 </body>
 </html>`;
 
-  const blob = new Blob([`\uFEFF${html}`], {
-    type: 'application/vnd.ms-excel;charset=utf-8;',
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${buildSafeFileSlug(generator.idgee)}.xls`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadExcelHtml(html, `${buildSafeFileSlug('eaaam_anexo1_gee', generator.idgee)}.xls`);
 }
 
 export function exportAnexo1Pdf(params: Anexo1ExportParams): void {
@@ -369,5 +385,433 @@ export function exportAnexo1Pdf(params: Anexo1ExportParams): void {
     },
   });
 
-  doc.save(`${buildSafeFileSlug(generator.idgee)}.pdf`);
+  doc.save(`${buildSafeFileSlug('eaaam_anexo1_gee', generator.idgee)}.pdf`);
+}
+
+export function exportOperacionesExcel(params: OperacionesExportParams): void {
+  const { generator, periodLabel, operations } = params;
+
+  const bodyRowsHtml =
+    operations.length === 0
+      ? `<tr>
+          <td colspan="10" style="text-align:center;padding:14px;color:#64748b;">
+            No existen operaciones registradas para los criterios consultados.
+          </td>
+        </tr>`
+      : operations
+          .map((op) => {
+            const horario =
+              op.horaInicial && op.horaFinal
+                ? `${op.horaInicial}-${op.horaFinal}`
+                : op.horaInicial || op.horaFinal || '—';
+            const horometros = `${formatNumCell(op.horometroInicial)}→${formatNumCell(op.horometroFinal)}`;
+            return `<tr>
+              <td style="text-align:left;mso-number-format:'\\@';">${escapeHtmlCell(op.fecha)}</td>
+              <td style="text-align:center;font-weight:bold;">${escapeHtmlCell(op.tipoOperacion)}</td>
+              <td style="text-align:center;mso-number-format:'\\@';">${escapeHtmlCell(horario)}</td>
+              <td style="text-align:left;mso-number-format:'\\@';">${escapeHtmlCell(horometros)}</td>
+              <td style="text-align:right;">${formatNumCell(op.tiempoTrabajado)}</td>
+              <td style="text-align:right;">${formatNumCell(op.energiaGenerada)}</td>
+              <td style="text-align:right;color:#047857;">${formatNumCell(op.combustibleAbastecido)}</td>
+              <td style="text-align:right;color:#b45309;">${formatNumCell(op.combustibleConsumido)}</td>
+              <td style="text-align:right;font-weight:bold;">${formatNumCell(op.existenciaActual)}</td>
+              <td style="text-align:right;">${op.ic !== null ? formatNumCell(op.ic) : 'N/D'}</td>
+            </tr>`;
+          })
+          .join('');
+
+  const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head>
+  <meta charset="utf-8" />
+  <!--[if gte mso 9]>
+  <xml>
+    <x:ExcelWorkbook>
+      <x:ExcelWorksheets>
+        <x:ExcelWorksheet>
+          <x:Name>Operaciones</x:Name>
+          <x:WorksheetOptions>
+            <x:PageSetup>
+              <x:Layout x:Orientation="Landscape" />
+              <x:PageMargins x:Bottom="0.35" x:Left="0.35" x:Right="0.35" x:Top="0.35" />
+            </x:PageSetup>
+            <x:FitToPage />
+          </x:WorksheetOptions>
+        </x:ExcelWorksheet>
+      </x:ExcelWorksheets>
+    </x:ExcelWorkbook>
+  </xml>
+  <![endif]-->
+  <style>
+    @page { size: landscape; mso-page-orientation: landscape; margin: 0.35in; }
+    table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 10pt; width: 100%; }
+    th, td { border: 1px solid #94a3b8; padding: 4px 6px; white-space: nowrap; }
+    .hdr-org { font-size: 9.5pt; font-weight: bold; color: #334155; border: none; text-transform: uppercase; }
+    .hdr-title { font-size: 12.5pt; font-weight: bold; color: #0f172a; border: none; }
+    .hdr-period { font-size: 10pt; color: #475569; border: none; border-bottom: 2px solid #1e293b; padding-bottom: 6px; }
+    .meta-cell { background: #f8fafc; color: #0f172a; font-size: 9.5pt; border: 1px solid #cbd5e1; }
+    .th-head { background: #e2e8f0; color: #0f172a; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <table>
+    <tr>
+      <td colspan="10" class="hdr-org">
+        Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
+      </td>
+    </tr>
+    <tr>
+      <td colspan="10" class="hdr-title">
+        REGISTRO DE OPERACIONES · GRUPO ELECTRÓGENO
+      </td>
+    </tr>
+    <tr>
+      <td colspan="10" class="hdr-period">
+        Período: ${escapeHtmlCell(periodLabel)}
+      </td>
+    </tr>
+    <tr>
+      <td colspan="3" class="meta-cell">IDGEE: <strong>${escapeHtmlCell(generator.idgee)}</strong></td>
+      <td colspan="3" class="meta-cell">Entidad u objetivo: <strong>${escapeHtmlCell(generator.entidadObjetivo)}</strong></td>
+      <td colspan="2" class="meta-cell">Marca: <strong>${escapeHtmlCell(generator.marca)}</strong></td>
+      <td colspan="2" class="meta-cell">Capacidad: <strong>${formatNumCell(generator.capacidadKva)} kVA</strong></td>
+    </tr>
+    <tr>
+      <th class="th-head" style="text-align:left;">Fecha</th>
+      <th class="th-head" style="text-align:center;">Tipo</th>
+      <th class="th-head" style="text-align:center;">Horario</th>
+      <th class="th-head" style="text-align:left;">Horómetro</th>
+      <th class="th-head" style="text-align:right;">Tiempo (h)</th>
+      <th class="th-head" style="text-align:right;">Energía</th>
+      <th class="th-head" style="text-align:right;">Abast. (L)</th>
+      <th class="th-head" style="text-align:right;">Cons. (L)</th>
+      <th class="th-head" style="text-align:right;">Exist. (L)</th>
+      <th class="th-head" style="text-align:right;">IC (L/h)</th>
+    </tr>
+    ${bodyRowsHtml}
+  </table>
+</body>
+</html>`;
+
+  downloadExcelHtml(html, `${buildSafeFileSlug('eaaam_operaciones_gee', generator.idgee)}.xls`);
+}
+
+export function exportOperacionesPdf(params: OperacionesExportParams): void {
+  const { generator, periodLabel, operations } = params;
+
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const marginX = 10;
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL (EAAAM)', marginX, 12);
+
+  doc.setFontSize(12);
+  doc.setTextColor(15, 23, 42);
+  doc.text('REGISTRO DE OPERACIONES · GRUPO ELECTRÓGENO', marginX, 18);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `IDGEE ${generator.idgee} · ${generator.entidadObjetivo} (${formatNumCell(generator.capacidadKva)} kVA)  |  Período: ${periodLabel}`,
+    marginX,
+    23.5
+  );
+
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.5);
+  doc.line(marginX, 26, pageWidth - marginX, 26);
+
+  const tableRows =
+    operations.length === 0
+      ? [
+          [
+            {
+              content: 'No existen operaciones registradas para los criterios consultados.',
+              colSpan: 10,
+              styles: {
+                halign: 'center' as const,
+                textColor: [100, 116, 139] as [number, number, number],
+              },
+            },
+          ],
+        ]
+      : operations.map((op) => {
+          const horario =
+            op.horaInicial && op.horaFinal
+              ? `${op.horaInicial}-${op.horaFinal}`
+              : op.horaInicial || op.horaFinal || '—';
+          const horometros = `${formatNumCell(op.horometroInicial)}→${formatNumCell(op.horometroFinal)}`;
+          return [
+            op.fecha,
+            op.tipoOperacion,
+            horario,
+            horometros,
+            formatNumCell(op.tiempoTrabajado),
+            formatNumCell(op.energiaGenerada),
+            formatNumCell(op.combustibleAbastecido),
+            formatNumCell(op.combustibleConsumido),
+            formatNumCell(op.existenciaActual),
+            op.ic !== null ? formatNumCell(op.ic) : 'N/D',
+          ];
+        });
+
+  autoTable(doc, {
+    startY: 30,
+    margin: { left: marginX, right: marginX, bottom: 10 },
+    theme: 'grid',
+    head: [
+      [
+        'Fecha',
+        'Tipo',
+        'Horario',
+        'Horómetro',
+        'Tiempo (h)',
+        'Energía',
+        'Abast. (L)',
+        'Cons. (L)',
+        'Exist. (L)',
+        'IC (L/h)',
+      ],
+    ],
+    body: tableRows,
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      cellPadding: 2,
+      lineColor: [148, 163, 184],
+      lineWidth: 0.2,
+      textColor: [15, 23, 42],
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [30, 41, 59],
+      fontStyle: 'bold',
+      lineColor: [148, 163, 184],
+      lineWidth: 0.25,
+    },
+    columnStyles: {
+      0: { halign: 'left', cellWidth: 24 },
+      1: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
+      2: { halign: 'center', cellWidth: 30 },
+      3: { halign: 'left', cellWidth: 45 },
+      4: { halign: 'right', cellWidth: 25 },
+      5: { halign: 'right', cellWidth: 28 },
+      6: { halign: 'right', cellWidth: 27 },
+      7: { halign: 'right', cellWidth: 27 },
+      8: { halign: 'right', cellWidth: 28, fontStyle: 'bold' },
+      9: { halign: 'right', cellWidth: 25 },
+    },
+  });
+
+  doc.save(`${buildSafeFileSlug('eaaam_operaciones_gee', generator.idgee)}.pdf`);
+}
+
+export function exportAcumulativoExcel(params: AcumulativoExportParams): void {
+  const { generator, summary } = params;
+
+  const bodyRowsHtml = summary.months
+    .map(
+      (row) => `<tr>
+        <td style="text-align:left;font-weight:bold;">${escapeHtmlCell(row.monthLabel)}</td>
+        <td style="text-align:right;">${formatNumCell(row.horasTrabajadas)}</td>
+        <td style="text-align:right;">${formatNumCell(row.combustibleConsumido)}</td>
+        <td style="text-align:right;">${row.indiceConsumoReal !== null ? formatNumCell(row.indiceConsumoReal) : 'No disponible'}</td>
+        <td style="text-align:right;">${formatNumCell(row.energiaGenerada)}</td>
+        <td style="text-align:right;color:#047857;">${formatNumCell(row.combustibleAbastecido)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head>
+  <meta charset="utf-8" />
+  <!--[if gte mso 9]>
+  <xml>
+    <x:ExcelWorkbook>
+      <x:ExcelWorksheets>
+        <x:ExcelWorksheet>
+          <x:Name>Resumen ${summary.year}</x:Name>
+          <x:WorksheetOptions>
+            <x:PageSetup>
+              <x:Layout x:Orientation="Landscape" />
+              <x:PageMargins x:Bottom="0.35" x:Left="0.35" x:Right="0.35" x:Top="0.35" />
+            </x:PageSetup>
+            <x:FitToPage />
+          </x:WorksheetOptions>
+        </x:ExcelWorksheet>
+      </x:ExcelWorksheets>
+    </x:ExcelWorkbook>
+  </xml>
+  <![endif]-->
+  <style>
+    @page { size: landscape; mso-page-orientation: landscape; margin: 0.35in; }
+    table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 10.5pt; width: 100%; }
+    th, td { border: 1px solid #94a3b8; padding: 5px 8px; white-space: nowrap; }
+    .hdr-org { font-size: 9.5pt; font-weight: bold; color: #334155; border: none; text-transform: uppercase; }
+    .hdr-title { font-size: 12.5pt; font-weight: bold; color: #0f172a; border: none; }
+    .hdr-period { font-size: 10pt; color: #475569; border: none; border-bottom: 2px solid #1e293b; padding-bottom: 6px; }
+    .meta-cell { background: #f8fafc; color: #0f172a; font-size: 9.5pt; border: 1px solid #cbd5e1; }
+    .th-head { background: #e2e8f0; color: #0f172a; font-weight: bold; }
+    .tot-row { background: #f1f5f9; font-weight: bold; color: #0f172a; }
+  </style>
+</head>
+<body>
+  <table>
+    <tr>
+      <td colspan="6" class="hdr-org">
+        Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
+      </td>
+    </tr>
+    <tr>
+      <td colspan="6" class="hdr-title">
+        RESUMEN ACUMULATIVO ANUAL · AÑO ${summary.year}
+      </td>
+    </tr>
+    <tr>
+      <td colspan="6" class="hdr-period">
+        Consolidado de 12 meses basado en operaciones registradas
+      </td>
+    </tr>
+    <tr>
+      <td colspan="2" class="meta-cell">IDGEE: <strong>${escapeHtmlCell(generator.idgee)}</strong></td>
+      <td colspan="2" class="meta-cell">Entidad u objetivo: <strong>${escapeHtmlCell(generator.entidadObjetivo)}</strong></td>
+      <td colspan="1" class="meta-cell">Marca: <strong>${escapeHtmlCell(generator.marca)}</strong></td>
+      <td colspan="1" class="meta-cell">Capacidad: <strong>${formatNumCell(generator.capacidadKva)} kVA</strong></td>
+    </tr>
+    <tr>
+      <th class="th-head" style="text-align:left;">Mes</th>
+      <th class="th-head" style="text-align:right;">Horas trabajadas</th>
+      <th class="th-head" style="text-align:right;">Combustible consumido</th>
+      <th class="th-head" style="text-align:right;">Índice de consumo real</th>
+      <th class="th-head" style="text-align:right;">Energía generada</th>
+      <th class="th-head" style="text-align:right;">Combustible abastecido</th>
+    </tr>
+    ${bodyRowsHtml}
+    <tr class="tot-row">
+      <td style="text-align:left;">TOTAL ${summary.year}</td>
+      <td style="text-align:right;">${formatNumCell(summary.totals.horasTrabajadas)}</td>
+      <td style="text-align:right;">${formatNumCell(summary.totals.combustibleConsumido)}</td>
+      <td style="text-align:right;">${summary.totals.indiceConsumoReal !== null ? formatNumCell(summary.totals.indiceConsumoReal) : 'No disponible'}</td>
+      <td style="text-align:right;">${formatNumCell(summary.totals.energiaGenerada)}</td>
+      <td style="text-align:right;color:#065f46;">${formatNumCell(summary.totals.combustibleAbastecido)}</td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  downloadExcelHtml(html, `${buildSafeFileSlug(`eaaam_acumulativo_${summary.year}`, generator.idgee)}.xls`);
+}
+
+export function exportAcumulativoPdf(params: AcumulativoExportParams): void {
+  const { generator, summary } = params;
+
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const marginX = 12;
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL (EAAAM)', marginX, 12);
+
+  doc.setFontSize(12);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`RESUMEN ACUMULATIVO ANUAL · AÑO ${summary.year}`, marginX, 18);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `IDGEE ${generator.idgee} · ${generator.entidadObjetivo} (${formatNumCell(generator.capacidadKva)} kVA)  |  Marca: ${generator.marca}`,
+    marginX,
+    23.5
+  );
+
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.5);
+  doc.line(marginX, 26, pageWidth - marginX, 26);
+
+  autoTable(doc, {
+    startY: 31,
+    margin: { left: marginX, right: marginX, bottom: 12 },
+    theme: 'grid',
+    head: [
+      [
+        'Mes',
+        'Horas trabajadas',
+        'Combustible consumido',
+        'Índice de consumo real',
+        'Energía generada',
+        'Combustible abastecido',
+      ],
+    ],
+    body: summary.months.map((row) => [
+      row.monthLabel,
+      formatNumCell(row.horasTrabajadas),
+      formatNumCell(row.combustibleConsumido),
+      row.indiceConsumoReal !== null ? formatNumCell(row.indiceConsumoReal) : 'No disponible',
+      formatNumCell(row.energiaGenerada),
+      formatNumCell(row.combustibleAbastecido),
+    ]),
+    foot: [
+      [
+        `TOTAL ${summary.year}`,
+        formatNumCell(summary.totals.horasTrabajadas),
+        formatNumCell(summary.totals.combustibleConsumido),
+        summary.totals.indiceConsumoReal !== null
+          ? formatNumCell(summary.totals.indiceConsumoReal)
+          : 'No disponible',
+        formatNumCell(summary.totals.energiaGenerada),
+        formatNumCell(summary.totals.combustibleAbastecido),
+      ],
+    ],
+    showFoot: 'lastPage',
+    styles: {
+      font: 'helvetica',
+      fontSize: 9,
+      cellPadding: 2.5,
+      lineColor: [148, 163, 184],
+      lineWidth: 0.2,
+      textColor: [15, 23, 42],
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [30, 41, 59],
+      fontStyle: 'bold',
+      lineColor: [148, 163, 184],
+      lineWidth: 0.25,
+    },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      lineColor: [148, 163, 184],
+      lineWidth: 0.25,
+    },
+    columnStyles: {
+      0: { halign: 'left', cellWidth: 48, fontStyle: 'bold' },
+      1: { halign: 'right', cellWidth: 42 },
+      2: { halign: 'right', cellWidth: 48 },
+      3: { halign: 'right', cellWidth: 47 },
+      4: { halign: 'right', cellWidth: 44 },
+      5: { halign: 'right', cellWidth: 44 },
+    },
+  });
+
+  doc.save(`${buildSafeFileSlug(`eaaam_acumulativo_${summary.year}`, generator.idgee)}.pdf`);
 }

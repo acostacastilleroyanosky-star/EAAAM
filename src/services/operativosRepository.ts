@@ -253,17 +253,21 @@ export async function deleteFincimexMovementDb(id: string): Promise<void> {
 // ============================================================================
 
 export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
-  const readings = await fetchList(COL.autolecturas, (id, r): AutolecturaRecord => ({
-    id: String(r.id ?? id),
-    servicioId: String(r.servicioId ?? ''),
-    fecha: String(r.fecha ?? ''),
-    createdAt: String(r.createdAt ?? ''),
-    lecturaPico: Number(r.lecturaPico ?? 0),
-    lecturaDia: Number(r.lecturaDia ?? 0),
-    lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
-    lecturaReactivo: Number(r.lecturaReactivo ?? 0),
-    observaciones: String(r.observaciones ?? ''),
-  }));
+  const readings = await fetchList(
+    COL.autolecturas,
+    (id, r): AutolecturaRecord => ({
+      id: String(r.id ?? id),
+      servicioId: String(r.servicioId ?? ''),
+      fecha: String(r.fecha ?? ''),
+      createdAt: String(r.createdAt ?? ''),
+      lecturaPico: Number(r.lecturaPico ?? 0),
+      lecturaDia: Number(r.lecturaDia ?? 0),
+      lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
+      lecturaReactivo: Number(r.lecturaReactivo ?? 0),
+      observaciones: String(r.observaciones ?? ''),
+    }),
+    5000
+  );
 
   readings.sort((a, b) => {
     const d = a.fecha.localeCompare(b.fecha);
@@ -1169,7 +1173,7 @@ export function subscribeElectricidadDb(
   onPlanesPatch: (patch: Partial<ElectricidadPlanesPersistedState>) => void
 ): Unsubscribe {
   const unsubAuto = onSnapshot(
-    query(collection(db, COL.autolecturas), limit(2000)),
+    query(collection(db, COL.autolecturas), limit(5000)),
     (snap) => {
       const list = snap.docs
         .map((d): AutolecturaRecord => {

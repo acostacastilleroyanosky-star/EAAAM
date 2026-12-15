@@ -34,7 +34,6 @@ import {
   upsertGeneratorOperationsBatchDb,
   upsertGeneratorOperationDb,
   upsertGeneratorDb,
-  upsertOperationTypeDb,
 } from '../../services/operativosRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { TableColumn } from '../../types/domain';
@@ -42,7 +41,6 @@ import type {
   ComputedGeneratorOperation,
   GeneratorOperationRecord,
   GeneratorRecord,
-  OperationTypeConfig,
 } from '../../types/grupoElectrogeno';
 import type { SubmoduleId } from '../../types/navigation';
 import { formatNumber } from '../../utils/numberFormat';
@@ -50,7 +48,14 @@ import { CupetFuelTankWidget } from './components/CupetFuelTankWidget';
 import { GeneratorFormModal } from './components/GeneratorFormModal';
 import { OperationDetailModal } from './components/OperationDetailModal';
 import { OperationFormModal } from './components/OperationFormModal';
-import { exportAnexo1Excel, exportAnexo1Pdf } from './utils/exportAnexo1';
+import {
+  exportAcumulativoExcel,
+  exportAcumulativoPdf,
+  exportAnexo1Excel,
+  exportAnexo1Pdf,
+  exportOperacionesExcel,
+  exportOperacionesPdf,
+} from './utils/exportAnexo1';
 
 type GeeSubId =
   | 'gee_panel'
@@ -168,10 +173,6 @@ export function GrupoElectrogenoView({
   const [genModalOpen, setGenModalOpen] = useState(false);
   const [editingGenerator, setEditingGenerator] = useState<GeneratorRecord | null>(null);
   const [recalcModalOpen, setRecalcModalOpen] = useState(false);
-
-  // Nuevo tipo de operación opcional
-  const [newOpCode, setNewOpCode] = useState('');
-  const [newOpDesc, setNewOpDesc] = useState('');
 
   // Observaciones editables en blanco para el Reporte ANEXO 1
   const [reportObservaciones, setReportObservaciones] = useState<Record<string, string>>({});
@@ -471,56 +472,6 @@ export function GrupoElectrogenoView({
       `Se aplicó explícitamente el coeficiente vigente (${coef}) a las operaciones del grupo IDGEE ${activeGenerator.idgee}.`,
       'success'
     );
-  };
-
-  // Handler edición de descripciones de Tipos de Operación
-  const handleUpdateOpTypeDescription = (codigo: string, descripcion: string) => {
-    const existing = operationTypes.find((t) => t.codigo === codigo);
-    if (existing) {
-      void upsertOperationTypeDb({ ...existing, descripcion }).catch((err) => {
-        onNotify(
-          'Error al actualizar tipo en Firebase',
-          formatReadableFirebaseError(err, 'No se pudo guardar el tipo de operación.'),
-          'error'
-        );
-      });
-    }
-    setGrupoElectrogeno((prev) => ({
-      ...prev,
-      operationTypes: prev.operationTypes.map((t) =>
-        t.codigo === codigo ? { ...t, descripcion } : t
-      ),
-    }));
-  };
-
-  const handleAddOperationType = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanCode = newOpCode.trim();
-    if (!cleanCode) return;
-    if (operationTypes.some((t) => t.codigo.toLowerCase() === cleanCode.toLowerCase())) {
-      onNotify('Código duplicado', `Ya existe el tipo "${cleanCode}".`, 'warning');
-      return;
-    }
-
-    const newType = { codigo: cleanCode, descripcion: newOpDesc.trim(), protectedCode: false };
-    try {
-      await upsertOperationTypeDb(newType);
-    } catch (err) {
-      onNotify(
-        'Error al guardar en Firebase',
-        formatReadableFirebaseError(err, 'No se pudo guardar el tipo de operación.'),
-        'error'
-      );
-      return;
-    }
-
-    setGrupoElectrogeno((prev) => ({
-      ...prev,
-      operationTypes: [...prev.operationTypes, newType],
-    }));
-    setNewOpCode('');
-    setNewOpDesc('');
-    onNotify('Tipo de operación agregado', `Código "${cleanCode}" disponible en formularios.`, 'success');
   };
 
   if (!activeGenerator || !dashboardStats || !cumulativeSummary) {
@@ -960,94 +911,6 @@ export function GrupoElectrogenoView({
             </div>
           </div>
 
-          {/* Configuración de Tipos de Operación (IA, SC, Abast) */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-display text-sm font-semibold text-slate-900">
-                  Tipos de operación registrados en el modelo
-                </h4>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Los códigos <span className="font-mono font-semibold">IA</span>,{' '}
-                  <span className="font-mono font-semibold">SC</span> y{' '}
-                  <span className="font-mono font-semibold">Abast</span> se conservan tal como aparecen en ANEXO 1. Puedes definir o actualizar sus descripciones operativas aquí.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                    <th className="w-36 px-3 py-2.5">Código</th>
-                    <th className="px-3 py-2.5">Descripción operativa (editable)</th>
-                    <th className="w-40 px-3 py-2.5">Origen</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {operationTypes.map((typeItem) => (
-                    <tr key={typeItem.codigo}>
-                      <td className="px-3 py-2 font-mono font-semibold text-[#1E3A5F]">
-                        {typeItem.codigo}
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="text"
-                          value={typeItem.descripcion}
-                          onChange={(e) =>
-                            handleUpdateOpTypeDescription(typeItem.codigo, e.target.value)
-                          }
-                          placeholder="Configurar descripción operativa..."
-                          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-3 py-2 text-[11px] text-slate-500">
-                        {typeItem.protectedCode ? 'Modelo ANEXO 1' : 'Personalizado'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <form
-              onSubmit={handleAddOperationType}
-              className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4"
-            >
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600">
-                  Nuevo código opcional
-                </label>
-                <input
-                  type="text"
-                  value={newOpCode}
-                  onChange={(e) => setNewOpCode(e.target.value)}
-                  placeholder="Ej. Manto"
-                  className="mt-1 w-36 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-              <div className="min-w-[220px] flex-1">
-                <label className="block text-[11px] font-medium text-slate-600">
-                  Descripción
-                </label>
-                <input
-                  type="text"
-                  value={newOpDesc}
-                  onChange={(e) => setNewOpDesc(e.target.value)}
-                  placeholder="Descripción del nuevo código"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Agregar tipo
-              </button>
-            </form>
-          </div>
-
           {/* Trazabilidad de cambios en parámetros */}
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex items-center gap-2">
@@ -1102,20 +965,50 @@ export function GrupoElectrogenoView({
       {/* ===================================================================== */}
       {currentTab === 'gee_operaciones' && (
         <div className="space-y-4">
-          {/* Filtros compartidos + botón Nueva operación en el mismo renglón */}
+          {/* Filtros compartidos + botones de exportación y Nueva operación en el mismo renglón */}
           <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
             {renderSharedPeriodControls(
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingOp(null);
-                  setOpModalOpen(true);
-                }}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nueva operación
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportOperacionesExcel({
+                      generator: activeGenerator,
+                      periodLabel: activePeriodLabel,
+                      operations: filteredOperationsChain,
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-700 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-800 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-600"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exportar Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportOperacionesPdf({
+                      generator: activeGenerator,
+                      periodLabel: activePeriodLabel,
+                      operations: filteredOperationsChain,
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exportar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingOp(null);
+                    setOpModalOpen(true);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Nueva operación
+                </button>
+              </div>
             )}
           </div>
 
@@ -1209,7 +1102,7 @@ export function GrupoElectrogenoView({
                 Consolidado de 12 meses basado en operaciones registradas.
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap shrink-0 items-center gap-2">
               {generators.length > 1 && (
                 <select
                   aria-label="Seleccionar grupo electrógeno"
@@ -1236,6 +1129,32 @@ export function GrupoElectrogenoView({
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() =>
+                  exportAcumulativoExcel({
+                    generator: activeGenerator,
+                    summary: cumulativeSummary,
+                  })
+                }
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-800 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-600"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                Exportar Excel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportAcumulativoPdf({
+                    generator: activeGenerator,
+                    summary: cumulativeSummary,
+                  })
+                }
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                Exportar PDF
+              </button>
             </div>
           </div>
 
