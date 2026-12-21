@@ -5,7 +5,8 @@ export type GeneralesSectionId =
   | 'choferes'
   | 'servicios_electricos'
   | 'combustible'
-  | 'actividades';
+  | 'actividades'
+  | 'areas';
 
 export type TarjetaEstado = 'Activa' | 'Inactiva' | 'Vencida' | 'Reserva' | 'Bloqueada';
 export type CuentaFincimexEstado = 'Activa' | 'Inactiva' | 'Suspendida';
@@ -16,6 +17,7 @@ export type VehiculoEstado =
   | 'En proceso de traslado o baja';
 export type CombustibleEstado = 'Vigente' | 'Inactivo';
 export type ActividadEstado = 'Activa' | 'Inactiva';
+export type AreaEstado = 'Activa' | 'Inactiva';
 export type TipoConsumidorElectrico = 'MAYOR' | 'MENOR';
 export type TarifaElectrica = 'M1A' | 'M1C' | 'B1' | 'B2';
 
@@ -120,6 +122,14 @@ export interface ActividadRecord {
   estado: ActividadEstado;
 }
 
+export interface AreaRecord {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion: string;
+  estado: AreaEstado;
+}
+
 export interface GeneralesCatalogState {
   tarjetas: TarjetaCombustibleRecord[];
   fincimex: CuentaFincimexRecord[];
@@ -128,6 +138,7 @@ export interface GeneralesCatalogState {
   servicios_electricos: ServicioElectricoRecord[];
   combustible: CombustibleRecord[];
   actividades: ActividadRecord[];
+  areas: AreaRecord[];
 }
 
 export type AnyGeneralesRecord =
@@ -137,7 +148,8 @@ export type AnyGeneralesRecord =
   | ChoferRecord
   | ServicioElectricoRecord
   | CombustibleRecord
-  | ActividadRecord;
+  | ActividadRecord
+  | AreaRecord;
 
 export interface SortConfig {
   key: string;

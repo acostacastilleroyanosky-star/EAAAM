@@ -18,6 +18,7 @@ export type SubmoduleId =
   | 'servicios_electricos'
   | 'combustible'
   | 'actividades'
+  | 'areas'
   | 'movimientos'
   | 'submayor_tarjeta'
   | 'submayor_cuenta'

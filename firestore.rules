@@ -294,6 +294,16 @@ service cloud.firestore {
         data.estado in ['Activa', 'Inactiva'];
     }
 
+    function isValidArea(data) {
+      return data.keys().hasAll(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        isValidId(data.id) &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 140 &&
+        data.descripcion is string && data.descripcion.size() <= 500 &&
+        data.estado in ['Activa', 'Inactiva'];
+    }
+
     function isValidFuelMovement(data) {
       return data.keys().hasAll(['id', 'fecha', 'createdAt', 'tarjetaId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
         data.keys().hasOnly(['id', 'fecha', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
@@ -739,6 +749,15 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /areas/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }

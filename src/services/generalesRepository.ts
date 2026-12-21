@@ -14,6 +14,8 @@ import {
 import type {
   ActividadEstado,
   ActividadRecord,
+  AreaEstado,
+  AreaRecord,
   ChoferRecord,
   CombustibleEstado,
   CombustibleRecord,
@@ -51,6 +53,7 @@ const COL = {
   fincimex: 'cuentas_fincimex',
   serviciosElectricos: 'servicios_electricos',
   actividades: 'actividades',
+  areas: 'areas',
 } as const;
 
 async function fetchCollectionBounded<T>(
@@ -76,6 +79,7 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     fincimexRaw,
     serviciosRaw,
     actividadesRaw,
+    areasRaw,
   ] = await Promise.all([
     fetchCollectionBounded(COL.combustibles, (id, row) => ({
       id: String(row.id ?? id),
@@ -155,6 +159,13 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
       descripcion: String(row.descripcion ?? ''),
       estado: row.estado as ActividadEstado,
     })),
+    fetchCollectionBounded(COL.areas, (id, row): AreaRecord => ({
+      id: String(row.id ?? id),
+      codigo: String(row.codigo ?? ''),
+      nombre: String(row.nombre ?? ''),
+      descripcion: String(row.descripcion ?? ''),
+      estado: row.estado as AreaEstado,
+    })),
   ]);
 
   const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
@@ -193,6 +204,7 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     ),
     servicios_electricos: serviciosRaw.sort(compareServiciosElectricos),
     actividades: actividadesRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+    areas: areasRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
   };
 }
 
@@ -221,9 +233,10 @@ export function subscribeGeneralesCatalogs(
   let fincimexRaw: CuentaFincimexRecord[] = [];
   let serviciosRaw: ServicioElectricoRecord[] = [];
   let actividadesRaw: ActividadRecord[] = [];
+  let areasRaw: AreaRecord[] = [];
 
   const emitIfReady = () => {
-    if (loadedKeys.size < 8) return;
+    if (loadedKeys.size < 9) return;
 
     const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
     [...historialRaw]
@@ -261,6 +274,7 @@ export function subscribeGeneralesCatalogs(
       ),
       servicios_electricos: [...serviciosRaw].sort(compareServiciosElectricos),
       actividades: [...actividadesRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+      areas: [...areasRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
     });
   };
 
@@ -452,6 +466,24 @@ export function subscribeGeneralesCatalogs(
         emitIfReady();
       },
       (err) => handleSnapError(COL.actividades, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.areas), limit(500)),
+      (snap) => {
+        areasRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            codigo: String(row.codigo ?? ''),
+            nombre: String(row.nombre ?? ''),
+            descripcion: String(row.descripcion ?? ''),
+            estado: row.estado as AreaEstado,
+          };
+        });
+        loadedKeys.add(COL.areas);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.areas, err)
     ),
   ];
 
@@ -994,4 +1026,43 @@ export async function syncGeneralesPadronBatchDb(
     handleFirestoreError(error, OperationType.WRITE, `${COL.choferes}/${COL.vehiculos}/${COL.tarjetas}`);
   }
 }
+
+// ============================================================================
+// CRUD ÁREAS
+// ============================================================================
+
+export async function saveAreaDb(
+  record: Omit<AreaRecord, 'id'> & { id?: string },
+  isCreate: boolean
+): Promise<AreaRecord> {
+  const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const payload: AreaRecord = {
+    id,
+    codigo: clampStr(record.codigo, 40),
+    nombre: clampStr(record.nombre, 140),
+    descripcion: clampStr(record.descripcion, 500),
+    estado: record.estado,
+  };
+
+  try {
+    await setDoc(doc(db, COL.areas, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.areas}/${id}`
+    );
+  }
+}
+
+export async function deleteAreaDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  try {
+    await deleteDoc(doc(db, COL.areas, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.areas}/${docId}`);
+  }
+}
+
 

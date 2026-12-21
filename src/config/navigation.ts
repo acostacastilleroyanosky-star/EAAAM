@@ -56,6 +56,12 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         description: 'Catálogo de actividades operativas vinculadas a transporte y consumo.',
         stage: 'pendiente_bd',
       },
+      {
+        id: 'areas',
+        label: 'Áreas',
+        description: 'Catálogo de áreas organizativas y operativas para la asignación de vehículos.',
+        stage: 'pendiente_bd',
+      },
     ],
   },
   {

@@ -15,5 +15,6 @@ export function createInitialGeneralesDemoData(): GeneralesCatalogState {
     fincimex: [],
     servicios_electricos: [],
     actividades: [],
+    areas: [],
   };
 }

@@ -207,6 +207,19 @@
       },
       "required": ["id", "codigo", "nombre", "descripcion", "estado"]
     },
+    "Area": {
+      "title": "Area",
+      "description": "Catálogo de áreas organizativas y operativas para la asignación de vehículos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "descripcion": { "type": "string", "maxLength": 500 },
+        "estado": { "type": "string", "enum": ["Activa", "Inactiva"] }
+      },
+      "required": ["id", "codigo", "nombre", "descripcion", "estado"]
+    },
     "FuelMovement": {
       "title": "FuelMovement",
       "description": "Movimientos de carga y consumo por tarjeta de combustible.",
@@ -568,6 +581,10 @@
     "/actividades/{docId}": {
       "schema": { "$ref": "#/entities/Actividad" },
       "description": "Catálogo de actividades."
+    },
+    "/areas/{docId}": {
+      "schema": { "$ref": "#/entities/Area" },
+      "description": "Catálogo de áreas para la asignación de vehículos."
     },
     "/movimientos_combustible/{docId}": {
       "schema": { "$ref": "#/entities/FuelMovement" },

@@ -2,6 +2,7 @@ import { History, Link2, Pencil } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import type {
   ActividadRecord,
+  AreaRecord,
   AnyGeneralesRecord,
   ChoferRecord,
   CombustibleRecord,
@@ -95,6 +96,10 @@ export function CatalogDetailModal({
     const r = record as ActividadRecord;
     title = `${r.codigo} · ${r.nombre}`;
     subtitle = 'Actividad operativa para catálogo y módulo Transporte';
+  } else if (section === 'areas') {
+    const r = record as AreaRecord;
+    title = `${r.codigo} · ${r.nombre}`;
+    subtitle = 'Área organizativa disponible para la asignación de vehículos';
   }
 
   return (
@@ -410,6 +415,46 @@ export function CatalogDetailModal({
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </>
+            );
+          })()}
+
+        {section === 'areas' &&
+          (() => {
+            const r = record as AreaRecord;
+            const linkedVehicles = catalogs.vehiculos.filter(
+              (v) => v.area.trim().toLowerCase() === r.nombre.trim().toLowerCase()
+            );
+            return (
+              <>
+                <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+                  <DetailItem label="Código del área" value={r.codigo} mono />
+                  <DetailItem label="Estado" value={r.estado} />
+                  <DetailItem label="Nombre del área" value={r.nombre} fullWidth />
+                  <DetailItem label="Descripción" value={r.descripcion} fullWidth />
+                </dl>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#162B49]">
+                    <Link2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                    Vehículos asignados ({linkedVehicles.length})
+                  </div>
+                  {linkedVehicles.length === 0 ? (
+                    <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
+                      No hay vehículos asignados a esta área todavía.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-xs">
+                      {linkedVehicles.map((v) => (
+                        <li key={v.id} className="flex items-center justify-between px-4 py-2.5">
+                          <span className="font-mono font-semibold text-slate-800">{v.matricula}</span>
+                          <span className="text-slate-600">
+                            {[v.marca, v.modelo].filter(Boolean).join(' ') || v.tipoVehiculo}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </>
             );

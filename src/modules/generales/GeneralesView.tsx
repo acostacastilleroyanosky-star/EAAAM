@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  Building2,
   CheckCircle2,
   CreditCard,
   Fuel,
@@ -19,6 +20,7 @@ import {
   compareServiciosElectricos,
   createCombustibleDb,
   deleteActividadDb,
+  deleteAreaDb,
   deleteChoferDb,
   deleteCombustibleDb,
   deleteFincimexDb,
@@ -26,6 +28,7 @@ import {
   deleteTarjetaDb,
   deleteVehiculoDb,
   saveActividadDb,
+  saveAreaDb,
   saveChoferDb,
   saveFincimexDb,
   saveServicioElectricoDb,
@@ -39,6 +42,8 @@ import type { TableColumn } from '../../types/domain';
 import type {
   ActividadEstado,
   ActividadRecord,
+  AreaEstado,
+  AreaRecord,
   AnyGeneralesRecord,
   ChoferRecord,
   CombustibleEstado,
@@ -97,6 +102,11 @@ const GENERALES_TABS: { id: GeneralesSectionId; label: string; description: stri
     id: 'actividades',
     label: 'Actividades',
     description: 'Catálogo maestro de actividades operativas reutilizables en Transporte.',
+  },
+  {
+    id: 'areas',
+    label: 'Áreas',
+    description: 'Catálogo de áreas organizativas y operativas para la asignación de vehículos y equipos.',
   },
 ];
 
@@ -201,10 +211,11 @@ export function GeneralesView({
     [catalogs.choferes]
   );
 
-  const uniqueVehicleAreas = useMemo(
-    () => Array.from(new Set(catalogs.vehiculos.map((v) => v.area).filter(Boolean))).sort(),
-    [catalogs.vehiculos]
-  );
+  const uniqueVehicleAreas = useMemo(() => {
+    const fromAreas = catalogs.areas.map((a) => a.nombre);
+    const fromVehicles = catalogs.vehiculos.map((v) => v.area);
+    return Array.from(new Set([...fromAreas, ...fromVehicles].filter(Boolean))).sort();
+  }, [catalogs.areas, catalogs.vehiculos]);
 
   // Configuración tabular + filas proyectadas de la sección activa
   const sectionConfig = useMemo(() => {
@@ -505,6 +516,35 @@ export function GeneralesView({
       };
     }
 
+    if (currentTab === 'areas') {
+      const columns: TableColumn[] = [
+        { key: 'codigo', label: 'Código', mono: true, sortable: true },
+        { key: 'nombre', label: 'Nombre del área', sortable: true },
+        { key: 'descripcion', label: 'Descripción' },
+        { key: 'estado', label: 'Estado', sortable: true },
+      ];
+
+      const rows: GeneralesRow[] = catalogs.areas.map((a, idx) => ({
+        id: a.id,
+        _rawIndex: idx,
+        codigo: a.codigo,
+        nombre: a.nombre,
+        descripcion: a.descripcion || '—',
+        estado: a.estado,
+      }));
+
+      return {
+        entityLabel: 'Área',
+        primaryActionLabel: 'Nueva Área',
+        searchPlaceholder: 'Buscar por código, nombre o descripción...',
+        filterLabel: 'Estado',
+        filterKey: 'estado',
+        filterOptions: ['Activa', 'Inactiva'],
+        columns,
+        rows,
+      };
+    }
+
     // Actividades
     const columns: TableColumn[] = [
       { key: 'codigo', label: 'Código', mono: true, sortable: true },
@@ -694,6 +734,23 @@ export function GeneralesView({
             combustible: prev.combustible.map((c) => (c.id === saved.id ? saved : c)),
           }));
         }
+      } else if (currentTab === 'areas') {
+        const saved = await saveAreaDb(
+          {
+            id: isCreate ? undefined : editingId,
+            codigo: payload.codigo as string,
+            nombre: payload.nombre as string,
+            descripcion: payload.descripcion as string,
+            estado: payload.estado as AreaEstado,
+          },
+          isCreate
+        );
+        setCatalogs((prev) => ({
+          ...prev,
+          areas: isCreate
+            ? [saved, ...prev.areas]
+            : prev.areas.map((a) => (a.id === saved.id ? saved : a)),
+        }));
       } else {
         const saved = await saveActividadDb(
           {
@@ -806,6 +863,23 @@ export function GeneralesView({
       };
     }
 
+    if (currentTab === 'areas') {
+      const r = deleteTarget as AreaRecord;
+      const linkedVehicles = catalogs.vehiculos.filter(
+        (v) => v.area.trim().toLowerCase() === r.nombre.trim().toLowerCase()
+      );
+      return {
+        recordLabel: `${r.codigo} · ${r.nombre}`,
+        blockingReason: null,
+        cascadeWarning:
+          linkedVehicles.length > 0
+            ? `Hay ${linkedVehicles.length} vehículo(s) asignados a esta área (${linkedVehicles
+                .map((v) => v.matricula)
+                .join(', ')}). Conservarán el nombre del área actual hasta que los actualices.`
+            : null,
+      };
+    }
+
     const r = deleteTarget as ActividadRecord;
     return {
       recordLabel: `${r.codigo} · ${r.nombre}`,
@@ -825,6 +899,7 @@ export function GeneralesView({
       else if (currentTab === 'choferes') await deleteChoferDb(idToDelete);
       else if (currentTab === 'servicios_electricos') await deleteServicioElectricoDb(idToDelete);
       else if (currentTab === 'combustible') await deleteCombustibleDb(idToDelete);
+      else if (currentTab === 'areas') await deleteAreaDb(idToDelete);
       else await deleteActividadDb(idToDelete);
 
       setCatalogs((prev) => {
@@ -862,6 +937,12 @@ export function GeneralesView({
           return {
             ...prev,
             combustible: prev.combustible.filter((c) => c.id !== idToDelete),
+          };
+        }
+        if (currentTab === 'areas') {
+          return {
+            ...prev,
+            areas: prev.areas.filter((a) => a.id !== idToDelete),
           };
         }
         return {
@@ -1015,6 +1096,20 @@ export function GeneralesView({
           <KpiCard title="Tipos de combustible" value={String(total)} meta="Portadores configurados" icon={Fuel} />
           <KpiCard title="Tarifas vigentes" value={String(vigentes)} meta="Activos para tarjetas y cuentas" icon={CheckCircle2} />
           <KpiCard title="Registros de historial" value={String(totalHistorial)} meta="Precios históricos conservados" icon={History} />
+        </div>
+      );
+    }
+
+    if (currentTab === 'areas') {
+      const total = catalogs.areas.length;
+      const activas = catalogs.areas.filter((a) => a.estado === 'Activa').length;
+      const inactivas = total - activas;
+
+      return (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <KpiCard title="Total de áreas" value={String(total)} meta="Catálogo para vehículos" icon={Building2} />
+          <KpiCard title="Áreas activas" value={String(activas)} meta="Disponibles al registrar vehículos" icon={CheckCircle2} />
+          <KpiCard title="Áreas inactivas" value={String(inactivas)} meta="Deshabilitadas temporalmente" icon={History} />
         </div>
       );
     }
