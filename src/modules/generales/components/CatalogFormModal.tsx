@@ -470,22 +470,16 @@ export function CatalogFormModal({
       if (!nombre || nombre.length < 3) {
         nextErrors.nombreApellidos = 'Ingresa el nombre y apellidos completos del chofer.';
       }
-      if (!/^\d{11}$/.test(ci)) {
-        nextErrors.carneIdentidad = 'El carné de identidad debe contener exactamente 11 dígitos.';
-      } else if (catalogs.choferes.some((c) => c.id !== editingId && c.carneIdentidad === ci)) {
+      if (ci && catalogs.choferes.some((c) => c.id !== editingId && c.carneIdentidad === ci)) {
         nextErrors.carneIdentidad = 'Ya existe un chofer registrado con ese carné de identidad.';
       }
-      if (!licencia) {
-        nextErrors.numeroLicencia = 'El número de licencia es obligatorio.';
-      } else if (
+      if (
+        licencia &&
         catalogs.choferes.some(
           (c) => c.id !== editingId && c.numeroLicencia.toLowerCase() === licencia.toLowerCase()
         )
       ) {
         nextErrors.numeroLicencia = 'Ese número de licencia ya está registrado.';
-      }
-      if (!telefono || telefono.replace(/\D/g, '').length < 8) {
-        nextErrors.telefono = 'Ingresa un número de teléfono válido (mínimo 8 dígitos).';
       }
 
       if (Object.keys(nextErrors).length > 0) {
@@ -1109,9 +1103,8 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="chof-ci"
                 label="Carné de identidad"
-                required
                 error={errors.carneIdentidad}
-                hint="11 dígitos numéricos sin guiones."
+                hint="Opcional (11 dígitos sin guiones)."
               >
                 <input
                   id="chof-ci"
@@ -1127,8 +1120,8 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="chof-licencia"
                 label="Número de licencia"
-                required
                 error={errors.numeroLicencia}
+                hint="Opcional."
               >
                 <input
                   id="chof-licencia"
@@ -1145,8 +1138,8 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="chof-tel"
                 label="Teléfono"
-                required
                 error={errors.telefono}
+                hint="Opcional."
                 fullWidth
               >
                 <input
