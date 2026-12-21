@@ -5,7 +5,6 @@ import {
   SERVICIO_ELECTRICO_ACTIVIDADES,
   type ActividadEstado,
   type ActividadRecord,
-  type AreaEstado,
   type AreaRecord,
   type AnyGeneralesRecord,
   type ChoferRecord,
@@ -227,10 +226,7 @@ export function CatalogFormModal({
         case 'areas': {
           const r = initialRecord as AreaRecord;
           setForm({
-            codigo: r.codigo,
             nombre: r.nombre,
-            descripcion: r.descripcion,
-            estado: r.estado,
           });
           break;
         }
@@ -321,10 +317,7 @@ export function CatalogFormModal({
         break;
       case 'areas':
         setForm({
-          codigo: '',
           nombre: '',
-          descripcion: '',
-          estado: 'Activa' satisfies AreaEstado,
         });
         break;
     }
@@ -600,15 +593,7 @@ export function CatalogFormModal({
     }
 
     if (section === 'areas') {
-      const codigo = (form.codigo ?? '').trim().toUpperCase();
       const nombre = (form.nombre ?? '').trim();
-      if (!codigo) {
-        nextErrors.codigo = 'El código del área es obligatorio.';
-      } else if (
-        catalogs.areas.some((a) => a.id !== editingId && a.codigo.toUpperCase() === codigo)
-      ) {
-        nextErrors.codigo = 'Ya existe un área con ese código.';
-      }
       if (!nombre) {
         nextErrors.nombre = 'El nombre del área es obligatorio.';
       } else if (
@@ -625,10 +610,7 @@ export function CatalogFormModal({
       }
 
       return {
-        codigo,
         nombre,
-        descripcion: (form.descripcion ?? '').trim(),
-        estado: form.estado as AreaEstado,
       };
     }
 
@@ -1015,7 +997,7 @@ export function CatalogFormModal({
                 label="Área a la que pertenece"
                 error={errors.area}
                 hint={
-                  catalogs.areas.some((a) => a.estado === 'Activa')
+                  catalogs.areas.length > 0
                     ? 'Definidas en el catálogo Generales · Áreas.'
                     : 'Crea tus áreas en Generales · Áreas para seleccionarlas aquí.'
                 }
@@ -1028,14 +1010,15 @@ export function CatalogFormModal({
                 >
                   <option value="">Sin especificar</option>
                   {(() => {
-                    const activeNames = catalogs.areas
-                      .filter((a) => a.estado === 'Activa')
-                      .map((a) => a.nombre);
+                    const definedNames = catalogs.areas
+                      .map((a) => a.nombre.trim())
+                      .filter(Boolean)
+                      .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true }));
                     const current = (form.area ?? '').trim();
                     const options =
-                      current && !activeNames.some((n) => n.toLowerCase() === current.toLowerCase())
-                        ? [current, ...activeNames]
-                        : activeNames;
+                      current && !definedNames.some((n) => n.toLowerCase() === current.toLowerCase())
+                        ? [current, ...definedNames]
+                        : definedNames;
                     return options.map((areaName) => (
                       <option key={areaName} value={areaName}>
                         {areaName}
@@ -1485,65 +1468,24 @@ export function CatalogFormModal({
         )}
 
         {section === 'areas' && (
-          <>
-            <FieldGroup title="Identificación del área">
-              <FieldWrapper
-                htmlFor="area-codigo"
-                label="Código del área"
-                required
-                error={errors.codigo}
-              >
-                <input
-                  id="area-codigo"
-                  type="text"
-                  value={form.codigo ?? ''}
-                  onChange={(e) => setField('codigo', e.target.value)}
-                  placeholder="Ej. AR-01"
-                  className={`${inputClass(!!errors.codigo)} font-mono uppercase`}
-                />
-              </FieldWrapper>
-
-              <FieldWrapper htmlFor="area-estado" label="Estado" required>
-                <select
-                  id="area-estado"
-                  value={form.estado ?? 'Activa'}
-                  onChange={(e) => setField('estado', e.target.value)}
-                  className={inputClass(false)}
-                >
-                  <option value="Activa">Activa</option>
-                  <option value="Inactiva">Inactiva</option>
-                </select>
-              </FieldWrapper>
-
-              <FieldWrapper
-                htmlFor="area-nombre"
-                label="Nombre del área"
-                required
-                error={errors.nombre}
-                fullWidth
-              >
-                <input
-                  id="area-nombre"
-                  type="text"
-                  value={form.nombre ?? ''}
-                  onChange={(e) => setField('nombre', e.target.value)}
-                  placeholder="Ej. Taller / Transporte / Dirección..."
-                  className={inputClass(!!errors.nombre)}
-                />
-              </FieldWrapper>
-
-              <FieldWrapper htmlFor="area-desc" label="Descripción" fullWidth>
-                <textarea
-                  id="area-desc"
-                  rows={3}
-                  value={form.descripcion ?? ''}
-                  onChange={(e) => setField('descripcion', e.target.value)}
-                  placeholder="Funciones o alcance del área para la asignación de vehículos..."
-                  className={inputClass(false)}
-                />
-              </FieldWrapper>
-            </FieldGroup>
-          </>
+          <FieldGroup title="Datos del área">
+            <FieldWrapper
+              htmlFor="area-nombre"
+              label="Nombre del área"
+              required
+              error={errors.nombre}
+              fullWidth
+            >
+              <input
+                id="area-nombre"
+                type="text"
+                value={form.nombre ?? ''}
+                onChange={(e) => setField('nombre', e.target.value)}
+                placeholder="Ej. Taller / Transporte / Dirección..."
+                className={inputClass(!!errors.nombre)}
+              />
+            </FieldWrapper>
+          </FieldGroup>
         )}
 
         {section === 'actividades' && (

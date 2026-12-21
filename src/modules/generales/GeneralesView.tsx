@@ -18,6 +18,7 @@ import { KpiCard } from '../../components/ui/KpiCard';
 import { useAppData } from '../../context/AppDataContext';
 import {
   compareServiciosElectricos,
+  compareVehiculosByMatricula,
   createCombustibleDb,
   deleteActividadDb,
   deleteAreaDb,
@@ -42,7 +43,6 @@ import type { TableColumn } from '../../types/domain';
 import type {
   ActividadEstado,
   ActividadRecord,
-  AreaEstado,
   AreaRecord,
   AnyGeneralesRecord,
   ChoferRecord,
@@ -518,28 +518,33 @@ export function GeneralesView({
 
     if (currentTab === 'areas') {
       const columns: TableColumn[] = [
-        { key: 'codigo', label: 'Código', mono: true, sortable: true },
         { key: 'nombre', label: 'Nombre del área', sortable: true },
-        { key: 'descripcion', label: 'Descripción' },
-        { key: 'estado', label: 'Estado', sortable: true },
+        {
+          key: 'vehiculosCount',
+          label: 'Vehículos asignados',
+          align: 'right',
+          mono: true,
+          sortable: true,
+          sortType: 'number',
+        },
       ];
 
       const rows: GeneralesRow[] = catalogs.areas.map((a, idx) => ({
         id: a.id,
         _rawIndex: idx,
-        codigo: a.codigo,
         nombre: a.nombre,
-        descripcion: a.descripcion || '—',
-        estado: a.estado,
+        vehiculosCount: catalogs.vehiculos.filter(
+          (v) => v.area.trim().toLowerCase() === a.nombre.trim().toLowerCase()
+        ).length,
       }));
 
       return {
         entityLabel: 'Área',
         primaryActionLabel: 'Nueva Área',
-        searchPlaceholder: 'Buscar por código, nombre o descripción...',
-        filterLabel: 'Estado',
-        filterKey: 'estado',
-        filterOptions: ['Activa', 'Inactiva'],
+        searchPlaceholder: 'Buscar por nombre del área...',
+        filterLabel: undefined,
+        filterKey: undefined,
+        filterOptions: undefined,
         columns,
         rows,
       };
@@ -652,9 +657,10 @@ export function GeneralesView({
         );
         setCatalogs((prev) => ({
           ...prev,
-          vehiculos: isCreate
-            ? [saved, ...prev.vehiculos]
-            : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v)),
+          vehiculos: (isCreate
+            ? [...prev.vehiculos, saved]
+            : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v))
+          ).sort(compareVehiculosByMatricula),
         }));
       } else if (currentTab === 'choferes') {
         const saved = await saveChoferDb(
@@ -735,21 +741,25 @@ export function GeneralesView({
           }));
         }
       } else if (currentTab === 'areas') {
+        const existingArea = !isCreate ? (formState.record as AreaRecord | null) : null;
         const saved = await saveAreaDb(
           {
             id: isCreate ? undefined : editingId,
-            codigo: payload.codigo as string,
+            codigo: existingArea?.codigo ?? '',
             nombre: payload.nombre as string,
-            descripcion: payload.descripcion as string,
-            estado: payload.estado as AreaEstado,
+            descripcion: existingArea?.descripcion ?? '',
+            estado: existingArea?.estado ?? 'Activa',
           },
           isCreate
         );
         setCatalogs((prev) => ({
           ...prev,
-          areas: isCreate
-            ? [saved, ...prev.areas]
-            : prev.areas.map((a) => (a.id === saved.id ? saved : a)),
+          areas: (isCreate
+            ? [...prev.areas, saved]
+            : prev.areas.map((a) => (a.id === saved.id ? saved : a))
+          ).sort((a, b) =>
+            a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true })
+          ),
         }));
       } else {
         const saved = await saveActividadDb(
@@ -869,7 +879,7 @@ export function GeneralesView({
         (v) => v.area.trim().toLowerCase() === r.nombre.trim().toLowerCase()
       );
       return {
-        recordLabel: `${r.codigo} · ${r.nombre}`,
+        recordLabel: r.nombre,
         blockingReason: null,
         cascadeWarning:
           linkedVehicles.length > 0
@@ -1102,14 +1112,18 @@ export function GeneralesView({
 
     if (currentTab === 'areas') {
       const total = catalogs.areas.length;
-      const activas = catalogs.areas.filter((a) => a.estado === 'Activa').length;
-      const inactivas = total - activas;
+      const conVehiculos = catalogs.areas.filter((a) =>
+        catalogs.vehiculos.some(
+          (v) => v.area.trim().toLowerCase() === a.nombre.trim().toLowerCase()
+        )
+      ).length;
+      const vehiculosConArea = catalogs.vehiculos.filter((v) => v.area.trim() !== '').length;
 
       return (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard title="Total de áreas" value={String(total)} meta="Catálogo para vehículos" icon={Building2} />
-          <KpiCard title="Áreas activas" value={String(activas)} meta="Disponibles al registrar vehículos" icon={CheckCircle2} />
-          <KpiCard title="Áreas inactivas" value={String(inactivas)} meta="Deshabilitadas temporalmente" icon={History} />
+          <KpiCard title="Áreas con vehículos" value={String(conVehiculos)} meta="Con al menos una unidad" icon={CheckCircle2} />
+          <KpiCard title="Vehículos con área" value={String(vehiculosConArea)} meta="Unidades clasificadas" icon={Truck} />
         </div>
       );
     }
@@ -1313,6 +1327,13 @@ export function GeneralesView({
         rows={sectionConfig.rows}
         rowKey={(r) => r.id}
         sortable
+        defaultSort={
+          currentTab === 'vehiculos'
+            ? { key: 'matricula', direction: 'asc' }
+            : currentTab === 'areas'
+              ? { key: 'nombre', direction: 'asc' }
+              : null
+        }
         pageSize={30}
         searchPlaceholder={sectionConfig.searchPlaceholder}
         filterLabel={sectionConfig.filterLabel}

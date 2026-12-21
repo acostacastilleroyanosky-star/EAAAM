@@ -98,7 +98,7 @@ export function CatalogDetailModal({
     subtitle = 'Actividad operativa para catálogo y módulo Transporte';
   } else if (section === 'areas') {
     const r = record as AreaRecord;
-    title = `${r.codigo} · ${r.nombre}`;
+    title = r.nombre;
     subtitle = 'Área organizativa disponible para la asignación de vehículos';
   }
 
@@ -429,10 +429,7 @@ export function CatalogDetailModal({
             return (
               <>
                 <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
-                  <DetailItem label="Código del área" value={r.codigo} mono />
-                  <DetailItem label="Estado" value={r.estado} />
                   <DetailItem label="Nombre del área" value={r.nombre} fullWidth />
-                  <DetailItem label="Descripción" value={r.descripcion} fullWidth />
                 </dl>
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#162B49]">

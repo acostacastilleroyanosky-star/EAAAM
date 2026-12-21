@@ -197,14 +197,16 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
   return {
     combustible,
     choferes: choferesRaw.sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
-    vehiculos: vehiculosRaw.sort((a, b) => a.matricula.localeCompare(b.matricula, 'es')),
+    vehiculos: vehiculosRaw.sort(compareVehiculosByMatricula),
     tarjetas: tarjetasRaw.sort((a, b) => a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es')),
     fincimex: fincimexRaw.sort((a, b) =>
       a.identificacionCuenta.localeCompare(b.identificacionCuenta, 'es')
     ),
     servicios_electricos: serviciosRaw.sort(compareServiciosElectricos),
     actividades: actividadesRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
-    areas: areasRaw.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+    areas: areasRaw.sort((a, b) =>
+      a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true })
+    ),
   };
 }
 
@@ -267,14 +269,16 @@ export function subscribeGeneralesCatalogs(
     onUpdate({
       combustible,
       choferes: [...choferesRaw].sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
-      vehiculos: [...vehiculosRaw].sort((a, b) => a.matricula.localeCompare(b.matricula, 'es')),
+      vehiculos: [...vehiculosRaw].sort(compareVehiculosByMatricula),
       tarjetas: [...tarjetasRaw].sort((a, b) => a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es')),
       fincimex: [...fincimexRaw].sort((a, b) =>
         a.identificacionCuenta.localeCompare(b.identificacionCuenta, 'es')
       ),
       servicios_electricos: [...serviciosRaw].sort(compareServiciosElectricos),
       actividades: [...actividadesRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
-      areas: [...areasRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
+      areas: [...areasRaw].sort((a, b) =>
+        a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true })
+      ),
     });
   };
 
@@ -490,6 +494,13 @@ export function subscribeGeneralesCatalogs(
   return () => {
     unsubs.forEach((unsub) => unsub());
   };
+}
+
+export function compareVehiculosByMatricula(a: VehiculoRecord, b: VehiculoRecord): number {
+  return a.matricula.localeCompare(b.matricula, 'es', {
+    sensitivity: 'base',
+    numeric: true,
+  });
 }
 
 export function compareServiciosElectricos(
@@ -1038,10 +1049,10 @@ export async function saveAreaDb(
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: AreaRecord = {
     id,
-    codigo: clampStr(record.codigo, 40),
+    codigo: clampStr(record.codigo ?? '', 40),
     nombre: clampStr(record.nombre, 140),
-    descripcion: clampStr(record.descripcion, 500),
-    estado: record.estado,
+    descripcion: clampStr(record.descripcion ?? '', 500),
+    estado: record.estado ?? 'Activa',
   };
 
   try {

@@ -213,7 +213,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "codigo": { "type": "string", "maxLength": 40 },
         "nombre": { "type": "string", "minLength": 1, "maxLength": 140 },
         "descripcion": { "type": "string", "maxLength": 500 },
         "estado": { "type": "string", "enum": ["Activa", "Inactiva"] }
