@@ -919,7 +919,7 @@ export function ElectricidadView({
           rows={autolecturaRows}
           rowKey={(r) => r.id}
           sortable
-          pageSize={10}
+          pageSize={30}
           searchPlaceholder="Buscar por servicio, folio, metro u observaciones..."
           primaryActionLabel="Nueva autolectura"
           hasExternalFilterActive={hasAutoExternalFilters}

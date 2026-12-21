@@ -45,11 +45,18 @@ const SECTION_TITLES: Record<GeneralesSectionId, string> = {
 
 const VEHICLE_TYPES = [
   'Camión cisterna',
+  'Camión autocargable',
+  'Camión limpia fosa',
+  'Camión volteo',
+  'Camión alta presión',
   'Camioneta',
+  'Jeep',
   'Auto ligero',
   'Ómnibus / Brigada',
   'Equipo pesado',
   'Retroexcavadora',
+  'Generador eléctrico',
+  'Motobomba',
   'Moto',
   'Otro',
 ];
@@ -328,7 +335,6 @@ export function CatalogFormModal({
 
     if (section === 'tarjetas') {
       const numero = (form.numeroTarjeta ?? '').trim();
-      const saldo = Number(form.saldoInicial);
       if (!numero) {
         nextErrors.numeroTarjeta = 'El número de tarjeta es obligatorio.';
       } else if (!/^[0-9A-Za-z-]{4,24}$/.test(numero)) {
@@ -344,10 +350,8 @@ export function CatalogFormModal({
       if (!form.combustibleId) {
         nextErrors.combustibleId = 'Selecciona el tipo de combustible desde el catálogo.';
       }
-      if (!form.fechaVencimiento) {
-        nextErrors.fechaVencimiento = 'Indica la fecha de vencimiento de la tarjeta.';
-      }
-      if (form.saldoInicial === '' || Number.isNaN(saldo) || saldo < 0) {
+      const saldo = form.saldoInicial === '' ? 0 : Number(form.saldoInicial);
+      if (form.saldoInicial !== '' && (Number.isNaN(saldo) || saldo < 0)) {
         nextErrors.saldoInicial = 'El saldo inicial debe ser un importe mayor o igual a 0.';
       }
 
@@ -361,8 +365,8 @@ export function CatalogFormModal({
         combustibleId: form.combustibleId,
         vehiculoId: form.vehiculoId || null,
         estado: form.estado as TarjetaEstado,
-        fechaVencimiento: form.fechaVencimiento,
-        saldoInicial: Number(saldo.toFixed(2)),
+        fechaVencimiento: (form.fechaVencimiento ?? '').trim(),
+        saldoInicial: Number((Number.isNaN(saldo) ? 0 : saldo).toFixed(2)),
         observaciones: (form.observaciones ?? '').trim(),
       };
     }
@@ -767,8 +771,8 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="tar-vencimiento"
                 label="Fecha de vencimiento"
-                required
                 error={errors.fechaVencimiento}
+                hint="Opcional."
               >
                 <input
                   id="tar-vencimiento"
@@ -782,8 +786,8 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="tar-saldo"
                 label="Saldo inicial ($)"
-                required
                 error={errors.saldoInicial}
+                hint="Opcional (por defecto 0.00)."
               >
                 <input
                   id="tar-saldo"
@@ -976,10 +980,11 @@ export function CatalogFormModal({
               <FieldWrapper htmlFor="veh-area" label="Área a la que pertenece" required error={errors.area}>
                 <select
                   id="veh-area"
-                  value={form.area ?? VEHICLE_AREAS[0]}
+                  value={form.area ?? ''}
                   onChange={(e) => setField('area', e.target.value)}
                   className={inputClass(!!errors.area)}
                 >
+                  <option value="">Sin especificar</option>
                   {VEHICLE_AREAS.map((area) => (
                     <option key={area} value={area}>
                       {area}
@@ -1002,7 +1007,8 @@ export function CatalogFormModal({
                   <option value="">Sin chofer asignado</option>
                   {catalogs.choferes.map((ch) => (
                     <option key={ch.id} value={ch.id}>
-                      {ch.nombreApellidos} · CI {ch.carneIdentidad}
+                      {ch.nombreApellidos}
+                      {ch.carneIdentidad ? ` · CI ${ch.carneIdentidad}` : ''}
                     </option>
                   ))}
                 </select>

@@ -77,7 +77,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
   isLoading = false,
   sortable = false,
   defaultSort = null,
-  pageSize = 10,
+  pageSize = 30,
   hasExternalFilterActive = false,
   onResetExternalFilters,
   compact = false,
@@ -155,7 +155,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, selectedFilter, rows.length]);
+  }, [search, selectedFilter, rows.length, pageSize]);
 
   useEffect(() => {
     if (currentPage > totalPages) {

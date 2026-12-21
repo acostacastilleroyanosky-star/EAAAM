@@ -1017,7 +1017,7 @@ export function GrupoElectrogenoView({
             columns={OPERATIONS_COLUMNS}
             rows={operationsTableRows}
             sortable
-            pageSize={25}
+            pageSize={30}
             showSearch={false}
             emptyTitle="Sin operaciones registradas"
             emptyDescription="No hay operaciones cargadas para este grupo electrógeno y período. Registra la primera operación indicando la existencia inicial física de combustible."

@@ -8,6 +8,7 @@ import {
   Landmark,
   RotateCcw,
   Truck,
+  Upload,
   Users,
   Zap,
 } from 'lucide-react';
@@ -58,6 +59,7 @@ import type { SubmoduleId } from '../../types/navigation';
 import { CatalogDetailModal } from './components/CatalogDetailModal';
 import { CatalogFormModal } from './components/CatalogFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { PadronImportModal } from './components/PadronImportModal';
 import { formatMoney as formatCurrency, formatNumber } from '../../utils/numberFormat';
 
 const GENERALES_TABS: { id: GeneralesSectionId; label: string; description: string }[] = [
@@ -165,6 +167,7 @@ export function GeneralesView({
 
   const [detailRecord, setDetailRecord] = useState<AnyGeneralesRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AnyGeneralesRecord | null>(null);
+  const [padronModalOpen, setPadronModalOpen] = useState(false);
 
   const currentTab: GeneralesSectionId =
     activeSubmodule && GENERALES_TABS.some((t) => t.id === activeSubmodule)
@@ -199,7 +202,7 @@ export function GeneralesView({
   );
 
   const uniqueVehicleAreas = useMemo(
-    () => Array.from(new Set(catalogs.vehiculos.map((v) => v.area))).sort(),
+    () => Array.from(new Set(catalogs.vehiculos.map((v) => v.area).filter(Boolean))).sort(),
     [catalogs.vehiculos]
   );
 
@@ -233,8 +236,10 @@ export function GeneralesView({
             _rawIndex: idx,
             numeroTarjeta: t.numeroTarjeta,
             combustibleNombre: fuel?.nombre ?? 'Combustible no encontrado',
-            vehiculoLabel: vehicle ? `${vehicle.matricula} · ${vehicle.marca}` : 'Sin asignar',
-            fechaVencimiento: t.fechaVencimiento,
+            vehiculoLabel: vehicle
+              ? `${vehicle.matricula} · ${[vehicle.marca, vehicle.modelo].filter(Boolean).join(' ')}`
+              : 'Sin asignar',
+            fechaVencimiento: t.fechaVencimiento || '—',
             estado: t.estado,
             saldoInicial: t.saldoInicial,
             observaciones: t.observaciones || '—',
@@ -329,9 +334,9 @@ export function GeneralesView({
             id: v.id,
             _rawIndex: idx,
             matricula: v.matricula,
-            marcaModelo: `${v.marca} ${v.modelo}`,
+            marcaModelo: [v.marca, v.modelo].filter(Boolean).join(' ') || '—',
             tipoVehiculo: v.tipoVehiculo,
-            area: v.area,
+            area: v.area || '—',
             choferNombre: driver?.nombreApellidos ?? 'Sin asignar',
             capacidadTanque: v.capacidadTanque,
             indiceConsumoKm: v.indiceConsumoKm,
@@ -373,9 +378,9 @@ export function GeneralesView({
           id: c.id,
           _rawIndex: idx,
           nombreApellidos: c.nombreApellidos,
-          carneIdentidad: c.carneIdentidad,
-          numeroLicencia: c.numeroLicencia,
-          telefono: c.telefono,
+          carneIdentidad: c.carneIdentidad || '—',
+          numeroLicencia: c.numeroLicencia || '—',
+          telefono: c.telefono || '—',
           asignacionEstado: assigned.length > 0 ? 'Asignado' : 'Disponible',
           asignacionLabel:
             assigned.length > 0
@@ -766,7 +771,7 @@ export function GeneralesView({
       const r = deleteTarget as ChoferRecord;
       const linkedVehicles = catalogs.vehiculos.filter((v) => v.choferId === r.id);
       return {
-        recordLabel: `${r.nombreApellidos} (CI ${r.carneIdentidad})`,
+        recordLabel: r.carneIdentidad ? `${r.nombreApellidos} (CI ${r.carneIdentidad})` : r.nombreApellidos,
         blockingReason: null,
         cascadeWarning:
           linkedVehicles.length > 0
@@ -1110,15 +1115,26 @@ export function GeneralesView({
           <p className="mt-1 text-xs text-slate-500">{currentMeta.description}</p>
         </div>
 
-        <button
-          type="button"
-          disabled={generalesLoading}
-          onClick={() => void reloadGenerales()}
-          className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
-        >
-          <RotateCcw className={`h-3.5 w-3.5 text-slate-500 ${generalesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {generalesLoading ? 'Sincronizando...' : 'Recargar desde Firebase'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            disabled={generalesLoading}
+            onClick={() => setPadronModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-[#1E3A5F]/5 px-3 py-2 text-xs font-medium text-[#1E3A5F] transition-colors hover:bg-[#1E3A5F]/10 disabled:opacity-60 whitespace-nowrap"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            Cargar padrón
+          </button>
+          <button
+            type="button"
+            disabled={generalesLoading}
+            onClick={() => void reloadGenerales()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+          >
+            <RotateCcw className={`h-3.5 w-3.5 text-slate-500 ${generalesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {generalesLoading ? 'Sincronizando...' : 'Recargar desde Firebase'}
+          </button>
+        </div>
       </div>
 
       {/* Navegación entre las 7 secciones */}
@@ -1202,7 +1218,7 @@ export function GeneralesView({
         rows={sectionConfig.rows}
         rowKey={(r) => r.id}
         sortable
-        pageSize={8}
+        pageSize={30}
         searchPlaceholder={sectionConfig.searchPlaceholder}
         filterLabel={sectionConfig.filterLabel}
         filterKey={sectionConfig.filterKey}
@@ -1327,6 +1343,30 @@ export function GeneralesView({
         cascadeWarning={deleteAnalysis.cascadeWarning}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      {/* Modal de carga del padrón de Choferes, Vehículos y Tarjetas */}
+      <PadronImportModal
+        open={padronModalOpen}
+        catalogs={catalogs}
+        onClose={() => setPadronModalOpen(false)}
+        onImported={(nextCatalogs, summary) => {
+          setCatalogs(nextCatalogs);
+          const parts = [
+            summary.choferesCreados > 0 ? `${summary.choferesCreados} chofer(es)` : null,
+            summary.vehiculosCreados > 0 ? `${summary.vehiculosCreados} vehículo(s)` : null,
+            summary.tarjetasCreadas > 0 ? `${summary.tarjetasCreadas} tarjeta(s)` : null,
+          ].filter(Boolean);
+          const links = summary.vehiculosVinculados + summary.tarjetasVinculadas;
+          onNotify(
+            'Padrón sincronizado en Firebase',
+            `Creados: ${parts.length > 0 ? parts.join(', ') : 'ninguno'}${
+              links > 0 ? ` · ${links} vínculo(s) actualizado(s)` : ''
+            }.`,
+            'success'
+          );
+        }}
+        onNotify={onNotify}
       />
     </div>
   );

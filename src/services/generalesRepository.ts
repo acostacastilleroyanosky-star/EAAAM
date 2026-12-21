@@ -899,3 +899,99 @@ export async function deleteActividadDb(id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `${COL.actividades}/${docId}`);
   }
 }
+
+// ============================================================================
+// CARGA / VINCULACIÓN POR LOTES DEL PADRÓN DE GENERALES
+// ============================================================================
+
+export interface GeneralesPadronBatchInput {
+  choferesCreate: ChoferRecord[];
+  vehiculosCreate: VehiculoRecord[];
+  vehiculosLinkUpdates: { id: string; choferId: string | null }[];
+  tarjetasCreate: TarjetaCombustibleRecord[];
+  tarjetasLinkUpdates: { id: string; vehiculoId: string | null }[];
+}
+
+export async function syncGeneralesPadronBatchDb(
+  input: GeneralesPadronBatchInput
+): Promise<void> {
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const ch of input.choferesCreate) {
+    const id = sanitizeDocId(ch.id);
+    const payload: ChoferRecord = {
+      id,
+      nombreApellidos: clampStr(ch.nombreApellidos, 160),
+      carneIdentidad: clampStr(ch.carneIdentidad, 40),
+      numeroLicencia: clampStr(ch.numeroLicencia, 40),
+      telefono: clampStr(ch.telefono, 40),
+      observaciones: clampStr(ch.observaciones, 500),
+    };
+    ops.push((batch) => batch.set(doc(db, COL.choferes, id), payload));
+  }
+
+  for (const v of input.vehiculosCreate) {
+    const id = sanitizeDocId(v.id);
+    const payload: VehiculoRecord = {
+      id,
+      matricula: clampStr(v.matricula, 40),
+      marca: clampStr(v.marca, 80),
+      modelo: clampStr(v.modelo, 80),
+      tipoVehiculo: clampStr(v.tipoVehiculo, 80),
+      area: clampStr(v.area, 120),
+      choferId: v.choferId ? sanitizeDocId(v.choferId) : null,
+      capacidadTanque: nonNegativeNum(v.capacidadTanque),
+      indiceConsumoKm: nonNegativeNum(v.indiceConsumoKm),
+      indiceConsumoHoras: nonNegativeNum(v.indiceConsumoHoras),
+      estado: v.estado,
+    };
+    ops.push((batch) => batch.set(doc(db, COL.vehiculos, id), payload));
+  }
+
+  for (const u of input.vehiculosLinkUpdates) {
+    const id = sanitizeDocId(u.id);
+    ops.push((batch) =>
+      batch.update(doc(db, COL.vehiculos, id), {
+        choferId: u.choferId ? sanitizeDocId(u.choferId) : null,
+      })
+    );
+  }
+
+  for (const t of input.tarjetasCreate) {
+    const id = sanitizeDocId(t.id);
+    const payload: TarjetaCombustibleRecord = {
+      id,
+      numeroTarjeta: clampStr(t.numeroTarjeta, 60),
+      combustibleId: sanitizeDocId(t.combustibleId),
+      vehiculoId: t.vehiculoId ? sanitizeDocId(t.vehiculoId) : null,
+      estado: t.estado,
+      fechaVencimiento: clampStr(t.fechaVencimiento, 20),
+      saldoInicial: nonNegativeNum(t.saldoInicial),
+      observaciones: clampStr(t.observaciones, 500),
+    };
+    ops.push((batch) => batch.set(doc(db, COL.tarjetas, id), payload));
+  }
+
+  for (const u of input.tarjetasLinkUpdates) {
+    const id = sanitizeDocId(u.id);
+    ops.push((batch) =>
+      batch.update(doc(db, COL.tarjetas, id), {
+        vehiculoId: u.vehiculoId ? sanitizeDocId(u.vehiculoId) : null,
+      })
+    );
+  }
+
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const apply of ops.slice(i, i + CHUNK_SIZE)) {
+        apply(batch);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL.choferes}/${COL.vehiculos}/${COL.tarjetas}`);
+  }
+}
+

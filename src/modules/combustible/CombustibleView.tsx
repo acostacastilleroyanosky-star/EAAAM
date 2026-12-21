@@ -816,7 +816,7 @@ export function CombustibleView({
             rows={movementRows}
             rowKey={(r) => r.id}
             sortable
-            pageSize={10}
+            pageSize={30}
             searchPlaceholder="Buscar por comprobante, tarjeta, matrícula, chofer..."
             filterLabel="Operación"
             filterKey="tipoOperacion"
