@@ -414,7 +414,7 @@ export function CatalogFormModal({
       const matricula = (form.matricula ?? '').trim().toUpperCase();
       const marca = (form.marca ?? '').trim();
       const modelo = (form.modelo ?? '').trim();
-      const tanque = Number(form.capacidadTanque);
+      const tanque = form.capacidadTanque === '' ? 0 : Number(form.capacidadTanque);
       const km = Number(form.indiceConsumoKm || 0);
       const hrs = Number(form.indiceConsumoHoras || 0);
 
@@ -425,21 +425,15 @@ export function CatalogFormModal({
       ) {
         nextErrors.matricula = 'Ya existe un vehículo registrado con esa matrícula.';
       }
-      if (!marca) nextErrors.marca = 'La marca es obligatoria.';
-      if (!modelo) nextErrors.modelo = 'El modelo es obligatorio.';
       if (!form.tipoVehiculo) nextErrors.tipoVehiculo = 'Selecciona el tipo de vehículo.';
-      if (!form.area) nextErrors.area = 'Indica el área a la que pertenece.';
-      if (!form.capacidadTanque || Number.isNaN(tanque) || tanque <= 0) {
-        nextErrors.capacidadTanque = 'La capacidad del tanque debe ser mayor a 0 litros.';
+      if (form.capacidadTanque !== '' && (Number.isNaN(tanque) || tanque < 0)) {
+        nextErrors.capacidadTanque = 'La capacidad del tanque no puede ser negativa.';
       }
       if (Number.isNaN(km) || km < 0) {
         nextErrors.indiceConsumoKm = 'El índice km/L no puede ser negativo.';
       }
       if (Number.isNaN(hrs) || hrs < 0) {
         nextErrors.indiceConsumoHoras = 'El índice L/h no puede ser negativo.';
-      }
-      if (km === 0 && hrs === 0) {
-        nextErrors.indiceConsumoKm = 'Registra al menos un índice de consumo mayor a 0 (km/L o L/h).';
       }
 
       if (Object.keys(nextErrors).length > 0) {
@@ -452,9 +446,9 @@ export function CatalogFormModal({
         marca,
         modelo,
         tipoVehiculo: form.tipoVehiculo,
-        area: form.area,
+        area: (form.area ?? '').trim(),
         choferId: form.choferId || null,
-        capacidadTanque: Number(tanque.toFixed(1)),
+        capacidadTanque: Number((Number.isNaN(tanque) ? 0 : tanque).toFixed(1)),
         indiceConsumoKm: Number(km.toFixed(2)),
         indiceConsumoHoras: Number(hrs.toFixed(2)),
         estado: form.estado as VehiculoEstado,
@@ -947,7 +941,7 @@ export function CatalogFormModal({
                 </select>
               </FieldWrapper>
 
-              <FieldWrapper htmlFor="veh-marca" label="Marca" required error={errors.marca}>
+              <FieldWrapper htmlFor="veh-marca" label="Marca" error={errors.marca}>
                 <input
                   id="veh-marca"
                   type="text"
@@ -958,7 +952,7 @@ export function CatalogFormModal({
                 />
               </FieldWrapper>
 
-              <FieldWrapper htmlFor="veh-modelo" label="Modelo" required error={errors.modelo}>
+              <FieldWrapper htmlFor="veh-modelo" label="Modelo" error={errors.modelo}>
                 <input
                   id="veh-modelo"
                   type="text"
@@ -971,7 +965,7 @@ export function CatalogFormModal({
             </FieldGroup>
 
             <FieldGroup title="Asignación operativa">
-              <FieldWrapper htmlFor="veh-area" label="Área a la que pertenece" required error={errors.area}>
+              <FieldWrapper htmlFor="veh-area" label="Área a la que pertenece" error={errors.area}>
                 <select
                   id="veh-area"
                   value={form.area ?? ''}
@@ -1027,14 +1021,13 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="veh-tanque"
                 label="Capacidad del tanque (L)"
-                required
                 error={errors.capacidadTanque}
               >
                 <input
                   id="veh-tanque"
                   type="number"
                   step="0.1"
-                  min="1"
+                  min="0"
                   value={form.capacidadTanque ?? ''}
                   onChange={(e) => setField('capacidadTanque', e.target.value)}
                   placeholder="Ej. 210"
