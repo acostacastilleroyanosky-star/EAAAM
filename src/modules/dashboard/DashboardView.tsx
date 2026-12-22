@@ -4,6 +4,7 @@ import {
   Droplets,
   Fuel,
   Gauge,
+  Landmark,
   LayoutDashboard,
   Share2,
   Truck,
@@ -83,8 +84,47 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
   }, [catalogs.servicios_electricos, electricidadReadings]);
 
   const generalSummary = useMemo(() => {
-    const activeCards = catalogs.tarjetas.filter((t) => t.estado === 'Activa').length;
+    const normalizeFuel = (name: string) =>
+      name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+    const fuelById = new Map(catalogs.combustible.map((f) => [f.id, f]));
+    const buckets: { key: string; label: string; count: number; saldo: number }[] = [
+      { key: 'diesel', label: 'Diésel', count: 0, saldo: 0 },
+      { key: 'regular', label: 'Gasolina Regular', count: 0, saldo: 0 },
+      { key: 'especial', label: 'Gasolina Especial', count: 0, saldo: 0 },
+    ];
+    const extraBuckets = new Map<string, { key: string; label: string; count: number; saldo: number }>();
+
+    let totalCardSaldo = 0;
+    for (const card of catalogs.tarjetas) {
+      const fuelName = fuelById.get(card.combustibleId)?.nombre ?? 'Sin definir';
+      const norm = normalizeFuel(fuelName);
+      let target: { key: string; label: string; count: number; saldo: number };
+      if (norm.includes('diesel')) {
+        target = buckets[0];
+      } else if (norm.includes('regular')) {
+        target = buckets[1];
+      } else if (norm.includes('especial')) {
+        target = buckets[2];
+      } else {
+        const existing = extraBuckets.get(norm);
+        if (existing) {
+          target = existing;
+        } else {
+          target = { key: norm, label: fuelName, count: 0, saldo: 0 };
+          extraBuckets.set(norm, target);
+        }
+      }
+      target.count += 1;
+      target.saldo += card.saldoInicial;
+      totalCardSaldo += card.saldoInicial;
+    }
+
     const activeVehicles = catalogs.vehiculos.filter((v) => v.estado === 'Activo').length;
+    const paralizadosVehicles = catalogs.vehiculos.filter((v) => v.estado === 'Paralizado').length;
     const totalFincimexBalance = catalogs.fincimex.reduce(
       (acc, f) => acc + f.saldoCorrespondiente,
       0
@@ -92,14 +132,26 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
     const mayorServices = catalogs.servicios_electricos.filter(
       (s) => s.tipoConsumidor === 'MAYOR'
     ).length;
+    const menorServices = catalogs.servicios_electricos.filter(
+      (s) => s.tipoConsumidor === 'MENOR'
+    ).length;
 
     return {
-      activeCards,
+      totalCardSaldo,
+      fuelBreakdown: [...buckets, ...Array.from(extraBuckets.values())],
       activeVehicles,
+      paralizadosVehicles,
       totalFincimexBalance,
       mayorServices,
+      menorServices,
     };
-  }, [catalogs.fincimex, catalogs.servicios_electricos, catalogs.tarjetas, catalogs.vehiculos]);
+  }, [
+    catalogs.combustible,
+    catalogs.fincimex,
+    catalogs.servicios_electricos,
+    catalogs.tarjetas,
+    catalogs.vehiculos,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -147,49 +199,154 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
       {/* Contenido de cada pestaña */}
       {activeTab === 'general' && (
         <div className="space-y-4">
-          <section aria-label="Indicadores generales">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiCard
-                compact
-                title="Tarjetas de combustible"
-                value={generalesLoading ? '...' : formatNumber(catalogs.tarjetas.length)}
-                meta={
-                  generalesLoading
-                    ? 'Cargando...'
-                    : `${formatNumber(generalSummary.activeCards)} activas · Ver en Generales`
-                }
-                icon={CreditCard}
+          <section aria-label="Indicadores generales" className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <button
+                type="button"
+                disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'tarjetas') : undefined}
-              />
-              <KpiCard
-                compact
-                title="Parque automotor"
-                value={generalesLoading ? '...' : formatNumber(catalogs.vehiculos.length)}
-                meta={
-                  generalesLoading
-                    ? 'Cargando...'
-                    : `${formatNumber(generalSummary.activeVehicles)} activos · ${formatNumber(catalogs.choferes.length)} choferes`
-                }
-                icon={Truck}
+                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                  canOpenGenerales
+                    ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
+                    : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-medium text-slate-500">Total de tarjetas</p>
+                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                      {generalesLoading ? '...' : formatNumber(catalogs.tarjetas.length)}
+                    </p>
+                  </div>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                    <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 border-t border-slate-100 pt-2">
+                  {generalSummary.fuelBreakdown.map((item) => (
+                    <div key={item.key} className="min-w-0">
+                      <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                        {item.label}
+                      </dt>
+                      <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                        {generalesLoading ? '...' : item.count}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canOpenGenerales}
+                onClick={canOpenGenerales ? () => onNavigate('generales', 'tarjetas') : undefined}
+                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                  canOpenGenerales
+                    ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
+                    : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-medium text-slate-500">Saldo inicial acumulado</p>
+                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                      {generalesLoading ? '...' : formatMoney(generalSummary.totalCardSaldo)}
+                    </p>
+                  </div>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                    <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 sm:grid-cols-3">
+                  {generalSummary.fuelBreakdown.map((item) => (
+                    <div key={item.key} className="min-w-0">
+                      <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                        {item.label}
+                      </dt>
+                      <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                        {generalesLoading ? '...' : formatMoney(item.saldo)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <button
+                type="button"
+                disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'vehiculos') : undefined}
-              />
-              <KpiCard
-                compact
-                title="Servicios eléctricos"
-                value={generalesLoading ? '...' : formatNumber(electricityStats.totalServices)}
-                meta={
-                  generalesLoading
-                    ? 'Cargando...'
-                    : `${formatNumber(electricityStats.withReadingsCount)} con lecturas · ${formatNumber(generalSummary.mayorServices)} MAYOR`
-                }
-                icon={Zap}
+                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                  canOpenGenerales
+                    ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
+                    : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-medium text-slate-500">Parque automotor</p>
+                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                      {generalesLoading ? '...' : formatNumber(catalogs.vehiculos.length)}
+                    </p>
+                  </div>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                    <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
+                  <div>
+                    <dt className="text-[10px] font-medium text-slate-500">Activos</dt>
+                    <dd className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                      {generalesLoading ? '...' : generalSummary.activeVehicles}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-medium text-slate-500">Paralizados</dt>
+                    <dd className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                      {generalesLoading ? '...' : generalSummary.paralizadosVehicles}
+                    </dd>
+                  </div>
+                </dl>
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   onNavigate(
                     canOpenElectricidad ? 'electricidad' : 'generales',
                     canOpenElectricidad ? 'dashboard_electrico' : 'servicios_electricos'
                   )
                 }
-              />
+                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-medium text-slate-500">Total de servicios eléctricos</p>
+                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                      {generalesLoading ? '...' : formatNumber(electricityStats.totalServices)}
+                    </p>
+                  </div>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                    <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
+                  <div>
+                    <dt className="text-[10px] font-medium text-slate-500">Menores</dt>
+                    <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                      {generalesLoading ? '...' : generalSummary.menorServices}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-medium text-slate-500">Mayores</dt>
+                    <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                      {generalesLoading ? '...' : generalSummary.mayorServices}
+                    </dd>
+                  </div>
+                </dl>
+              </button>
+
               <KpiCard
                 compact
                 title="Cuentas FINCIMEX"
