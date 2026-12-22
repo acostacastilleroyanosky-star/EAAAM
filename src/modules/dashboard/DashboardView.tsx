@@ -13,7 +13,6 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { KpiCard } from '../../components/ui/KpiCard';
 import { useAppData } from '../../context/AppDataContext';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
@@ -199,13 +198,13 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
       {/* Contenido de cada pestaña */}
       {activeTab === 'general' && (
         <div className="space-y-4">
-          <section aria-label="Indicadores generales" className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <section aria-label="Indicadores generales">
+            <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               <button
                 type="button"
                 disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'tarjetas') : undefined}
-                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                className={`flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors ${
                   canOpenGenerales
                     ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
                     : 'cursor-default'
@@ -213,8 +212,10 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-medium text-slate-500">Total de tarjetas</p>
-                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                    <p className="text-[11px] font-medium leading-tight text-slate-500">
+                      Total de tarjetas
+                    </p>
+                    <p className="mt-1 truncate font-mono text-base font-semibold leading-tight tracking-tight text-slate-900 tabular-nums xl:text-[17px]">
                       {generalesLoading ? '...' : formatNumber(catalogs.tarjetas.length)}
                     </p>
                   </div>
@@ -222,13 +223,13 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                     <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 border-t border-slate-100 pt-2">
+                <dl className="mt-2 space-y-0.5 border-t border-slate-100 pt-2">
                   {generalSummary.fuelBreakdown.map((item) => (
-                    <div key={item.key} className="min-w-0">
-                      <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                    <div key={item.key} className="flex items-center justify-between gap-2 text-[10px]">
+                      <dt className="truncate font-medium text-slate-500" title={item.label}>
                         {item.label}
                       </dt>
-                      <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                      <dd className="shrink-0 whitespace-nowrap font-mono font-semibold text-slate-800 tabular-nums">
                         {generalesLoading ? '...' : item.count}
                       </dd>
                     </div>
@@ -240,7 +241,7 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                 type="button"
                 disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'tarjetas') : undefined}
-                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                className={`flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors ${
                   canOpenGenerales
                     ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
                     : 'cursor-default'
@@ -248,8 +249,13 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-medium text-slate-500">Saldo inicial acumulado</p>
-                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                    <p className="text-[11px] font-medium leading-tight text-slate-500">
+                      Saldo inicial acumulado
+                    </p>
+                    <p
+                      className="mt-1 truncate font-mono text-base font-semibold leading-tight tracking-tight text-slate-900 tabular-nums xl:text-[17px]"
+                      title={generalesLoading ? '' : formatMoney(generalSummary.totalCardSaldo)}
+                    >
                       {generalesLoading ? '...' : formatMoney(generalSummary.totalCardSaldo)}
                     </p>
                   </div>
@@ -257,27 +263,28 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                     <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 sm:grid-cols-3">
+                <dl className="mt-2 space-y-0.5 border-t border-slate-100 pt-2">
                   {generalSummary.fuelBreakdown.map((item) => (
-                    <div key={item.key} className="min-w-0">
-                      <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                    <div key={item.key} className="flex items-center justify-between gap-2 text-[10px]">
+                      <dt className="truncate font-medium text-slate-500" title={item.label}>
                         {item.label}
                       </dt>
-                      <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                      <dd
+                        className="shrink-0 whitespace-nowrap font-mono font-semibold text-slate-800 tabular-nums"
+                        title={generalesLoading ? '' : formatMoney(item.saldo)}
+                      >
                         {generalesLoading ? '...' : formatMoney(item.saldo)}
                       </dd>
                     </div>
                   ))}
                 </dl>
               </button>
-            </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <button
                 type="button"
                 disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'vehiculos') : undefined}
-                className={`rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors ${
+                className={`flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors ${
                   canOpenGenerales
                     ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
                     : 'cursor-default'
@@ -285,8 +292,10 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-medium text-slate-500">Parque automotor</p>
-                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                    <p className="text-[11px] font-medium leading-tight text-slate-500">
+                      Parque automotor
+                    </p>
+                    <p className="mt-1 truncate font-mono text-base font-semibold leading-tight tracking-tight text-slate-900 tabular-nums xl:text-[17px]">
                       {generalesLoading ? '...' : formatNumber(catalogs.vehiculos.length)}
                     </p>
                   </div>
@@ -294,16 +303,16 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                     <Truck className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
-                  <div>
-                    <dt className="text-[10px] font-medium text-slate-500">Activos</dt>
-                    <dd className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                <dl className="mt-2 space-y-0.5 border-t border-slate-100 pt-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <dt className="truncate font-medium text-slate-500">Activos</dt>
+                    <dd className="shrink-0 whitespace-nowrap font-mono font-semibold text-emerald-700 tabular-nums">
                       {generalesLoading ? '...' : generalSummary.activeVehicles}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-[10px] font-medium text-slate-500">Paralizados</dt>
-                    <dd className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <dt className="truncate font-medium text-slate-500">Paralizados</dt>
+                    <dd className="shrink-0 whitespace-nowrap font-mono font-semibold text-amber-700 tabular-nums">
                       {generalesLoading ? '...' : generalSummary.paralizadosVehicles}
                     </dd>
                   </div>
@@ -318,12 +327,14 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                     canOpenElectricidad ? 'dashboard_electrico' : 'servicios_electricos'
                   )
                 }
-                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="flex h-full min-w-0 cursor-pointer flex-col justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-medium text-slate-500">Total de servicios eléctricos</p>
-                    <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                    <p className="text-[11px] font-medium leading-tight text-slate-500">
+                      Total de servicios eléctricos
+                    </p>
+                    <p className="mt-1 truncate font-mono text-base font-semibold leading-tight tracking-tight text-slate-900 tabular-nums xl:text-[17px]">
                       {generalesLoading ? '...' : formatNumber(electricityStats.totalServices)}
                     </p>
                   </div>
@@ -331,51 +342,74 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
                     <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
-                  <div>
-                    <dt className="text-[10px] font-medium text-slate-500">Menores</dt>
-                    <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                <dl className="mt-2 space-y-0.5 border-t border-slate-100 pt-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <dt className="truncate font-medium text-slate-500">Menores</dt>
+                    <dd className="shrink-0 whitespace-nowrap font-mono font-semibold text-slate-800 tabular-nums">
                       {generalesLoading ? '...' : generalSummary.menorServices}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-[10px] font-medium text-slate-500">Mayores</dt>
-                    <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <dt className="truncate font-medium text-slate-500">Mayores</dt>
+                    <dd className="shrink-0 whitespace-nowrap font-mono font-semibold text-slate-800 tabular-nums">
                       {generalesLoading ? '...' : generalSummary.mayorServices}
                     </dd>
                   </div>
                 </dl>
               </button>
 
-              <KpiCard
-                compact
-                title="Cuentas FINCIMEX"
-                value={generalesLoading ? '...' : formatNumber(catalogs.fincimex.length)}
-                meta={
-                  generalesLoading
-                    ? 'Cargando...'
-                    : `Base: ${formatMoney(generalSummary.totalFincimexBalance)}`
-                }
-                icon={Wallet}
+              <button
+                type="button"
+                disabled={!canOpenGenerales}
                 onClick={canOpenGenerales ? () => onNavigate('generales', 'fincimex') : undefined}
-              />
+                className={`flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors ${
+                  canOpenGenerales
+                    ? 'cursor-pointer hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-blue-600'
+                    : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-medium leading-tight text-slate-500">
+                      Cuentas FINCIMEX
+                    </p>
+                    <p className="mt-1 truncate font-mono text-base font-semibold leading-tight tracking-tight text-slate-900 tabular-nums xl:text-[17px]">
+                      {generalesLoading ? '...' : formatNumber(catalogs.fincimex.length)}
+                    </p>
+                  </div>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                    <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 space-y-0.5 border-t border-slate-100 pt-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <dt className="truncate font-medium text-slate-500">Saldo base</dt>
+                    <dd
+                      className="shrink-0 whitespace-nowrap font-mono font-semibold text-slate-800 tabular-nums"
+                      title={generalesLoading ? '' : formatMoney(generalSummary.totalFincimexBalance)}
+                    >
+                      {generalesLoading ? '...' : formatMoney(generalSummary.totalFincimexBalance)}
+                    </dd>
+                  </div>
+                </dl>
+              </button>
             </div>
           </section>
 
           <section aria-label="Accesos rápidos por área operativa">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               <button
                 type="button"
                 onClick={() => setActiveTab('combustible')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Combustible
                   </span>
-                  <Fuel className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Fuel className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Cargas, consumos, saldo vigente en tarjetas y portadores energéticos.
                 </p>
               </button>
@@ -383,15 +417,15 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               <button
                 type="button"
                 onClick={() => setActiveTab('distribuciones')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Distribuciones
                   </span>
-                  <Share2 className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Share2 className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Planes mensuales, asignaciones por tarjeta, ejecución diaria y cumplimiento.
                 </p>
               </button>
@@ -399,15 +433,15 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               <button
                 type="button"
                 onClick={() => setActiveTab('electricidad')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Electricidad
                   </span>
-                  <Zap className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Zap className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Autolecturas, consumo real vs. plan y servicios pendientes del período.
                 </p>
               </button>
@@ -415,15 +449,15 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               <button
                 type="button"
                 onClick={() => setActiveTab('grupo_electrogeno')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Grupo Eléctrógeno
                   </span>
-                  <Gauge className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Gauge className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Horas trabajadas, energía generada, índice real y nivel del tanque CUPET.
                 </p>
               </button>
@@ -431,15 +465,15 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               <button
                 type="button"
                 onClick={() => setActiveTab('agua')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Agua
                   </span>
-                  <Droplets className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Droplets className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Instalaciones hídricas registradas y alcance estructural de acueducto.
                 </p>
               </button>
@@ -447,15 +481,15 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
               <button
                 type="button"
                 onClick={() => setActiveTab('transporte')}
-                className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
+                className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/70"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-display text-xs font-semibold text-slate-900">
                     Transporte
                   </span>
-                  <Truck className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <Truck className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">
                   Estado de flota por área, choferes registrados y bitácora de recorridos.
                 </p>
               </button>

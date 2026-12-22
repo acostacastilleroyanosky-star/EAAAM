@@ -26,16 +26,17 @@ export function KpiCard({
       <div className="min-w-0 flex-1">
         <p
           className={`font-medium text-slate-500 ${
-            compact ? 'text-[11px] leading-tight truncate' : 'text-xs'
+            compact ? 'text-[11px] leading-tight line-clamp-2' : 'text-xs'
           }`}
           title={title}
         >
           {title}
         </p>
         <p
-          className={`font-mono font-semibold tracking-tight text-slate-900 tabular-nums ${
-            compact ? 'mt-1 text-lg leading-tight' : 'mt-2 text-2xl'
+          className={`font-mono font-semibold tracking-tight text-slate-900 tabular-nums truncate ${
+            compact ? 'mt-1 text-base xl:text-[17px] leading-tight' : 'mt-2 text-2xl'
           }`}
+          title={value}
         >
           {value}
         </p>
@@ -65,7 +66,7 @@ export function KpiCard({
       <button
         type="button"
         onClick={onClick}
-        className={`w-full rounded-xl border border-slate-200 bg-white ${paddingClass} text-left transition-colors ${interactiveClasses}`}
+        className={`flex h-full w-full flex-col justify-between rounded-xl border border-slate-200 bg-white ${paddingClass} text-left transition-colors ${interactiveClasses}`}
       >
         {content}
       </button>
@@ -73,7 +74,7 @@ export function KpiCard({
   }
 
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white ${paddingClass}`}>
+    <div className={`flex h-full flex-col justify-between rounded-xl border border-slate-200 bg-white ${paddingClass}`}>
       {content}
     </div>
   );

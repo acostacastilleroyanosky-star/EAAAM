@@ -149,7 +149,7 @@ export function DashboardGeePanel({
 
       {/* 3 filas x 2 columnas a la izquierda + Tanque CUPET a la derecha */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
-        <div className="grid grid-cols-2 gap-2.5 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 lg:col-span-7">
           <KpiCard
             compact
             title="Total horas trabajadas"

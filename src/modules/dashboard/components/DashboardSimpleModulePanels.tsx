@@ -92,7 +92,7 @@ export function DashboardAguaPanel({ canOpenModule, onNavigate }: ModuleNavProps
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 sm:grid-cols-3">
         <KpiCard
           compact
           title="Áreas hidráulicas previstas"
@@ -195,7 +195,7 @@ export function DashboardTransportePanel({ canOpenModule, onNavigate }: ModuleNa
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           compact
           title="Parque automotor"
@@ -386,7 +386,7 @@ export function DashboardUsuariosPanel({ canOpenModule, onNavigate }: ModuleNavP
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           compact
           title="Total usuarios"

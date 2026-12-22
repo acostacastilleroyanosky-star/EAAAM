@@ -127,7 +127,7 @@ export function DashboardDistribucionesPanel({
       </div>
 
       {/* 8 KPIs compactos */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         <KpiCard
           compact
           title="Total planificado"
