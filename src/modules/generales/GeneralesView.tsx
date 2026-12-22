@@ -12,7 +12,6 @@ import {
   Truck,
   Upload,
   Users,
-  Wallet,
   Zap,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
@@ -1211,16 +1210,104 @@ export function GeneralesView({
   const renderSectionKpis = () => {
     if (currentTab === 'tarjetas') {
       const total = catalogs.tarjetas.length;
-      const activas = catalogs.tarjetas.filter((t) => t.estado === 'Activa').length;
-      const reservaOVencidas = catalogs.tarjetas.filter((t) => t.estado !== 'Activa').length;
       const saldoTotal = catalogs.tarjetas.reduce((acc, t) => acc + t.saldoInicial, 0);
 
+      const normalizeFuel = (name: string) =>
+        name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+
+      const buckets: {
+        key: string;
+        label: string;
+        count: number;
+        saldo: number;
+      }[] = [
+        { key: 'diesel', label: 'Diésel', count: 0, saldo: 0 },
+        { key: 'regular', label: 'Gasolina Regular', count: 0, saldo: 0 },
+        { key: 'especial', label: 'Gasolina Especial', count: 0, saldo: 0 },
+      ];
+      const extraBuckets = new Map<string, { key: string; label: string; count: number; saldo: number }>();
+
+      for (const card of catalogs.tarjetas) {
+        const fuelName = fuelById.get(card.combustibleId)?.nombre ?? 'Sin definir';
+        const norm = normalizeFuel(fuelName);
+        let target: { key: string; label: string; count: number; saldo: number };
+        if (norm.includes('diesel')) {
+          target = buckets[0];
+        } else if (norm.includes('regular')) {
+          target = buckets[1];
+        } else if (norm.includes('especial')) {
+          target = buckets[2];
+        } else {
+          const existing = extraBuckets.get(norm);
+          if (existing) {
+            target = existing;
+          } else {
+            target = { key: norm, label: fuelName, count: 0, saldo: 0 };
+            extraBuckets.set(norm, target);
+          }
+        }
+        target.count += 1;
+        target.saldo += card.saldoInicial;
+      }
+
+      const fuelBreakdown = [...buckets, ...Array.from(extraBuckets.values())];
+
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title="Total de tarjetas" value={String(total)} meta="Catálogo maestro activo" icon={CreditCard} />
-          <KpiCard title="Tarjetas activas" value={String(activas)} meta="Operativas en flota" icon={CheckCircle2} />
-          <KpiCard title="Reserva / Otras" value={String(reservaOVencidas)} meta="Inactivas, vencidas o reserva" icon={History} />
-          <KpiCard title="Saldo inicial acumulado" value={formatCurrency(saldoTotal)} meta="Suma de apertura registrada" icon={Landmark} />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-slate-500">Total de tarjetas</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                  {total}
+                </p>
+              </div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 border-t border-slate-100 pt-2">
+              {fuelBreakdown.map((item) => (
+                <div key={item.key} className="min-w-0">
+                  <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                    {item.label}
+                  </dt>
+                  <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                    {item.count}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-slate-500">Saldo inicial acumulado</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                  {formatCurrency(saldoTotal)}
+                </p>
+              </div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 sm:grid-cols-3">
+              {fuelBreakdown.map((item) => (
+                <div key={item.key} className="min-w-0">
+                  <dt className="truncate text-[10px] font-medium text-slate-500" title={item.label}>
+                    {item.label}
+                  </dt>
+                  <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                    {formatCurrency(item.saldo)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </div>
       );
     }
@@ -1244,79 +1331,79 @@ export function GeneralesView({
     if (currentTab === 'vehiculos') {
       const total = catalogs.vehiculos.length;
       const activos = catalogs.vehiculos.filter((v) => v.estado === 'Activo').length;
-      const enCaja = catalogs.vehiculos.filter((v) => isCajaChoferId(v.choferId)).length;
-      const conChofer = catalogs.vehiculos.filter((v) => v.choferId !== null).length;
+      const paralizados = catalogs.vehiculos.filter((v) => v.estado === 'Paralizado').length;
 
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title="Parque automotor" value={String(total)} meta="Vehículos registrados" icon={Truck} />
-          <KpiCard title="Vehículos activos" value={String(activos)} meta="Aptos para servicio" icon={CheckCircle2} />
-          <KpiCard
-            title="En Caja"
-            value={String(enCaja)}
-            meta="Bajo custodia de la cajera"
-            icon={Wallet}
-          />
-          <KpiCard
-            title="Con responsable"
-            value={String(conChofer)}
-            meta={
-              vehiculosPendientesPorBaja.length > 0
-                ? `${vehiculosPendientesPorBaja.length} pendiente(s) por baja`
-                : 'Chofer o Caja asignado'
-            }
-            icon={Users}
-          />
+        <div className="grid grid-cols-1 gap-3 sm:max-w-xs">
+          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-slate-500">Parque automotor</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                  {total}
+                </p>
+              </div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
+              <div>
+                <dt className="text-[10px] font-medium text-slate-500">Activos</dt>
+                <dd className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                  {activos}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-medium text-slate-500">Paralizados</dt>
+                <dd className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                  {paralizados}
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
       );
     }
 
     if (currentTab === 'choferes') {
-      const total = catalogs.choferes.length;
-      const deBaja = catalogs.choferes.filter((c) => isChoferDeBaja(c)).length;
-      const assignedIds = new Set(
-        catalogs.vehiculos
-          .map((v) => v.choferId)
-          .filter((id): id is string => Boolean(id) && !isCajaChoferId(id))
-      );
-      const activos = catalogs.choferes.filter((c) => !isChoferDeBaja(c));
-      const asignados = activos.filter((c) => assignedIds.has(c.id)).length;
-      const disponibles = activos.length - asignados;
-
-      return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title="Total de choferes" value={String(total)} meta="Plantilla e historial" icon={Users} />
-          <KpiCard title="Asignados a vehículo" value={String(asignados)} meta="Activos con unidad habitual" icon={Truck} />
-          <KpiCard title="Disponibles" value={String(disponibles)} meta="Activos sin vehículo fijo" icon={CheckCircle2} />
-          <KpiCard
-            title="De baja"
-            value={String(deBaja)}
-            meta={
-              vehiculosPendientesPorBaja.length > 0
-                ? `${vehiculosPendientesPorBaja.length} vehículo(s) pendiente(s)`
-                : 'Sin pendientes de reasignación'
-            }
-            icon={AlertTriangle}
-          />
-        </div>
-      );
+      return null;
     }
 
     if (currentTab === 'servicios_electricos') {
       const total = catalogs.servicios_electricos.length;
       const mayores = catalogs.servicios_electricos.filter((s) => s.tipoConsumidor === 'MAYOR').length;
       const menores = catalogs.servicios_electricos.filter((s) => s.tipoConsumidor === 'MENOR').length;
-      const demandaTotal = catalogs.servicios_electricos.reduce(
-        (acc, s) => acc + s.demandaContratada,
-        0
-      );
 
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title="Servicios registrados" value={String(total)} meta="Puntos de suministro" icon={Zap} />
-          <KpiCard title="Consumidores MAYOR" value={String(mayores)} meta="Alta demanda contratada" icon={Activity} />
-          <KpiCard title="Consumidores MENOR" value={String(menores)} meta="Servicios menores" icon={CheckCircle2} />
-          <KpiCard title="Demanda contratada total" value={`${formatNumber(demandaTotal)} kW`} meta="Capacidad acumulada" icon={Landmark} />
+        <div className="grid grid-cols-1 gap-3 sm:max-w-xs">
+          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-slate-500">Total de servicios eléctricos</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular-nums">
+                  {total}
+                </p>
+              </div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 border-t border-slate-100 pt-2">
+              <div>
+                <dt className="text-[10px] font-medium text-slate-500">Menores</dt>
+                <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                  {menores}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-medium text-slate-500">Mayores</dt>
+                <dd className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                  {mayores}
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
       );
     }
