@@ -183,16 +183,20 @@ export function nonNegativeNum(value: number | null | undefined): number {
   return num;
 }
 
-async function testConnection() {
+let connectionCheckedForUid: string | null = null;
+
+export async function testConnection() {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const uid = auth.currentUser?.uid;
+  if (!uid || connectionCheckedForUid === uid) return;
+  connectionCheckedForUid = uid;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
+    connectionCheckedForUid = null;
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
   }
 }
-
-void testConnection();

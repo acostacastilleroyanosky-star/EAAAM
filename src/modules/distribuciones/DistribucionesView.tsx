@@ -24,6 +24,7 @@ import {
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import { escapeCsvCell } from '../../utils/exportSanitize';
 import { round2 } from '../../services/combustibleEngine';
 import {
   buildDailyDistributionDocument,
@@ -108,11 +109,9 @@ function downloadExcelCsv(
   headers: string[],
   rows: (string | number)[][]
 ) {
-  const escape = (cell: string | number) =>
-    `"${String(cell ?? '').replace(/"/g, '""')}"`;
   const csv = `\uFEFF${[
-    headers.map(escape).join(','),
-    ...rows.map((r) => r.map(escape).join(',')),
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((r) => r.map(escapeCsvCell).join(',')),
   ].join('\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

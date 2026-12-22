@@ -1,8 +1,12 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, History, Info } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { AlertCircle, History, Info, Plus, Settings2, Trash2, X } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
+  CHOFER_CAJA_ID,
+  CHOFER_CAJA_LABEL,
+  DEFAULT_VEHICLE_TYPES,
   SERVICIO_ELECTRICO_ACTIVIDADES,
+  isChoferDeBaja,
   type ActividadEstado,
   type ActividadRecord,
   type AreaRecord,
@@ -32,6 +36,8 @@ interface CatalogFormModalProps {
   catalogs: GeneralesCatalogState;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => void | Promise<void>;
+  onAddTipoVehiculo?: (nombre: string) => Promise<void>;
+  onDeleteTipoVehiculo?: (idOrName: string, nombre: string) => Promise<void>;
 }
 
 const SECTION_TITLES: Record<GeneralesSectionId, string> = {
@@ -44,24 +50,6 @@ const SECTION_TITLES: Record<GeneralesSectionId, string> = {
   actividades: 'Actividad operativa',
   areas: 'Área',
 };
-
-const VEHICLE_TYPES = [
-  'Camión cisterna',
-  'Camión autocargable',
-  'Camión limpia fosa',
-  'Camión volteo',
-  'Camión alta presión',
-  'Camioneta',
-  'Jeep',
-  'Auto ligero',
-  'Ómnibus / Brigada',
-  'Equipo pesado',
-  'Retroexcavadora',
-  'Generador eléctrico',
-  'Motobomba',
-  'Moto',
-  'Otro',
-];
 
 function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -123,13 +111,76 @@ export function CatalogFormModal({
   catalogs,
   onClose,
   onSubmit,
+  onAddTipoVehiculo,
+  onDeleteTipoVehiculo,
 }: CatalogFormModalProps) {
   const [form, setForm] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [manageTypesOpen, setManageTypesOpen] = useState(false);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [typeBusy, setTypeBusy] = useState(false);
+  const [typeActionError, setTypeActionError] = useState<string | null>(null);
+
+  const vehicleTypeOptions = useMemo(() => {
+    if (catalogs.tipos_vehiculo.length > 0) {
+      return [...catalogs.tipos_vehiculo].sort((a, b) =>
+        a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+      );
+    }
+    return DEFAULT_VEHICLE_TYPES.map((nombre) => ({ id: nombre, nombre }));
+  }, [catalogs.tipos_vehiculo]);
+
+  const handleAddVehicleType = async () => {
+    if (!onAddTipoVehiculo) return;
+    const trimmed = newTypeName.trim();
+    if (!trimmed) {
+      setTypeActionError('Escribe el nombre del nuevo tipo de vehículo.');
+      return;
+    }
+    if (vehicleTypeOptions.some((t) => t.nombre.trim().toLowerCase() === trimmed.toLowerCase())) {
+      setTypeActionError('Ese tipo de vehículo ya existe en la lista.');
+      return;
+    }
+    setTypeBusy(true);
+    setTypeActionError(null);
+    try {
+      await onAddTipoVehiculo(trimmed);
+      setField('tipoVehiculo', trimmed);
+      setNewTypeName('');
+    } catch {
+      setTypeActionError('No se pudo agregar el tipo de vehículo.');
+    } finally {
+      setTypeBusy(false);
+    }
+  };
+
+  const handleDeleteVehicleType = async (
+    idOrName: string,
+    nombre: string,
+    _usageCount: number
+  ) => {
+    if (!onDeleteTipoVehiculo || vehicleTypeOptions.length <= 1) return;
+    setTypeBusy(true);
+    setTypeActionError(null);
+    try {
+      await onDeleteTipoVehiculo(idOrName, nombre);
+      if ((form.tipoVehiculo ?? '').trim().toLowerCase() === nombre.trim().toLowerCase()) {
+        const nextFirst = vehicleTypeOptions.find((t) => t.id !== idOrName)?.nombre ?? '';
+        setField('tipoVehiculo', nextFirst);
+      }
+    } catch {
+      setTypeActionError('No se pudo eliminar el tipo de vehículo.');
+    } finally {
+      setTypeBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
     setErrors({});
+    setManageTypesOpen(false);
+    setNewTypeName('');
+    setTypeActionError(null);
 
     if (mode === 'edit' && initialRecord) {
       switch (section) {
@@ -182,6 +233,8 @@ export function CatalogFormModal({
             numeroLicencia: r.numeroLicencia,
             telefono: r.telefono,
             observaciones: r.observaciones,
+            fechaInicio: r.fechaInicio ?? '',
+            fechaBaja: r.fechaBaja ?? '',
           });
           break;
         }
@@ -265,7 +318,8 @@ export function CatalogFormModal({
           matricula: '',
           marca: '',
           modelo: '',
-          tipoVehiculo: VEHICLE_TYPES[0],
+          tipoVehiculo:
+            catalogs.tipos_vehiculo[0]?.nombre ?? DEFAULT_VEHICLE_TYPES[0],
           area: '',
           choferId: '',
           capacidadTanque: '',
@@ -281,6 +335,8 @@ export function CatalogFormModal({
           numeroLicencia: '',
           telefono: '',
           observaciones: '',
+          fechaInicio: '',
+          fechaBaja: '',
         });
         break;
       case 'servicios_electricos':
@@ -481,6 +537,12 @@ export function CatalogFormModal({
         nextErrors.numeroLicencia = 'Ese número de licencia ya está registrado.';
       }
 
+      const fechaInicio = (form.fechaInicio ?? '').trim();
+      const fechaBaja = (form.fechaBaja ?? '').trim();
+      if (fechaInicio && fechaBaja && fechaBaja < fechaInicio) {
+        nextErrors.fechaBaja = 'La fecha de baja no puede ser anterior a la fecha de inicio.';
+      }
+
       if (Object.keys(nextErrors).length > 0) {
         setErrors(nextErrors);
         return null;
@@ -492,6 +554,8 @@ export function CatalogFormModal({
         numeroLicencia: licencia,
         telefono,
         observaciones: (form.observaciones ?? '').trim(),
+        fechaInicio,
+        fechaBaja,
       };
     }
 
@@ -757,7 +821,7 @@ export function CatalogFormModal({
                   onChange={(e) => setField('vehiculoId', e.target.value)}
                   className={inputClass(false)}
                 >
-                  <option value="">Sin vehículo asociado (tarjeta de reserva o equipo)</option>
+                  <option value="">Sin vehículo asociado</option>
                   {catalogs.vehiculos.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.matricula} · {v.marca} {v.modelo} ({v.estado})
@@ -953,20 +1017,152 @@ export function CatalogFormModal({
                 />
               </FieldWrapper>
 
-              <FieldWrapper htmlFor="veh-tipo" label="Tipo de vehículo" required error={errors.tipoVehiculo}>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="veh-tipo" className="block text-xs font-medium text-slate-700">
+                    Tipo de vehículo <span className="ml-0.5 text-red-600">*</span>
+                  </label>
+                  {(onAddTipoVehiculo || onDeleteTipoVehiculo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManageTypesOpen((prev) => !prev);
+                        setTypeActionError(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#1E3A5F] hover:bg-slate-100"
+                    >
+                      <Settings2 className="h-3 w-3" aria-hidden="true" />
+                      {manageTypesOpen ? 'Cerrar gestión' : 'Gestionar tipos'}
+                    </button>
+                  )}
+                </div>
                 <select
                   id="veh-tipo"
-                  value={form.tipoVehiculo ?? VEHICLE_TYPES[0]}
+                  value={form.tipoVehiculo ?? vehicleTypeOptions[0]?.nombre ?? DEFAULT_VEHICLE_TYPES[0]}
                   onChange={(e) => setField('tipoVehiculo', e.target.value)}
                   className={inputClass(!!errors.tipoVehiculo)}
                 >
-                  {VEHICLE_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
+                  {(() => {
+                    const current = (form.tipoVehiculo ?? '').trim();
+                    const hasCurrent =
+                      !current ||
+                      vehicleTypeOptions.some(
+                        (t) => t.nombre.toLowerCase() === current.toLowerCase()
+                      );
+                    return (
+                      <>
+                        {!hasCurrent && (
+                          <option value={current}>{current} (actual)</option>
+                        )}
+                        {vehicleTypeOptions.map((item) => (
+                          <option key={item.id} value={item.nombre}>
+                            {item.nombre}
+                          </option>
+                        ))}
+                      </>
+                    );
+                  })()}
                 </select>
-              </FieldWrapper>
+                {errors.tipoVehiculo && (
+                  <p className="text-[11px] font-medium text-red-600">{errors.tipoVehiculo}</p>
+                )}
+              </div>
+
+              {manageTypesOpen && (
+                <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-semibold text-slate-800">
+                      Tipos de vehículo disponibles ({vehicleTypeOptions.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setManageTypesOpen(false)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                      aria-label="Cerrar panel de tipos"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {onAddTipoVehiculo && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newTypeName}
+                        onChange={(e) => {
+                          setNewTypeName(e.target.value);
+                          setTypeActionError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleAddVehicleType();
+                          }
+                        }}
+                        placeholder="Ej. Camión grúa / Grúa telescópica"
+                        maxLength={80}
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={typeBusy || !newTypeName.trim()}
+                        onClick={() => void handleAddVehicleType()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-50"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Agregar
+                      </button>
+                    </div>
+                  )}
+
+                  {typeActionError && (
+                    <p className="text-[11px] font-medium text-red-600">{typeActionError}</p>
+                  )}
+
+                  <ul className="max-h-40 overflow-y-auto divide-y divide-slate-200/80 rounded-lg border border-slate-200 bg-white">
+                    {vehicleTypeOptions.map((item) => {
+                      const usageCount = catalogs.vehiculos.filter(
+                        (v) => v.tipoVehiculo.trim().toLowerCase() === item.nombre.trim().toLowerCase()
+                      ).length;
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="font-medium text-slate-800">{item.nombre}</span>
+                            {usageCount > 0 && (
+                              <span className="ml-2 text-[11px] text-slate-500">
+                                ({usageCount} {usageCount === 1 ? 'vehículo' : 'vehículos'})
+                              </span>
+                            )}
+                          </div>
+                          {onDeleteTipoVehiculo && (
+                            <button
+                              type="button"
+                              disabled={typeBusy || vehicleTypeOptions.length <= 1}
+                              onClick={() => void handleDeleteVehicleType(item.id, item.nombre, usageCount)}
+                              title={
+                                vehicleTypeOptions.length <= 1
+                                  ? 'Debe existir al menos un tipo de vehículo'
+                                  : usageCount > 0
+                                    ? 'Eliminar tipo (los vehículos existentes conservarán su texto actual)'
+                                    : 'Eliminar tipo'
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-[11px] text-slate-500">
+                    Si eliminas un tipo ya usado, los vehículos existentes conservarán su etiqueta hasta que los edites.
+                  </p>
+                </div>
+              )}
 
               <FieldWrapper htmlFor="veh-marca" label="Marca" error={errors.marca}>
                 <input
@@ -1031,7 +1227,7 @@ export function CatalogFormModal({
               <FieldWrapper
                 htmlFor="veh-chofer"
                 label="Chofer asociado"
-                hint="Seleccionado desde el catálogo Choferes."
+                hint="Selecciona un chofer del catálogo o 'Caja' si queda bajo responsabilidad de la cajera."
               >
                 <select
                   id="veh-chofer"
@@ -1040,10 +1236,12 @@ export function CatalogFormModal({
                   className={inputClass(false)}
                 >
                   <option value="">Sin chofer asignado</option>
+                  <option value={CHOFER_CAJA_ID}>{CHOFER_CAJA_LABEL}</option>
                   {catalogs.choferes.map((ch) => (
                     <option key={ch.id} value={ch.id}>
                       {ch.nombreApellidos}
                       {ch.carneIdentidad ? ` · CI ${ch.carneIdentidad}` : ''}
+                      {isChoferDeBaja(ch) ? ` (Baja ${ch.fechaBaja})` : ''}
                     </option>
                   ))}
                 </select>
@@ -1170,6 +1368,38 @@ export function CatalogFormModal({
                   onChange={(e) => setField('numeroLicencia', e.target.value)}
                   placeholder="Ej. LC-408912 (Cat. C/D)"
                   className={`${inputClass(!!errors.numeroLicencia)} font-mono`}
+                />
+              </FieldWrapper>
+            </FieldGroup>
+
+            <FieldGroup title="Fechas laborales e historial">
+              <FieldWrapper
+                htmlFor="chof-fecha-inicio"
+                label="Fecha de inicio"
+                error={errors.fechaInicio}
+                hint="Opcional. Fecha de alta del chofer."
+              >
+                <input
+                  id="chof-fecha-inicio"
+                  type="date"
+                  value={form.fechaInicio ?? ''}
+                  onChange={(e) => setField('fechaInicio', e.target.value)}
+                  className={`${inputClass(!!errors.fechaInicio)} font-mono`}
+                />
+              </FieldWrapper>
+
+              <FieldWrapper
+                htmlFor="chof-fecha-baja"
+                label="Fecha de baja"
+                error={errors.fechaBaja}
+                hint="Opcional. Al registrarla, sus vehículos quedarán pendientes de reasignación."
+              >
+                <input
+                  id="chof-fecha-baja"
+                  type="date"
+                  value={form.fechaBaja ?? ''}
+                  onChange={(e) => setField('fechaBaja', e.target.value)}
+                  className={`${inputClass(!!errors.fechaBaja)} font-mono`}
                 />
               </FieldWrapper>
             </FieldGroup>

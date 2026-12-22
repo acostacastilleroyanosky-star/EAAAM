@@ -26,6 +26,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // DECISIÓN PENDIENTE DE REVISIÓN DEL PROPIETARIO:
+    // Las cuentas internas creadas por el administrador con nombre de usuario
+    // (@usuarios.eaaam.local) usan el proveedor 'password' y no disponen de buzón
+    // para verificar correo electrónico. Por ello se admite sign_in_provider == 'password'
+    // únicamente cuando el perfil ya existe y fue autorizado en perfiles_usuario.
+    // Requisito operativo: deshabilitar o restringir el autorregistro público de
+    // Correo/Contraseña en Firebase Console y crear cuentas internas solo por el admin.
     function isSignedInAndVerified() {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
@@ -81,9 +88,15 @@ service cloud.firestore {
         myProfile().rol != 'pendiente';
     }
 
+    function hasNonPendingRoleLevel() {
+      return !exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) ||
+        get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase != 'pendiente';
+    }
+
     function hasModuleRead(mod) {
       return isAdmin() || (
         isActiveUser() &&
+        hasNonPendingRoleLevel() &&
         myProfile().permisosModulos is map &&
         (
           (mod in myProfile().permisosModulos && myProfile().permisosModulos[mod] in ['lectura', 'escritura']) ||
@@ -100,6 +113,7 @@ service cloud.firestore {
     function hasModuleWrite(mod) {
       return isAdmin() || (
         isActiveUser() &&
+        hasNonPendingRoleLevel() &&
         myProfile().permisosModulos is map &&
         myProfile().permisosModulos.get(mod, 'ninguno') == 'escritura' &&
         myProfile().rol != 'consultor' &&
@@ -206,13 +220,36 @@ service cloud.firestore {
 
     function isValidChofer(data) {
       return data.keys().hasAll(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja']) &&
         isValidId(data.id) &&
         data.nombreApellidos is string && data.nombreApellidos.size() >= 1 && data.nombreApellidos.size() <= 160 &&
         data.carneIdentidad is string && data.carneIdentidad.size() <= 40 &&
         data.numeroLicencia is string && data.numeroLicencia.size() <= 40 &&
         data.telefono is string && data.telefono.size() <= 40 &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'fechaInicio', 20) &&
+        isOptString(data, 'fechaBaja', 20);
+    }
+
+    function isValidTipoVehiculo(data) {
+      return data.keys().hasAll(['id', 'nombre']) &&
+        data.keys().hasOnly(['id', 'nombre']) &&
+        isValidId(data.id) &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 80;
+    }
+
+    function isValidHistorialChoferVehiculo(data) {
+      return data.keys().hasAll(['id', 'vehiculoId', 'vehiculoMatriculaSnapshot', 'choferId', 'choferNombreSnapshot', 'fechaInicio', 'motivo', 'registradoEn']) &&
+        data.keys().hasOnly(['id', 'vehiculoId', 'vehiculoMatriculaSnapshot', 'choferId', 'choferNombreSnapshot', 'fechaInicio', 'fechaBaja', 'motivo', 'registradoEn']) &&
+        isValidId(data.id) &&
+        isValidId(data.vehiculoId) &&
+        data.vehiculoMatriculaSnapshot is string && data.vehiculoMatriculaSnapshot.size() <= 40 &&
+        isValidId(data.choferId) &&
+        data.choferNombreSnapshot is string && data.choferNombreSnapshot.size() <= 160 &&
+        data.fechaInicio is string && data.fechaInicio.size() <= 20 &&
+        isOptString(data, 'fechaBaja', 20) &&
+        data.motivo is string && data.motivo.size() <= 300 &&
+        data.registradoEn is string && data.registradoEn.size() <= 64;
     }
 
     function isValidVehiculo(data) {
@@ -579,11 +616,18 @@ service cloud.firestore {
     // BOOTSTRAP & RBAC COLLECTIONS
     // =========================================================================
     match /config_sistema/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId);
+      // Solo 'bootstrap' es legible por usuarios autenticados y verificados para la
+      // transacción atómica de inicio de sesión; otros documentos de configuración
+      // requieren rol Administrador.
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (
+        docId == 'bootstrap' || isAdmin()
+      );
       allow create: if isSignedInAndVerified() &&
         docId == 'bootstrap' &&
+        request.auth.token.email_verified == true &&
         isValidBootstrapSentinel(incoming()) &&
         incoming().adminUid == request.auth.uid &&
+        incoming().adminEmail == request.auth.token.email &&
         !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
         existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid));
       allow update, delete, list: if false;
@@ -655,11 +699,19 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'rol', 'estado', 'permisosModulos', 'observaciones', 'autorizadoPor', 'autorizadoEn', 'debeCambiarPassword', 'actualizadoEn'])
           ) ||
           (
+            // Nota: debeCambiarPassword se actualiza desde el cliente tras llamar a
+            // Firebase Auth updatePassword(). Su verificación estricta del lado servidor
+            // requeriría un backend o Cloud Function (no presente en esta SPA).
+            // El correo solo puede conservarse o coincidir con el token verificado.
             isOwner(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombreCompleto', 'debeCambiarPassword', 'actualizadoEn']) &&
             incoming().rol == existing().rol &&
             incoming().estado == existing().estado &&
-            incoming().permisosModulos == existing().permisosModulos
+            incoming().permisosModulos == existing().permisosModulos &&
+            (
+              incoming().email == existing().email ||
+              (request.auth.token.email_verified == true && incoming().email == request.auth.token.email)
+            )
           )
         );
 
@@ -667,6 +719,8 @@ service cloud.firestore {
     }
 
     match /presencia_usuarios/{userId} {
+      // Nota: roleLabel y canWrite son metadatos informativos para avisos visuales
+      // de edición concurrente en la interfaz; nunca otorgan permisos en Firestore.
       allow get: if isSignedInAndVerified() && isValidId(userId) && (isOwner(userId) || isActiveUser() || isAdmin());
       allow list: if isSignedInAndVerified() && (isActiveUser() || isAdmin());
       allow create, update: if isSignedInAndVerified() &&
@@ -704,7 +758,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -759,6 +813,24 @@ service cloud.firestore {
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /tipos_vehiculo/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidTipoVehiculo(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidTipoVehiculo(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombre']) && hasModuleWrite('generales');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
+    }
+
+    match /historial_chofer_vehiculo/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && canReadGeneralesCatalogs();
+      allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidHistorialChoferVehiculo(incoming()) && incoming().id == docId && hasModuleWrite('generales');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidHistorialChoferVehiculo(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fechaInicio', 'fechaBaja', 'motivo']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 

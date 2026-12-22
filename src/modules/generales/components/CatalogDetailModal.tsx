@@ -1,17 +1,20 @@
 import { History, Link2, Pencil } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import type {
-  ActividadRecord,
-  AreaRecord,
-  AnyGeneralesRecord,
-  ChoferRecord,
-  CombustibleRecord,
-  CuentaFincimexRecord,
-  GeneralesCatalogState,
-  GeneralesSectionId,
-  ServicioElectricoRecord,
-  TarjetaCombustibleRecord,
-  VehiculoRecord,
+import {
+  formatChoferLabel,
+  isCajaChoferId,
+  isChoferDeBaja,
+  type ActividadRecord,
+  type AreaRecord,
+  type AnyGeneralesRecord,
+  type ChoferRecord,
+  type CombustibleRecord,
+  type CuentaFincimexRecord,
+  type GeneralesCatalogState,
+  type GeneralesSectionId,
+  type ServicioElectricoRecord,
+  type TarjetaCombustibleRecord,
+  type VehiculoRecord,
 } from '../../../types/generales';
 import { formatMoney, formatNumber } from '../../../utils/numberFormat';
 
@@ -62,8 +65,9 @@ export function CatalogDetailModal({
   const getFuel = (id: string) => catalogs.combustible.find((c) => c.id === id);
   const getVehicle = (id: string | null) =>
     id ? catalogs.vehiculos.find((v) => v.id === id) : undefined;
+  const driverById = new Map(catalogs.choferes.map((c) => [c.id, c]));
   const getDriver = (id: string | null) =>
-    id ? catalogs.choferes.find((c) => c.id === id) : undefined;
+    id && !isCajaChoferId(id) ? driverById.get(id) : undefined;
 
   let title = 'Detalle del registro';
   let subtitle = '';
@@ -166,10 +170,14 @@ export function CatalogDetailModal({
                   </h3>
                   <p className="mt-2 text-xs leading-relaxed text-slate-600">
                     {vehicle
-                      ? `Vehículo en área ${vehicle.area}${
-                          driver ? ` · Chofer habitual: ${driver.nombreApellidos}` : ' · Sin chofer asignado'
+                      ? `Vehículo en área ${vehicle.area || 'sin especificar'} · ${
+                          isCajaChoferId(vehicle.choferId)
+                            ? 'Responsable: Caja'
+                            : driver
+                              ? `Chofer habitual: ${driver.nombreApellidos}${isChoferDeBaja(driver) ? ` (Baja ${driver.fechaBaja})` : ''}`
+                              : 'Sin chofer asignado'
                         }.`
-                      : 'Tarjeta disponible sin vehículo fijo; apta para equipos estacionarios o contingencias.'}
+                      : 'Tarjeta disponible sin vehículo fijo.'}
                   </p>
                 </div>
               </>
@@ -231,20 +239,27 @@ export function CatalogDetailModal({
           (() => {
             const r = record as VehiculoRecord;
             const driver = getDriver(r.choferId);
+            const choferText = isCajaChoferId(r.choferId)
+              ? 'Caja'
+              : driver
+                ? `${driver.nombreApellidos}${driver.telefono ? ` (${driver.telefono})` : ''}${
+                    isChoferDeBaja(driver) ? ` · BAJA ${driver.fechaBaja}` : ''
+                  }`
+                : 'Sin asignar';
             const linkedCards = catalogs.tarjetas.filter((t) => t.vehiculoId === r.id);
+            const history = catalogs.historial_chofer_vehiculo.filter(
+              (h) => h.vehiculoId === r.id
+            );
 
             return (
               <>
                 <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                   <DetailItem label="Matrícula" value={r.matricula} mono />
                   <DetailItem label="Estado" value={r.estado} />
-                  <DetailItem label="Marca y modelo" value={`${r.marca} ${r.modelo}`} />
+                  <DetailItem label="Marca y modelo" value={[r.marca, r.modelo].filter(Boolean).join(' ') || '—'} />
                   <DetailItem label="Tipo de vehículo" value={r.tipoVehiculo} />
-                  <DetailItem label="Área asignada" value={r.area} />
-                  <DetailItem
-                    label="Chofer asociado"
-                    value={driver ? `${driver.nombreApellidos} (${driver.telefono})` : 'Sin asignar'}
-                  />
+                  <DetailItem label="Área asignada" value={r.area || '—'} />
+                  <DetailItem label="Chofer asociado" value={choferText} />
                   <DetailItem label="Capacidad del tanque" value={`${formatNumber(r.capacidadTanque)} L`} mono />
                   <DetailItem
                     label="Índices de consumo"
@@ -277,6 +292,52 @@ export function CatalogDetailModal({
                     </ul>
                   )}
                 </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                    <History className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    Historial de choferes / responsables ({history.length})
+                  </h3>
+                  {history.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Aún no se han registrado cambios históricos de chofer para este vehículo.
+                    </p>
+                  ) : (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-[11px] font-medium text-slate-500">
+                            <th className="py-1.5 pr-3">Chofer / Responsable</th>
+                            <th className="py-1.5 pr-3">Inicio</th>
+                            <th className="py-1.5 pr-3">Baja</th>
+                            <th className="py-1.5">Motivo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-slate-700">
+                          {history.map((h) => (
+                            <tr key={h.id}>
+                              <td className="py-1.5 pr-3 font-medium">
+                                {isCajaChoferId(h.choferId)
+                                  ? 'Caja'
+                                  : h.choferNombreSnapshot ||
+                                    formatChoferLabel(h.choferId, driverById, '—')}
+                              </td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">{h.fechaInicio || '—'}</td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">
+                                {h.fechaBaja ? (
+                                  h.fechaBaja
+                                ) : (
+                                  <span className="font-sans font-medium text-emerald-700">Vigente</span>
+                                )}
+                              </td>
+                              <td className="py-1.5 text-slate-500">{h.motivo || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </>
             );
           })()}
@@ -285,35 +346,92 @@ export function CatalogDetailModal({
           (() => {
             const r = record as ChoferRecord;
             const assignedVehicles = catalogs.vehiculos.filter((v) => v.choferId === r.id);
+            const history = catalogs.historial_chofer_vehiculo.filter(
+              (h) => h.choferId === r.id
+            );
+            const isBaja = isChoferDeBaja(r);
 
             return (
               <>
                 <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                   <DetailItem label="Nombre y apellidos" value={r.nombreApellidos} fullWidth />
+                  <DetailItem label="Estado laboral" value={isBaja ? 'Baja' : 'Activo'} />
+                  <DetailItem label="Teléfono" value={r.telefono} mono />
+                  <DetailItem label="Fecha de inicio" value={r.fechaInicio ?? ''} mono />
+                  <DetailItem label="Fecha de baja" value={r.fechaBaja ?? ''} mono />
                   <DetailItem label="Carné de identidad" value={r.carneIdentidad} mono />
                   <DetailItem label="Número de licencia" value={r.numeroLicencia} mono />
-                  <DetailItem label="Teléfono" value={r.telefono} mono />
                   <DetailItem label="Observaciones" value={r.observaciones} fullWidth />
                 </dl>
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
                     <Link2 className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
-                    Vehículos asignados ({assignedVehicles.length})
+                    Vehículos asignados actualmente ({assignedVehicles.length})
                   </h3>
                   {assignedVehicles.length === 0 ? (
                     <p className="mt-2 text-xs text-slate-500">
-                      Chofer disponible sin vehículo asignado actualmente.
+                      {isBaja
+                        ? 'Sin vehículos pendientes de reasignación.'
+                        : 'Chofer disponible sin vehículo asignado actualmente.'}
                     </p>
                   ) : (
                     <ul className="mt-2 space-y-1 text-xs text-slate-700">
                       {assignedVehicles.map((v) => (
                         <li key={v.id}>
-                          <span className="font-mono font-semibold">{v.matricula}</span> · {v.marca}{' '}
-                          {v.modelo} ({v.area} · {v.estado})
+                          <span className="font-mono font-semibold">{v.matricula}</span> ·{' '}
+                          {[v.marca, v.modelo].filter(Boolean).join(' ') || '—'} ({v.area || 'Sin área'} · {v.estado})
+                          {isBaja && (
+                            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Pendiente por reasignar
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                    <History className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    Historial de vehículos asignados ({history.length})
+                  </h3>
+                  {history.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500">
+                      No hay registros históricos todavía para este chofer.
+                    </p>
+                  ) : (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-[11px] font-medium text-slate-500">
+                            <th className="py-1.5 pr-3">Vehículo</th>
+                            <th className="py-1.5 pr-3">Inicio</th>
+                            <th className="py-1.5 pr-3">Baja</th>
+                            <th className="py-1.5">Motivo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-slate-700">
+                          {history.map((h) => (
+                            <tr key={h.id}>
+                              <td className="py-1.5 pr-3 font-mono font-semibold">
+                                {h.vehiculoMatriculaSnapshot || getVehicle(h.vehiculoId)?.matricula || '—'}
+                              </td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">{h.fechaInicio || '—'}</td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">
+                                {h.fechaBaja ? (
+                                  h.fechaBaja
+                                ) : (
+                                  <span className="font-sans font-medium text-emerald-700">Vigente</span>
+                                )}
+                              </td>
+                              <td className="py-1.5 text-slate-500">{h.motivo || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               </>

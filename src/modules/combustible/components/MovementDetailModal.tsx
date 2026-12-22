@@ -1,7 +1,11 @@
 import { Pencil } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import type { ComputedCardMovement } from '../../../types/combustible';
-import type { GeneralesCatalogState } from '../../../types/generales';
+import {
+  CHOFER_CAJA_LABEL,
+  isCajaChoferId,
+  type GeneralesCatalogState,
+} from '../../../types/generales';
 
 import { formatMoney, formatNumber } from '../../../utils/numberFormat';
 
@@ -27,9 +31,10 @@ export function MovementDetailModal({
   const vehicle = movement.vehiculoId
     ? catalogs.vehiculos.find((v) => v.id === movement.vehiculoId)
     : undefined;
-  const driver = movement.choferId
-    ? catalogs.choferes.find((c) => c.id === movement.choferId)
-    : undefined;
+  const driver =
+    movement.choferId && !isCajaChoferId(movement.choferId)
+      ? catalogs.choferes.find((c) => c.id === movement.choferId)
+      : undefined;
 
   return (
     <Modal
@@ -97,7 +102,9 @@ export function MovementDetailModal({
           <div>
             <dt className="text-[11px] font-medium text-slate-500">Chofer</dt>
             <dd className="mt-1 text-xs font-medium text-slate-900">
-              {driver?.nombreApellidos ?? 'Sin chofer asignado'}
+              {isCajaChoferId(movement.choferId)
+                ? CHOFER_CAJA_LABEL
+                : driver?.nombreApellidos ?? 'Sin chofer asignado'}
             </dd>
           </div>
           <div>

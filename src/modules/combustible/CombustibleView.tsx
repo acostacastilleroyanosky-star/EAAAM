@@ -18,6 +18,7 @@ import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import { escapeCsvCell } from '../../utils/exportSanitize';
 import {
   computeCardSubmayorPeriod,
   computeCurrentBalancesMap,
@@ -41,6 +42,7 @@ import type {
   FincimexMovementRecord,
   FuelMovementRecord,
 } from '../../types/combustible';
+import { formatChoferLabel } from '../../types/generales';
 import type { SubmoduleId } from '../../types/navigation';
 import {
   EntityDistributionCard,
@@ -88,8 +90,7 @@ interface CombustibleViewProps {
 }
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const escape = (cell: string | number) => `"${String(cell ?? '').replace(/"/g, '""')}"`;
-  const csv = `\uFEFF${[headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n')}`;
+  const csv = `\uFEFF${[headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join('\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -276,7 +277,7 @@ export function CombustibleView({
       filteredMovements.map((m) => {
         const card = cardById.get(m.tarjetaId);
         const vehicle = m.vehiculoId ? vehicleById.get(m.vehiculoId) : undefined;
-        const driver = m.choferId ? driverById.get(m.choferId) : undefined;
+        const driverLabel = formatChoferLabel(m.choferId, driverById, '—');
         const fuel = fuelById.get(m.combustibleId);
         return {
           id: m.id,
@@ -284,7 +285,7 @@ export function CombustibleView({
           numeroComprobante: m.numeroComprobante,
           tarjetaNumero: card?.numeroTarjeta ?? '—',
           matricula: vehicle?.matricula ?? 'Sin vehículo',
-          choferNombre: driver?.nombreApellidos ?? '—',
+          choferNombre: driverLabel,
           combustibleNombre: fuel?.nombre ?? '—',
           tipoOperacion: m.tipoOperacion,
           litros: m.litros,

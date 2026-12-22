@@ -20,10 +20,13 @@ import type {
   PlanExecutionStatus,
   ResolvedCardRelation,
 } from '../types/distribuciones';
-import type {
-  CombustibleRecord,
-  GeneralesCatalogState,
-  TarjetaCombustibleRecord,
+import {
+  CHOFER_CAJA_ID,
+  CHOFER_CAJA_LABEL,
+  isCajaChoferId,
+  type CombustibleRecord,
+  type GeneralesCatalogState,
+  type TarjetaCombustibleRecord,
 } from '../types/generales';
 import type { GeneratorOperationRecord, GeneratorRecord } from '../types/grupoElectrogeno';
 
@@ -113,15 +116,16 @@ export function resolveCardRelation(
   const vehicle = tarjeta.vehiculoId
     ? catalogs.vehiculos.find((v) => v.id === tarjeta.vehiculoId)
     : undefined;
+  const isCaja = isCajaChoferId(vehicle?.choferId);
   const driver =
-    vehicle && vehicle.choferId
+    vehicle && vehicle.choferId && !isCaja
       ? catalogs.choferes.find((ch) => ch.id === vehicle.choferId)
       : undefined;
 
   const numeroTarjeta = String(tarjeta.numeroTarjeta ?? '');
   const hasMissingFuel = !fuel;
   const hasMissingVehicle = !vehicle;
-  const hasMissingDriver = Boolean(vehicle) && !driver;
+  const hasMissingDriver = Boolean(vehicle) && !isCaja && !driver;
   const isReserva = tarjeta.estado === 'Reserva';
   const isOperativeVehicle = Boolean(vehicle && vehicle.estado === 'Activo');
 
@@ -163,8 +167,8 @@ export function resolveCardRelation(
     equipo: vehicle ? `${vehicle.marca} ${vehicle.modelo}`.trim() : 'Sin equipo',
     area: vehicle?.area ?? 'Sin área',
     vehiculoEstado: vehicle?.estado ?? null,
-    choferId: driver?.id ?? null,
-    responsable: driver?.nombreApellidos ?? 'Sin responsable',
+    choferId: isCaja ? CHOFER_CAJA_ID : driver?.id ?? null,
+    responsable: isCaja ? CHOFER_CAJA_LABEL : driver?.nombreApellidos ?? 'Sin responsable',
     hasMissingVehicle,
     hasMissingDriver,
     hasMissingFuel,
@@ -924,11 +928,10 @@ export function computeConsolidatedLoadsAndSupplies(params: {
       : card?.vehiculoId
         ? vehicleMap.get(card.vehiculoId)
         : undefined;
-    const driver = mov.choferId
-      ? driverMap.get(mov.choferId)
-      : vehicle?.choferId
-        ? driverMap.get(vehicle.choferId)
-        : undefined;
+    const resolvedChoferId = mov.choferId ?? vehicle?.choferId ?? null;
+    const isCaja = isCajaChoferId(resolvedChoferId);
+    const driver =
+      resolvedChoferId && !isCaja ? driverMap.get(resolvedChoferId) : undefined;
     const fuel = fuelMap.get(mov.combustibleId);
 
     items.push({
@@ -939,7 +942,7 @@ export function computeConsolidatedLoadsAndSupplies(params: {
       documento: mov.numeroComprobante,
       numeroTarjeta: card ? String(card.numeroTarjeta) : mov.tarjetaId,
       matricula: vehicle?.matricula ?? 'Sin vehículo',
-      responsable: driver?.nombreApellidos ?? 'Sin responsable',
+      responsable: isCaja ? CHOFER_CAJA_LABEL : driver?.nombreApellidos ?? 'Sin responsable',
       combustibleId: mov.combustibleId,
       combustibleNombre: fuel?.nombre ?? 'No definido',
       litros: round2(mov.litros),

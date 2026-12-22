@@ -11,25 +11,28 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type {
-  ActividadEstado,
-  ActividadRecord,
-  AreaEstado,
-  AreaRecord,
-  ChoferRecord,
-  CombustibleEstado,
-  CombustibleRecord,
-  CuentaFincimexEstado,
-  CuentaFincimexRecord,
-  FuelPriceHistoryEntry,
-  GeneralesCatalogState,
-  ServicioElectricoRecord,
-  TarifaElectrica,
-  TarjetaCombustibleRecord,
-  TarjetaEstado,
-  TipoConsumidorElectrico,
-  VehiculoEstado,
-  VehiculoRecord,
+import {
+  DEFAULT_VEHICLE_TYPES,
+  type ActividadEstado,
+  type ActividadRecord,
+  type AreaEstado,
+  type AreaRecord,
+  type ChoferRecord,
+  type CombustibleEstado,
+  type CombustibleRecord,
+  type CuentaFincimexEstado,
+  type CuentaFincimexRecord,
+  type FuelPriceHistoryEntry,
+  type GeneralesCatalogState,
+  type HistorialChoferVehiculoRecord,
+  type ServicioElectricoRecord,
+  type TarifaElectrica,
+  type TarjetaCombustibleRecord,
+  type TarjetaEstado,
+  type TipoConsumidorElectrico,
+  type TipoVehiculoRecord,
+  type VehiculoEstado,
+  type VehiculoRecord,
 } from '../types/generales';
 import {
   OperationType,
@@ -54,6 +57,8 @@ const COL = {
   serviciosElectricos: 'servicios_electricos',
   actividades: 'actividades',
   areas: 'areas',
+  tiposVehiculo: 'tipos_vehiculo',
+  historialChoferVehiculo: 'historial_chofer_vehiculo',
 } as const;
 
 async function fetchCollectionBounded<T>(
@@ -80,6 +85,8 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     serviciosRaw,
     actividadesRaw,
     areasRaw,
+    tiposVehiculoRaw,
+    historialChoferVehiculoRaw,
   ] = await Promise.all([
     fetchCollectionBounded(COL.combustibles, (id, row) => ({
       id: String(row.id ?? id),
@@ -105,6 +112,8 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
       numeroLicencia: String(row.numeroLicencia ?? ''),
       telefono: String(row.telefono ?? ''),
       observaciones: String(row.observaciones ?? ''),
+      fechaInicio: String(row.fechaInicio ?? ''),
+      fechaBaja: String(row.fechaBaja ?? ''),
     })),
     fetchCollectionBounded(COL.vehiculos, (id, row): VehiculoRecord => ({
       id: String(row.id ?? id),
@@ -166,6 +175,25 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
       descripcion: String(row.descripcion ?? ''),
       estado: row.estado as AreaEstado,
     })),
+    fetchCollectionBounded(COL.tiposVehiculo, (id, row): TipoVehiculoRecord => ({
+      id: String(row.id ?? id),
+      nombre: String(row.nombre ?? ''),
+    })),
+    fetchCollectionBounded(
+      COL.historialChoferVehiculo,
+      (id, row): HistorialChoferVehiculoRecord => ({
+        id: String(row.id ?? id),
+        vehiculoId: String(row.vehiculoId ?? ''),
+        vehiculoMatriculaSnapshot: String(row.vehiculoMatriculaSnapshot ?? ''),
+        choferId: String(row.choferId ?? ''),
+        choferNombreSnapshot: String(row.choferNombreSnapshot ?? ''),
+        fechaInicio: String(row.fechaInicio ?? ''),
+        fechaBaja: row.fechaBaja ? String(row.fechaBaja) : null,
+        motivo: String(row.motivo ?? ''),
+        registradoEn: String(row.registradoEn ?? ''),
+      }),
+      1000
+    ),
   ]);
 
   const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
@@ -207,6 +235,10 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     areas: areasRaw.sort((a, b) =>
       a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true })
     ),
+    tipos_vehiculo: tiposVehiculoRaw.sort((a, b) =>
+      a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+    ),
+    historial_chofer_vehiculo: historialChoferVehiculoRaw.sort(compareHistorialChoferVehiculo),
   };
 }
 
@@ -236,9 +268,11 @@ export function subscribeGeneralesCatalogs(
   let serviciosRaw: ServicioElectricoRecord[] = [];
   let actividadesRaw: ActividadRecord[] = [];
   let areasRaw: AreaRecord[] = [];
+  let tiposVehiculoRaw: TipoVehiculoRecord[] = [];
+  let historialChoferVehiculoRaw: HistorialChoferVehiculoRecord[] = [];
 
   const emitIfReady = () => {
-    if (loadedKeys.size < 9) return;
+    if (loadedKeys.size < 11) return;
 
     const historyByFuelId = new Map<string, FuelPriceHistoryEntry[]>();
     [...historialRaw]
@@ -278,6 +312,12 @@ export function subscribeGeneralesCatalogs(
       actividades: [...actividadesRaw].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es')),
       areas: [...areasRaw].sort((a, b) =>
         a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true })
+      ),
+      tipos_vehiculo: [...tiposVehiculoRaw].sort((a, b) =>
+        a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+      ),
+      historial_chofer_vehiculo: [...historialChoferVehiculoRaw].sort(
+        compareHistorialChoferVehiculo
       ),
     });
   };
@@ -356,6 +396,8 @@ export function subscribeGeneralesCatalogs(
             numeroLicencia: String(row.numeroLicencia ?? ''),
             telefono: String(row.telefono ?? ''),
             observaciones: String(row.observaciones ?? ''),
+            fechaInicio: String(row.fechaInicio ?? ''),
+            fechaBaja: String(row.fechaBaja ?? ''),
           };
         });
         loadedKeys.add(COL.choferes);
@@ -489,6 +531,43 @@ export function subscribeGeneralesCatalogs(
       },
       (err) => handleSnapError(COL.areas, err)
     ),
+    onSnapshot(
+      query(collection(db, COL.tiposVehiculo), limit(500)),
+      (snap) => {
+        tiposVehiculoRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            nombre: String(row.nombre ?? ''),
+          };
+        });
+        loadedKeys.add(COL.tiposVehiculo);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.tiposVehiculo, err)
+    ),
+    onSnapshot(
+      query(collection(db, COL.historialChoferVehiculo), limit(1000)),
+      (snap) => {
+        historialChoferVehiculoRaw = snap.docs.map((d) => {
+          const row = d.data();
+          return {
+            id: String(row.id ?? d.id),
+            vehiculoId: String(row.vehiculoId ?? ''),
+            vehiculoMatriculaSnapshot: String(row.vehiculoMatriculaSnapshot ?? ''),
+            choferId: String(row.choferId ?? ''),
+            choferNombreSnapshot: String(row.choferNombreSnapshot ?? ''),
+            fechaInicio: String(row.fechaInicio ?? ''),
+            fechaBaja: row.fechaBaja ? String(row.fechaBaja) : null,
+            motivo: String(row.motivo ?? ''),
+            registradoEn: String(row.registradoEn ?? ''),
+          };
+        });
+        loadedKeys.add(COL.historialChoferVehiculo);
+        emitIfReady();
+      },
+      (err) => handleSnapError(COL.historialChoferVehiculo, err)
+    ),
   ];
 
   return () => {
@@ -501,6 +580,15 @@ export function compareVehiculosByMatricula(a: VehiculoRecord, b: VehiculoRecord
     sensitivity: 'base',
     numeric: true,
   });
+}
+
+export function compareHistorialChoferVehiculo(
+  a: HistorialChoferVehiculoRecord,
+  b: HistorialChoferVehiculoRecord
+): number {
+  const byStart = b.fechaInicio.localeCompare(a.fechaInicio);
+  if (byStart !== 0) return byStart;
+  return b.registradoEn.localeCompare(a.registradoEn);
 }
 
 export function compareServiciosElectricos(
@@ -667,6 +755,8 @@ export async function saveChoferDb(
     numeroLicencia: clampStr(record.numeroLicencia, 40),
     telefono: clampStr(record.telefono, 40),
     observaciones: clampStr(record.observaciones, 500),
+    fechaInicio: clampStr(record.fechaInicio ?? '', 20),
+    fechaBaja: clampStr(record.fechaBaja ?? '', 20),
   };
 
   try {
@@ -969,6 +1059,8 @@ export async function syncGeneralesPadronBatchDb(
       numeroLicencia: clampStr(ch.numeroLicencia, 40),
       telefono: clampStr(ch.telefono, 40),
       observaciones: clampStr(ch.observaciones, 500),
+      fechaInicio: clampStr(ch.fechaInicio ?? '', 20),
+      fechaBaja: clampStr(ch.fechaBaja ?? '', 20),
     };
     ops.push((batch) => batch.set(doc(db, COL.choferes, id), payload));
   }
@@ -1076,4 +1168,173 @@ export async function deleteAreaDb(id: string): Promise<void> {
   }
 }
 
+// ============================================================================
+// CRUD TIPOS DE VEHÍCULO
+// ============================================================================
 
+export async function addTipoVehiculoDb(
+  nombreInput: string,
+  existingTipos: TipoVehiculoRecord[]
+): Promise<TipoVehiculoRecord[]> {
+  const nombre = clampStr(nombreInput, 80);
+  if (!nombre) return existingTipos;
+
+  const normalized = nombre.toLowerCase();
+  const baseList: TipoVehiculoRecord[] = [];
+  const batch = writeBatch(db);
+
+  try {
+    if (existingTipos.length === 0) {
+      for (const defaultName of DEFAULT_VEHICLE_TYPES) {
+        const id = createUuid();
+        const item: TipoVehiculoRecord = { id, nombre: defaultName };
+        baseList.push(item);
+        batch.set(doc(db, COL.tiposVehiculo, id), item);
+      }
+    } else {
+      baseList.push(...existingTipos);
+    }
+
+    if (!baseList.some((t) => t.nombre.trim().toLowerCase() === normalized)) {
+      const id = createUuid();
+      const created: TipoVehiculoRecord = { id, nombre };
+      baseList.push(created);
+      batch.set(doc(db, COL.tiposVehiculo, id), created);
+    }
+
+    await batch.commit();
+    return baseList.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, COL.tiposVehiculo);
+  }
+}
+
+export async function deleteTipoVehiculoDb(
+  targetIdOrName: string,
+  existingTipos: TipoVehiculoRecord[]
+): Promise<TipoVehiculoRecord[]> {
+  try {
+    if (existingTipos.length === 0) {
+      const normalized = targetIdOrName.trim().toLowerCase();
+      const remaining: TipoVehiculoRecord[] = [];
+      const batch = writeBatch(db);
+      for (const defaultName of DEFAULT_VEHICLE_TYPES) {
+        if (defaultName.toLowerCase() === normalized) continue;
+        const id = createUuid();
+        const item: TipoVehiculoRecord = { id, nombre: defaultName };
+        remaining.push(item);
+        batch.set(doc(db, COL.tiposVehiculo, id), item);
+      }
+      await batch.commit();
+      return remaining.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+    }
+
+    const docId = sanitizeDocId(targetIdOrName);
+    await deleteDoc(doc(db, COL.tiposVehiculo, docId));
+    return existingTipos
+      .filter((t) => t.id !== docId)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COL.tiposVehiculo}/${targetIdOrName}`);
+  }
+}
+
+// ============================================================================
+// HISTORIAL CHOFER <-> VEHÍCULO
+// ============================================================================
+
+export async function saveHistorialChoferVehiculoDb(
+  entry: Omit<HistorialChoferVehiculoRecord, 'id' | 'registradoEn'> & {
+    id?: string;
+    registradoEn?: string;
+  }
+): Promise<HistorialChoferVehiculoRecord> {
+  const isCreate = !entry.id;
+  const id = isCreate ? createUuid() : sanitizeDocId(entry.id as string);
+  const payload: HistorialChoferVehiculoRecord = {
+    id,
+    vehiculoId: sanitizeDocId(entry.vehiculoId),
+    vehiculoMatriculaSnapshot: clampStr(entry.vehiculoMatriculaSnapshot, 40),
+    choferId: sanitizeDocId(entry.choferId),
+    choferNombreSnapshot: clampStr(entry.choferNombreSnapshot, 160),
+    fechaInicio: clampStr(entry.fechaInicio, 20),
+    fechaBaja: clampOptStr(entry.fechaBaja, 20),
+    motivo: clampStr(entry.motivo, 300),
+    registradoEn: clampStr(entry.registradoEn ?? new Date().toISOString(), 64),
+  };
+
+  try {
+    await setDoc(doc(db, COL.historialChoferVehiculo, id), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.historialChoferVehiculo}/${id}`
+    );
+  }
+}
+
+export async function closeOpenHistoryForVehicleDb(
+  vehiculoId: string,
+  fechaBaja: string,
+  motivo?: string
+): Promise<string[]> {
+  const safeVehicleId = sanitizeDocId(vehiculoId);
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, COL.historialChoferVehiculo),
+        where('vehiculoId', '==', safeVehicleId),
+        limit(200)
+      )
+    );
+    const openDocs = snap.docs.filter((d) => !d.data().fechaBaja);
+    if (openDocs.length === 0) return [];
+
+    const batch = writeBatch(db);
+    const closedIds: string[] = [];
+    for (const d of openDocs) {
+      closedIds.push(d.id);
+      const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
+      if (motivo) patch.motivo = clampStr(motivo, 300);
+      batch.update(d.ref, patch);
+    }
+    await batch.commit();
+    return closedIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, COL.historialChoferVehiculo);
+  }
+}
+
+export async function closeOpenHistoryForDriverDb(
+  choferId: string,
+  fechaBaja: string,
+  motivo?: string
+): Promise<string[]> {
+  const safeDriverId = sanitizeDocId(choferId);
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, COL.historialChoferVehiculo),
+        where('choferId', '==', safeDriverId),
+        limit(200)
+      )
+    );
+    const openDocs = snap.docs.filter((d) => !d.data().fechaBaja);
+    if (openDocs.length === 0) return [];
+
+    const batch = writeBatch(db);
+    const closedIds: string[] = [];
+    for (const d of openDocs) {
+      closedIds.push(d.id);
+      const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
+      if (motivo) patch.motivo = clampStr(motivo, 300);
+      batch.update(d.ref, patch);
+    }
+    await batch.commit();
+    return closedIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, COL.historialChoferVehiculo);
+  }
+}

@@ -41,16 +41,32 @@ export function DistribucionesJsonImportModal({
     onClose();
   };
 
+  const MAX_JSON_BYTES = 5 * 1024 * 1024;
+
   const analyzeJson = (text: string) => {
     setRawText(text);
     setParseError(null);
     setPreview(null);
     if (!text.trim()) return;
 
+    if (text.length > MAX_JSON_BYTES) {
+      setParseError('El archivo JSON excede el tamaño máximo permitido (5 MB).');
+      return;
+    }
+
     try {
-      const parsed = JSON.parse(text) as DistribucionesImportJsonPayload;
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        setParseError('El respaldo JSON debe ser un objeto con la propiedad "sheets".');
+        return;
+      }
+      const maybeSheets = (parsed as { sheets?: unknown }).sheets;
+      if (!maybeSheets || typeof maybeSheets !== 'object' || Array.isArray(maybeSheets)) {
+        setParseError('Falta el objeto "sheets" requerido (Planes, Asignaciones, Distribuciones).');
+        return;
+      }
       const result = previewDistribucionesJsonImport({
-        payload: parsed,
+        payload: parsed as DistribucionesImportJsonPayload,
         currentState,
         catalogs,
         importedBy: currentUserLabel,
@@ -63,6 +79,10 @@ export function DistribucionesJsonImportModal({
 
   const handleFileUpload = (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_JSON_BYTES) {
+      setParseError('El archivo seleccionado excede el tamaño máximo permitido (5 MB).');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       analyzeJson(String(reader.result ?? ''));

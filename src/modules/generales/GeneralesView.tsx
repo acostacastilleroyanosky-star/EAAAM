@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Building2,
   CheckCircle2,
   CreditCard,
@@ -11,12 +12,17 @@ import {
   Truck,
   Upload,
   Users,
+  Wallet,
   Zap,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { useAppData } from '../../context/AppDataContext';
 import {
+  addTipoVehiculoDb,
+  closeOpenHistoryForDriverDb,
+  closeOpenHistoryForVehicleDb,
+  compareHistorialChoferVehiculo,
   compareServiciosElectricos,
   compareVehiculosByMatricula,
   createCombustibleDb,
@@ -27,11 +33,13 @@ import {
   deleteFincimexDb,
   deleteServicioElectricoDb,
   deleteTarjetaDb,
+  deleteTipoVehiculoDb,
   deleteVehiculoDb,
   saveActividadDb,
   saveAreaDb,
   saveChoferDb,
   saveFincimexDb,
+  saveHistorialChoferVehiculoDb,
   saveServicioElectricoDb,
   saveTarjetaDb,
   saveVehiculoDb,
@@ -40,25 +48,30 @@ import {
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { TableColumn } from '../../types/domain';
-import type {
-  ActividadEstado,
-  ActividadRecord,
-  AreaRecord,
-  AnyGeneralesRecord,
-  ChoferRecord,
-  CombustibleEstado,
-  CombustibleRecord,
-  CuentaFincimexEstado,
-  CuentaFincimexRecord,
-  GeneralesCatalogState,
-  GeneralesSectionId,
-  ServicioElectricoRecord,
-  TarifaElectrica,
-  TarjetaCombustibleRecord,
-  TarjetaEstado,
-  TipoConsumidorElectrico,
-  VehiculoEstado,
-  VehiculoRecord,
+import {
+  CHOFER_CAJA_ID,
+  CHOFER_CAJA_LABEL,
+  formatChoferLabel,
+  isCajaChoferId,
+  isChoferDeBaja,
+  type ActividadEstado,
+  type ActividadRecord,
+  type AreaRecord,
+  type AnyGeneralesRecord,
+  type ChoferRecord,
+  type CombustibleEstado,
+  type CombustibleRecord,
+  type CuentaFincimexEstado,
+  type CuentaFincimexRecord,
+  type GeneralesCatalogState,
+  type GeneralesSectionId,
+  type ServicioElectricoRecord,
+  type TarifaElectrica,
+  type TarjetaCombustibleRecord,
+  type TarjetaEstado,
+  type TipoConsumidorElectrico,
+  type VehiculoEstado,
+  type VehiculoRecord,
 } from '../../types/generales';
 import type { SubmoduleId } from '../../types/navigation';
 import { CatalogDetailModal } from './components/CatalogDetailModal';
@@ -66,6 +79,7 @@ import { CatalogFormModal } from './components/CatalogFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { PadronImportModal } from './components/PadronImportModal';
 import { formatMoney as formatCurrency, formatNumber } from '../../utils/numberFormat';
+import { escapeCsvCell } from '../../utils/exportSanitize';
 
 const GENERALES_TABS: { id: GeneralesSectionId; label: string; description: string }[] = [
   {
@@ -211,6 +225,19 @@ export function GeneralesView({
     [catalogs.choferes]
   );
 
+  const [assigningCajaId, setAssigningCajaId] = useState<string | null>(null);
+
+  const vehiculosPendientesPorBaja = useMemo(() => {
+    return catalogs.vehiculos
+      .map((vehiculo) => {
+        if (!vehiculo.choferId || isCajaChoferId(vehiculo.choferId)) return null;
+        const chofer = driverById.get(vehiculo.choferId);
+        if (!chofer || !isChoferDeBaja(chofer)) return null;
+        return { vehiculo, chofer };
+      })
+      .filter((item): item is { vehiculo: VehiculoRecord; chofer: ChoferRecord } => item !== null);
+  }, [catalogs.vehiculos, driverById]);
+
   const uniqueVehicleAreas = useMemo(() => {
     const fromAreas = catalogs.areas.map((a) => a.nombre);
     const fromVehicles = catalogs.vehiculos.map((v) => v.area);
@@ -340,7 +367,8 @@ export function GeneralesView({
       const rows: GeneralesRow[] = catalogs.vehiculos
         .filter((v) => areaFilter === 'todos' || v.area === areaFilter)
         .map((v, idx) => {
-          const driver = v.choferId ? driverById.get(v.choferId) : undefined;
+          const driver = v.choferId && !isCajaChoferId(v.choferId) ? driverById.get(v.choferId) : undefined;
+          const driverDeBaja = Boolean(driver && isChoferDeBaja(driver));
           return {
             id: v.id,
             _rawIndex: idx,
@@ -348,7 +376,10 @@ export function GeneralesView({
             marcaModelo: [v.marca, v.modelo].filter(Boolean).join(' ') || '—',
             tipoVehiculo: v.tipoVehiculo,
             area: v.area || '—',
-            choferNombre: driver?.nombreApellidos ?? 'Sin asignar',
+            choferNombre: formatChoferLabel(v.choferId, driverById, 'Sin asignar'),
+            choferIdRaw: v.choferId ?? '',
+            choferDeBaja: driverDeBaja ? 'si' : 'no',
+            choferFechaBaja: driver?.fechaBaja ?? '',
             capacidadTanque: v.capacidadTanque,
             indiceConsumoKm: v.indiceConsumoKm,
             indiceConsumoHoras: v.indiceConsumoHoras,
@@ -376,28 +407,37 @@ export function GeneralesView({
     if (currentTab === 'choferes') {
       const columns: TableColumn[] = [
         { key: 'nombreApellidos', label: 'Nombre y apellidos', sortable: true },
+        { key: 'estadoLaboral', label: 'Estado', sortable: true },
+        { key: 'fechaInicio', label: 'Fecha inicio', mono: true, sortable: true, sortType: 'date' },
+        { key: 'fechaBaja', label: 'Fecha baja', mono: true, sortable: true, sortType: 'date' },
         { key: 'carneIdentidad', label: 'Carné identidad', mono: true, sortable: true },
         { key: 'numeroLicencia', label: 'Licencia', mono: true, sortable: true },
         { key: 'telefono', label: 'Teléfono', mono: true },
         { key: 'asignacionLabel', label: 'Vehículo asignado', sortable: true },
-        { key: 'observaciones', label: 'Observaciones' },
       ];
 
       const rows: GeneralesRow[] = catalogs.choferes.map((c, idx) => {
         const assigned = catalogs.vehiculos.filter((v) => v.choferId === c.id);
+        const baja = isChoferDeBaja(c);
         return {
           id: c.id,
           _rawIndex: idx,
           nombreApellidos: c.nombreApellidos,
+          estadoLaboral: baja ? 'Baja' : 'Activo',
+          fechaInicio: c.fechaInicio || '—',
+          fechaBaja: c.fechaBaja || '—',
           carneIdentidad: c.carneIdentidad || '—',
           numeroLicencia: c.numeroLicencia || '—',
           telefono: c.telefono || '—',
-          asignacionEstado: assigned.length > 0 ? 'Asignado' : 'Disponible',
+          asignacionEstado: baja ? 'Baja' : assigned.length > 0 ? 'Asignado' : 'Disponible',
           asignacionLabel:
             assigned.length > 0
               ? assigned.map((v) => v.matricula).join(', ')
-              : 'Disponible',
+              : baja
+                ? 'Sin asignar'
+                : 'Disponible',
           observaciones: c.observaciones || '—',
+          choferDeBaja: baja ? 'si' : 'no',
         };
       });
 
@@ -405,9 +445,9 @@ export function GeneralesView({
         entityLabel: 'Chofer',
         primaryActionLabel: 'Nuevo Chofer',
         searchPlaceholder: 'Buscar por nombre, carné, licencia o teléfono...',
-        filterLabel: 'Asignación',
+        filterLabel: 'Situación',
         filterKey: 'asignacionEstado',
-        filterOptions: ['Asignado', 'Disponible'],
+        filterOptions: ['Asignado', 'Disponible', 'Baja'],
         columns,
         rows,
       };
@@ -593,6 +633,87 @@ export function GeneralesView({
     return list.find((item) => item.id === row.id) ?? null;
   };
 
+  const handleAddTipoVehiculo = async (nombre: string) => {
+    try {
+      const nextTipos = await addTipoVehiculoDb(nombre, catalogs.tipos_vehiculo);
+      setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
+      onNotify(
+        'Tipo de vehículo agregado',
+        `Se añadió "${nombre}" a la lista de tipos de vehículo.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al agregar tipo',
+        formatReadableFirebaseError(err, 'No se pudo guardar el tipo de vehículo.'),
+        'error'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteTipoVehiculo = async (idOrName: string, nombre: string) => {
+    try {
+      const nextTipos = await deleteTipoVehiculoDb(idOrName, catalogs.tipos_vehiculo);
+      setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
+      onNotify(
+        'Tipo de vehículo eliminado',
+        `Se eliminó "${nombre}" de la lista disponible.`,
+        'info'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al eliminar tipo',
+        formatReadableFirebaseError(err, 'No se pudo eliminar el tipo de vehículo.'),
+        'error'
+      );
+      throw err;
+    }
+  };
+
+  const handleAssignVehicleToCaja = async (vehiculo: VehiculoRecord, choferBaja: ChoferRecord) => {
+    setAssigningCajaId(vehiculo.id);
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const updated = await saveVehiculoDb({ ...vehiculo, choferId: CHOFER_CAJA_ID }, false);
+      const closedIds = await closeOpenHistoryForVehicleDb(vehiculo.id, choferBaja.fechaBaja || todayIso);
+      const createdEntry = await saveHistorialChoferVehiculoDb({
+        vehiculoId: vehiculo.id,
+        vehiculoMatriculaSnapshot: vehiculo.matricula,
+        choferId: CHOFER_CAJA_ID,
+        choferNombreSnapshot: CHOFER_CAJA_LABEL,
+        fechaInicio: todayIso,
+        fechaBaja: null,
+        motivo: `Pasado a Caja tras baja de ${choferBaja.nombreApellidos}`,
+      });
+      setCatalogs((prev) => ({
+        ...prev,
+        vehiculos: prev.vehiculos
+          .map((v) => (v.id === updated.id ? updated : v))
+          .sort(compareVehiculosByMatricula),
+        historial_chofer_vehiculo: [
+          createdEntry,
+          ...prev.historial_chofer_vehiculo.map((h) =>
+            closedIds.includes(h.id) ? { ...h, fechaBaja: choferBaja.fechaBaja || todayIso } : h
+          ),
+        ].sort(compareHistorialChoferVehiculo),
+      }));
+      onNotify(
+        'Vehículo asignado a Caja',
+        `${vehiculo.matricula} quedó bajo responsabilidad de Caja y se registró en el historial.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al actualizar vehículo',
+        formatReadableFirebaseError(err, 'No se pudo pasar el vehículo a Caja.'),
+        'error'
+      );
+    } finally {
+      setAssigningCajaId(null);
+    }
+  };
+
   // Guardado de formularios (Crear / Editar) con persistencia en Firebase Firestore y preservación de historial
   const handleFormSubmit = async (payload: Record<string, unknown>) => {
     const isCreate = formState.mode === 'create';
@@ -639,6 +760,9 @@ export function GeneralesView({
             : prev.fincimex.map((f) => (f.id === saved.id ? saved : f)),
         }));
       } else if (currentTab === 'vehiculos') {
+        const prevVehiculo = !isCreate ? (formState.record as VehiculoRecord | null) : null;
+        const prevChoferId = prevVehiculo?.choferId ?? null;
+        const nextChoferId = (payload.choferId as string | null) ?? null;
         const saved = await saveVehiculoDb(
           {
             id: isCreate ? undefined : editingId,
@@ -647,7 +771,7 @@ export function GeneralesView({
             modelo: payload.modelo as string,
             tipoVehiculo: payload.tipoVehiculo as string,
             area: payload.area as string,
-            choferId: (payload.choferId as string | null) ?? null,
+            choferId: nextChoferId,
             capacidadTanque: payload.capacidadTanque as number,
             indiceConsumoKm: payload.indiceConsumoKm as number,
             indiceConsumoHoras: payload.indiceConsumoHoras as number,
@@ -655,14 +779,56 @@ export function GeneralesView({
           },
           isCreate
         );
-        setCatalogs((prev) => ({
-          ...prev,
-          vehiculos: (isCreate
-            ? [...prev.vehiculos, saved]
-            : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v))
-          ).sort(compareVehiculosByMatricula),
-        }));
+
+        const todayIso = new Date().toISOString().slice(0, 10);
+        let closedIds: string[] = [];
+        let createdHistoryEntry = null as GeneralesCatalogState['historial_chofer_vehiculo'][number] | null;
+
+        if (prevChoferId !== nextChoferId) {
+          if (!isCreate && prevChoferId) {
+            closedIds = await closeOpenHistoryForVehicleDb(saved.id, todayIso);
+          }
+          if (nextChoferId) {
+            const nextNombre = isCajaChoferId(nextChoferId)
+              ? CHOFER_CAJA_LABEL
+              : driverById.get(nextChoferId)?.nombreApellidos ?? 'Chofer';
+            const motivo = isCajaChoferId(nextChoferId)
+              ? 'Asignado a Caja'
+              : isCreate
+                ? 'Asignación inicial'
+                : 'Reasignación de chofer';
+            createdHistoryEntry = await saveHistorialChoferVehiculoDb({
+              vehiculoId: saved.id,
+              vehiculoMatriculaSnapshot: saved.matricula,
+              choferId: nextChoferId,
+              choferNombreSnapshot: nextNombre,
+              fechaInicio: todayIso,
+              fechaBaja: null,
+              motivo,
+            });
+          }
+        }
+
+        setCatalogs((prev) => {
+          const nextHistory = [
+            ...(createdHistoryEntry ? [createdHistoryEntry] : []),
+            ...prev.historial_chofer_vehiculo.map((h) =>
+              closedIds.includes(h.id) ? { ...h, fechaBaja: todayIso } : h
+            ),
+          ].sort(compareHistorialChoferVehiculo);
+          return {
+            ...prev,
+            vehiculos: (isCreate
+              ? [...prev.vehiculos, saved]
+              : prev.vehiculos.map((v) => (v.id === saved.id ? saved : v))
+            ).sort(compareVehiculosByMatricula),
+            historial_chofer_vehiculo: nextHistory,
+          };
+        });
       } else if (currentTab === 'choferes') {
+        const prevChofer = !isCreate ? (formState.record as ChoferRecord | null) : null;
+        const prevFechaBaja = (prevChofer?.fechaBaja ?? '').trim();
+        const nextFechaBaja = ((payload.fechaBaja as string) ?? '').trim();
         const saved = await saveChoferDb(
           {
             id: isCreate ? undefined : editingId,
@@ -671,15 +837,49 @@ export function GeneralesView({
             numeroLicencia: payload.numeroLicencia as string,
             telefono: payload.telefono as string,
             observaciones: payload.observaciones as string,
+            fechaInicio: (payload.fechaInicio as string) ?? '',
+            fechaBaja: nextFechaBaja,
           },
           isCreate
         );
+
+        let closedIds: string[] = [];
+        if (!isCreate && nextFechaBaja && nextFechaBaja !== prevFechaBaja) {
+          closedIds = await closeOpenHistoryForDriverDb(
+            saved.id,
+            nextFechaBaja,
+            'Baja del chofer'
+          );
+        }
+
         setCatalogs((prev) => ({
           ...prev,
-          choferes: isCreate
-            ? [saved, ...prev.choferes]
-            : prev.choferes.map((c) => (c.id === saved.id ? saved : c)),
+          choferes: (isCreate
+            ? [...prev.choferes, saved]
+            : prev.choferes.map((c) => (c.id === saved.id ? saved : c))
+          ).sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
+          historial_chofer_vehiculo:
+            closedIds.length > 0
+              ? prev.historial_chofer_vehiculo.map((h) =>
+                  closedIds.includes(h.id)
+                    ? { ...h, fechaBaja: nextFechaBaja, motivo: 'Baja del chofer' }
+                    : h
+                )
+              : prev.historial_chofer_vehiculo,
         }));
+
+        if (!isCreate && nextFechaBaja && !prevFechaBaja) {
+          const affected = catalogs.vehiculos.filter((v) => v.choferId === saved.id);
+          if (affected.length > 0) {
+            onNotify(
+              'Vehículo pendiente de asignación',
+              `${saved.nombreApellidos} fue dado de baja. Reasigna un nuevo chofer o pon en Caja: ${affected
+                .map((v) => v.matricula)
+                .join(', ')}.`,
+              'warning'
+            );
+          }
+        }
       } else if (currentTab === 'servicios_electricos') {
         const saved = await saveServicioElectricoDb(
           {
@@ -983,10 +1183,10 @@ export function GeneralesView({
       return;
     }
 
-    const headers = sectionConfig.columns.map((c) => `"${c.label.replace(/"/g, '""')}"`).join(',');
+    const headers = sectionConfig.columns.map((c) => escapeCsvCell(c.label)).join(',');
     const lines = sectionConfig.rows.map((row) =>
       sectionConfig.columns
-        .map((c) => `"${String(row[c.key] ?? '').replace(/"/g, '""')}"`)
+        .map((c) => escapeCsvCell(String(row[c.key] ?? '')))
         .join(',')
     );
     const csvContent = `\uFEFF${[headers, ...lines].join('\n')}`;
@@ -1044,32 +1244,60 @@ export function GeneralesView({
     if (currentTab === 'vehiculos') {
       const total = catalogs.vehiculos.length;
       const activos = catalogs.vehiculos.filter((v) => v.estado === 'Activo').length;
-      const inmovilizados = catalogs.vehiculos.filter((v) => v.estado !== 'Activo').length;
+      const enCaja = catalogs.vehiculos.filter((v) => isCajaChoferId(v.choferId)).length;
       const conChofer = catalogs.vehiculos.filter((v) => v.choferId !== null).length;
 
       return (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard title="Parque automotor" value={String(total)} meta="Vehículos registrados" icon={Truck} />
           <KpiCard title="Vehículos activos" value={String(activos)} meta="Aptos para servicio" icon={CheckCircle2} />
-          <KpiCard title="Mantenimiento / Baja" value={String(inmovilizados)} meta="Paralizados o en revisión" icon={History} />
-          <KpiCard title="Con chofer asignado" value={String(conChofer)} meta="Vínculo vehículo-chofer" icon={Users} />
+          <KpiCard
+            title="En Caja"
+            value={String(enCaja)}
+            meta="Bajo custodia de la cajera"
+            icon={Wallet}
+          />
+          <KpiCard
+            title="Con responsable"
+            value={String(conChofer)}
+            meta={
+              vehiculosPendientesPorBaja.length > 0
+                ? `${vehiculosPendientesPorBaja.length} pendiente(s) por baja`
+                : 'Chofer o Caja asignado'
+            }
+            icon={Users}
+          />
         </div>
       );
     }
 
     if (currentTab === 'choferes') {
       const total = catalogs.choferes.length;
+      const deBaja = catalogs.choferes.filter((c) => isChoferDeBaja(c)).length;
       const assignedIds = new Set(
-        catalogs.vehiculos.map((v) => v.choferId).filter((id): id is string => Boolean(id))
+        catalogs.vehiculos
+          .map((v) => v.choferId)
+          .filter((id): id is string => Boolean(id) && !isCajaChoferId(id))
       );
-      const asignados = catalogs.choferes.filter((c) => assignedIds.has(c.id)).length;
-      const disponibles = total - asignados;
+      const activos = catalogs.choferes.filter((c) => !isChoferDeBaja(c));
+      const asignados = activos.filter((c) => assignedIds.has(c.id)).length;
+      const disponibles = activos.length - asignados;
 
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <KpiCard title="Total de choferes" value={String(total)} meta="Plantilla registrada" icon={Users} />
-          <KpiCard title="Asignados a vehículo" value={String(asignados)} meta="Con unidad habitual" icon={Truck} />
-          <KpiCard title="Disponibles" value={String(disponibles)} meta="Sin vehículo fijo asignado" icon={CheckCircle2} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard title="Total de choferes" value={String(total)} meta="Plantilla e historial" icon={Users} />
+          <KpiCard title="Asignados a vehículo" value={String(asignados)} meta="Activos con unidad habitual" icon={Truck} />
+          <KpiCard title="Disponibles" value={String(disponibles)} meta="Activos sin vehículo fijo" icon={CheckCircle2} />
+          <KpiCard
+            title="De baja"
+            value={String(deBaja)}
+            meta={
+              vehiculosPendientesPorBaja.length > 0
+                ? `${vehiculosPendientesPorBaja.length} vehículo(s) pendiente(s)`
+                : 'Sin pendientes de reasignación'
+            }
+            icon={AlertTriangle}
+          />
         </div>
       );
     }
@@ -1320,6 +1548,71 @@ export function GeneralesView({
       {/* Indicadores de sección */}
       {renderSectionKpis()}
 
+      {/* Alerta de vehículos pendientes por baja de chofer */}
+      {(currentTab === 'vehiculos' || currentTab === 'choferes') &&
+        vehiculosPendientesPorBaja.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <div className="flex-1 space-y-2">
+                <div>
+                  <h2 className="text-xs font-semibold text-amber-900">
+                    {vehiculosPendientesPorBaja.length === 1
+                      ? '1 vehículo pendiente por asignación de chofer'
+                      : `${vehiculosPendientesPorBaja.length} vehículos pendientes por asignación de chofer`}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-amber-800">
+                    El chofer asignado tiene fecha de baja registrada. Asigna un nuevo chofer o pasa la unidad a Caja para cerrar el pendiente.
+                  </p>
+                </div>
+                <ul className="divide-y divide-amber-200/80 rounded-lg border border-amber-200 bg-white/80">
+                  {vehiculosPendientesPorBaja.map(({ vehiculo, chofer }) => (
+                    <li
+                      key={vehiculo.id}
+                      className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="text-xs">
+                        <span className="font-mono font-semibold text-slate-900">
+                          {vehiculo.matricula}
+                        </span>{' '}
+                        <span className="text-slate-600">
+                          {[vehiculo.marca, vehiculo.modelo].filter(Boolean).join(' ') || vehiculo.tipoVehiculo}
+                        </span>
+                        <span className="block text-[11px] text-amber-800 sm:inline sm:ml-2">
+                          · Chofer de baja: {chofer.nombreApellidos} ({chofer.fechaBaja})
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (currentTab !== 'vehiculos') onSelectSubmodule('vehiculos');
+                            setFormState({ open: true, mode: 'edit', record: vehiculo });
+                          }}
+                          className="rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#162B49]"
+                        >
+                          Asignar chofer
+                        </button>
+                        <button
+                          type="button"
+                          disabled={assigningCajaId === vehiculo.id}
+                          onClick={() => void handleAssignVehicleToCaja(vehiculo, chofer)}
+                          className="rounded-lg border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-200/70 disabled:opacity-50"
+                        >
+                          {assigningCajaId === vehiculo.id ? 'Guardando...' : 'Poner en Caja'}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* Tabla principal de la sección */}
       <DataTable<GeneralesRow>
         key={currentTab}
@@ -1380,10 +1673,56 @@ export function GeneralesView({
           if (colKey === 'estado') {
             return <span className={statusTextClass(String(value ?? ''))}>{value}</span>;
           }
+          if (colKey === 'estadoLaboral') {
+            const isBaja = String(value ?? '') === 'Baja';
+            return (
+              <span
+                className={
+                  isBaja
+                    ? 'font-semibold text-amber-700'
+                    : 'font-semibold text-emerald-700'
+                }
+              >
+                {String(value ?? 'Activo')}
+              </span>
+            );
+          }
+          if (colKey === 'choferNombre') {
+            const str = String(value ?? 'Sin asignar');
+            const isBaja = row.choferDeBaja === 'si';
+            const isCaja = String(row.choferIdRaw ?? '') === CHOFER_CAJA_ID;
+            if (isCaja) {
+              return <span className="font-medium text-[#1E3A5F]">{str}</span>;
+            }
+            if (isBaja) {
+              return (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-700">{str}</span>
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                    Pendiente · Baja
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <span className={str === 'Sin asignar' ? 'text-slate-400' : 'text-slate-800'}>
+                {str}
+              </span>
+            );
+          }
           if (colKey === 'asignacionLabel') {
             const str = String(value ?? 'Disponible');
+            const isBaja = row.choferDeBaja === 'si';
             return (
-              <span className={str === 'Disponible' ? 'text-slate-500' : 'font-mono font-medium text-slate-800'}>
+              <span
+                className={
+                  str === 'Disponible' || str === 'Sin asignar'
+                    ? 'text-slate-500'
+                    : isBaja
+                      ? 'font-mono font-semibold text-amber-800'
+                      : 'font-mono font-medium text-slate-800'
+                }
+              >
                 {str}
               </span>
             );
@@ -1435,6 +1774,8 @@ export function GeneralesView({
         catalogs={catalogs}
         onClose={() => setFormState({ open: false, mode: 'create', record: null })}
         onSubmit={handleFormSubmit}
+        onAddTipoVehiculo={handleAddTipoVehiculo}
+        onDeleteTipoVehiculo={handleDeleteTipoVehiculo}
       />
 
       {/* Modal de visualización de detalles y relaciones */}

@@ -8,7 +8,11 @@ import {
   validateCardMovementChange,
 } from '../../../services/combustibleEngine';
 import type { FuelMovementRecord, FuelOperationType } from '../../../types/combustible';
-import type { GeneralesCatalogState } from '../../../types/generales';
+import {
+  CHOFER_CAJA_ID,
+  CHOFER_CAJA_LABEL,
+  type GeneralesCatalogState,
+} from '../../../types/generales';
 import { formatMoney, formatNumber } from '../../../utils/numberFormat';
 
 interface MovementFormModalProps {
@@ -503,6 +507,7 @@ export function MovementFormModal({
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
               >
                 <option value="">Sin chofer asignado</option>
+                <option value={CHOFER_CAJA_ID}>{CHOFER_CAJA_LABEL}</option>
                 {catalogs.choferes.map((ch) => (
                   <option key={ch.id} value={ch.id}>
                     {ch.nombreApellidos}

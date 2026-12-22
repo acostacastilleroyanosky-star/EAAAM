@@ -29,6 +29,7 @@ import {
   BACKEND_STATUS,
   auth,
   formatReadableFirebaseError,
+  testConnection,
 } from './services/firebaseClient';
 import {
   PRESENCE_HEARTBEAT_MS,
@@ -132,6 +133,9 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setAuthUser(nextUser);
       setAuthLoading(false);
+      if (nextUser) {
+        void testConnection();
+      }
     });
     return unsubscribe;
   }, []);
@@ -176,10 +180,28 @@ export default function App() {
       (nextProfile) => {
         if (nextProfile) {
           setUserProfile(nextProfile);
+          setProfileError(null);
+        } else {
+          // Si el administrador eliminó el perfil mientras la sesión seguía abierta,
+          // revocar el acceso en la interfaz de forma inmediata.
+          setUserProfile(null);
+          setRolesList([]);
+          setVerifiedUid(null);
+          setProfileError(
+            'Tu perfil fue eliminado o revocado por el administrador. Inicia sesión nuevamente o solicita autorización.'
+          );
         }
       },
       (nextRoles) => {
         setRolesList(nextRoles);
+      },
+      (err) => {
+        setProfileError(
+          formatReadableFirebaseError(
+            err,
+            'No se pudo mantener verificada la autorización de tu sesión. Revisa tu conexión o vuelve a iniciar sesión.'
+          )
+        );
       }
     );
   }, [authUser, verifiedUid]);

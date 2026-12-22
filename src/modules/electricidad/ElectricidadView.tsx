@@ -26,6 +26,7 @@ import {
 } from '../../services/operativosRepository';
 import { compareServiciosElectricos } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { escapeCsvCell } from '../../utils/exportSanitize';
 import type { TableColumn } from '../../types/domain';
 import type {
   AutolecturaRecord,
@@ -88,8 +89,7 @@ interface ElectricidadViewProps {
 }
 
 function downloadExcelCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const escape = (cell: string | number) => `"${String(cell ?? '').replace(/"/g, '""')}"`;
-  const csv = `\uFEFF${[headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n')}`;
+  const csv = `\uFEFF${[headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join('\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

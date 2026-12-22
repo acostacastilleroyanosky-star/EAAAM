@@ -6,6 +6,7 @@ import type {
   GeneratorRecord,
 } from '../../../types/grupoElectrogeno';
 import { formatNumber } from '../../../utils/numberFormat';
+import { escapeHtmlExcelCell as escapeHtmlCell } from '../../../utils/exportSanitize';
 
 export interface Anexo1ExportParams {
   generator: GeneratorRecord;
@@ -33,13 +34,6 @@ export interface AcumulativoExportParams {
   summary: CumulativeSummaryResult;
 }
 
-function escapeHtmlCell(value: string | number | null | undefined): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function formatNumCell(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';

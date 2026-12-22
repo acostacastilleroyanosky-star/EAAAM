@@ -16,5 +16,7 @@ export function createInitialGeneralesDemoData(): GeneralesCatalogState {
     servicios_electricos: [],
     actividades: [],
     areas: [],
+    tipos_vehiculo: [],
+    historial_chofer_vehiculo: [],
   };
 }

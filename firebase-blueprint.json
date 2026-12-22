@@ -105,9 +105,38 @@
         "carneIdentidad": { "type": "string", "maxLength": 40 },
         "numeroLicencia": { "type": "string", "maxLength": 40 },
         "telefono": { "type": "string", "maxLength": 40 },
-        "observaciones": { "type": "string", "maxLength": 500 }
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "fechaInicio": { "type": "string", "maxLength": 20 },
+        "fechaBaja": { "type": "string", "maxLength": 20 }
       },
       "required": ["id", "nombreApellidos", "carneIdentidad", "numeroLicencia", "telefono", "observaciones"]
+    },
+    "TipoVehiculo": {
+      "title": "TipoVehiculo",
+      "description": "Catálogo configurable de tipos de vehículo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 80 }
+      },
+      "required": ["id", "nombre"]
+    },
+    "HistorialChoferVehiculo": {
+      "title": "HistorialChoferVehiculo",
+      "description": "Historial de asignación entre choferes (o Caja) y vehículos con fechas de inicio y baja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehiculoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehiculoMatriculaSnapshot": { "type": "string", "maxLength": 40 },
+        "choferId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "choferNombreSnapshot": { "type": "string", "maxLength": 160 },
+        "fechaInicio": { "type": "string", "maxLength": 20 },
+        "fechaBaja": { "type": "string", "maxLength": 20 },
+        "motivo": { "type": "string", "maxLength": 300 },
+        "registradoEn": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "vehiculoId", "vehiculoMatriculaSnapshot", "choferId", "choferNombreSnapshot", "fechaInicio", "motivo", "registradoEn"]
     },
     "Vehiculo": {
       "title": "Vehiculo",
@@ -585,6 +614,14 @@
     "/areas/{docId}": {
       "schema": { "$ref": "#/entities/Area" },
       "description": "Catálogo de áreas para la asignación de vehículos."
+    },
+    "/tipos_vehiculo/{docId}": {
+      "schema": { "$ref": "#/entities/TipoVehiculo" },
+      "description": "Catálogo configurable de tipos de vehículo."
+    },
+    "/historial_chofer_vehiculo/{docId}": {
+      "schema": { "$ref": "#/entities/HistorialChoferVehiculo" },
+      "description": "Historial de correspondencia entre choferes (o Caja) y vehículos."
     },
     "/movimientos_combustible/{docId}": {
       "schema": { "$ref": "#/entities/FuelMovement" },

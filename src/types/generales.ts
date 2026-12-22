@@ -47,6 +47,64 @@ export interface ChoferRecord {
   numeroLicencia: string;
   telefono: string;
   observaciones: string;
+  fechaInicio?: string;
+  fechaBaja?: string;
+}
+
+export const CHOFER_CAJA_ID = '__caja__';
+export const CHOFER_CAJA_LABEL = 'Caja';
+
+export function isCajaChoferId(choferId: string | null | undefined): boolean {
+  return choferId === CHOFER_CAJA_ID;
+}
+
+export function isChoferDeBaja(chofer: Pick<ChoferRecord, 'fechaBaja'> | null | undefined): boolean {
+  return Boolean(chofer && chofer.fechaBaja && chofer.fechaBaja.trim() !== '');
+}
+
+export function formatChoferLabel(
+  choferId: string | null | undefined,
+  driverById: Map<string, ChoferRecord>,
+  fallback = 'Sin asignar'
+): string {
+  if (!choferId) return fallback;
+  if (isCajaChoferId(choferId)) return CHOFER_CAJA_LABEL;
+  return driverById.get(choferId)?.nombreApellidos ?? fallback;
+}
+
+export const DEFAULT_VEHICLE_TYPES = [
+  'Camión cisterna',
+  'Camión autocargable',
+  'Camión limpia fosa',
+  'Camión volteo',
+  'Camión alta presión',
+  'Camioneta',
+  'Jeep',
+  'Auto ligero',
+  'Ómnibus / Brigada',
+  'Equipo pesado',
+  'Retroexcavadora',
+  'Generador eléctrico',
+  'Motobomba',
+  'Moto',
+  'Otro',
+] as const;
+
+export interface TipoVehiculoRecord {
+  id: string;
+  nombre: string;
+}
+
+export interface HistorialChoferVehiculoRecord {
+  id: string;
+  vehiculoId: string;
+  vehiculoMatriculaSnapshot: string;
+  choferId: string;
+  choferNombreSnapshot: string;
+  fechaInicio: string;
+  fechaBaja: string | null;
+  motivo: string;
+  registradoEn: string;
 }
 
 export interface VehiculoRecord {
@@ -139,6 +197,8 @@ export interface GeneralesCatalogState {
   combustible: CombustibleRecord[];
   actividades: ActividadRecord[];
   areas: AreaRecord[];
+  tipos_vehiculo: TipoVehiculoRecord[];
+  historial_chofer_vehiculo: HistorialChoferVehiculoRecord[];
 }
 
 export type AnyGeneralesRecord =
