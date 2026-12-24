@@ -682,6 +682,7 @@ export default function App() {
                   <CombustibleView
                     activeSubmodule={effectiveRoute.submoduleId}
                     readOnly={isCurrentModuleReadOnly}
+                    currentUserLabel={userSessionInfo.displayName}
                     activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('control_combustible', sub)}
                     onNotify={notify}

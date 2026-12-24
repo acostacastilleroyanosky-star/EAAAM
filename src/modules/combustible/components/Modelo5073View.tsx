@@ -1,6 +1,20 @@
-import { useMemo, useState } from 'react';
-import { Calendar, Download, Info, Printer } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Calendar, Download, Info, Loader2, Printer, Settings2, X } from 'lucide-react';
+import { formatReadableFirebaseError } from '../../../services/firebaseClient';
+import {
+  buildPeriodKey,
+  deleteModelo5073ConfigVersionDb,
+  resolveModelo5073ConfigForPeriod,
+  saveModelo5073ConfigVersionDb,
+  saveModelo5073EntregaDb,
+  subscribeModelo5073ConfigVersions,
+  subscribeModelo5073Entregas,
+  type Modelo5073ConfigVersionRecord,
+  type Modelo5073EntregaRecord,
+  type Modelo5073TipoCentro,
+} from '../../../services/modelo5073Repository';
 import { downloadSafeCsv } from '../../../utils/exportSanitize';
+import { Modelo5073ConfigModal } from './Modelo5073ConfigModal';
 import {
   MODELO_5073_COLUMNS,
   MODELO_5073_METADATA,
@@ -10,6 +24,8 @@ import {
 } from './modelo5073Config';
 
 interface Modelo5073ViewProps {
+  readOnly?: boolean;
+  currentUserLabel?: string;
   onNotify: (
     title: string,
     message: string,
@@ -17,13 +33,51 @@ interface Modelo5073ViewProps {
   ) => void;
 }
 
-export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
+export function Modelo5073View({
+  readOnly = false,
+  currentUserLabel = 'Usuario EAAAM',
+  onNotify,
+}: Modelo5073ViewProps) {
   const now = useMemo(() => new Date(), []);
   const currentYear = now.getFullYear();
   const [selectedYear, setSelectedYear] = useState<string>(String(currentYear));
   const [selectedMonth, setSelectedMonth] = useState<string>(
     String(now.getMonth() + 1).padStart(2, '0')
   );
+
+  const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
+  const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null);
+  const [savingEntrega, setSavingEntrega] = useState(false);
+
+  useEffect(() => {
+    const unsubConfig = subscribeModelo5073ConfigVersions(
+      (list) => setConfigVersions(list),
+      (err) => {
+        onNotify(
+          'Error al cargar configuración 5073',
+          formatReadableFirebaseError(err, 'No se pudo leer el historial de configuraciones.'),
+          'error'
+        );
+      }
+    );
+    const unsubEntregas = subscribeModelo5073Entregas(
+      (list) => setEntregas(list),
+      (err) => {
+        onNotify(
+          'Error al cargar fechas de entrega 5073',
+          formatReadableFirebaseError(err, 'No se pudieron leer las fechas de entrega.'),
+          'error'
+        );
+      }
+    );
+    return () => {
+      unsubConfig();
+      unsubEntregas();
+    };
+  }, [onNotify]);
 
   const yearOptions = useMemo(() => {
     const years: string[] = [];
@@ -41,6 +95,133 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
     [selectedMonth]
   );
 
+  const periodKey = buildPeriodKey(selectedYear, selectedMonth);
+
+  const currentEntrega = useMemo(
+    () => entregas.find((e) => e.id === periodKey) ?? null,
+    [entregas, periodKey]
+  );
+
+  const deliveryDate = currentEntrega?.fechaEntrega ?? '';
+
+  const deliveryParts = useMemo(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+      return { day: '', month: '', year: '' };
+    }
+    return {
+      year: deliveryDate.slice(0, 4),
+      month: deliveryDate.slice(5, 7),
+      day: deliveryDate.slice(8, 10),
+    };
+  }, [deliveryDate]);
+
+  // Resolver datos institucionales y firmantes SIN efecto retroactivo
+  const effectiveConfig = useMemo(
+    () =>
+      resolveModelo5073ConfigForPeriod(
+        configVersions,
+        Number(selectedYear),
+        Number(selectedMonth),
+        deliveryDate
+      ),
+    [configVersions, selectedYear, selectedMonth, deliveryDate]
+  );
+
+  const resolvedCentro =
+    effectiveConfig?.centroInformante || MODELO_5073_METADATA.centroInformante;
+  const resolvedCodigo =
+    effectiveConfig?.codigoCentroInformante || MODELO_5073_METADATA.codigoCentroInformante;
+  const resolvedTipo: Modelo5073TipoCentro = effectiveConfig?.tipoCentro ?? 'consumidor';
+  const resolvedSignatories: readonly string[] = [
+    effectiveConfig?.directorAreaEnergetica ?? '',
+    effectiveConfig?.directorEconomico ?? '',
+    effectiveConfig?.directorGeneral ?? '',
+  ];
+
+  const handleDeliveryDateChange = async (nextDate: string) => {
+    if (readOnly) return;
+    setSavingEntrega(true);
+    try {
+      await saveModelo5073EntregaDb({
+        year: Number(selectedYear),
+        month: Number(selectedMonth),
+        fechaEntrega: nextDate,
+        updatedBy: currentUserLabel,
+      });
+      onNotify(
+        nextDate ? 'Fecha de entrega guardada' : 'Fecha de entrega limpiada',
+        nextDate
+          ? `Se registró la entrega ${nextDate} para ${selectedMonthLabel} ${selectedYear}.`
+          : `Se quitó la fecha de entrega de ${selectedMonthLabel} ${selectedYear}.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al guardar fecha de entrega',
+        formatReadableFirebaseError(err, 'No se pudo actualizar la fecha en Firebase.'),
+        'error'
+      );
+    } finally {
+      setSavingEntrega(false);
+    }
+  };
+
+  const handleSaveConfigVersion = async (input: {
+    vigenteDesde: string;
+    centroInformante: string;
+    codigoCentroInformante: string;
+    tipoCentro: Modelo5073TipoCentro;
+    directorAreaEnergetica: string;
+    directorEconomico: string;
+    directorGeneral: string;
+  }) => {
+    if (readOnly) return;
+    setSavingConfig(true);
+    try {
+      const existing = configVersions.find((v) => v.vigenteDesde === input.vigenteDesde);
+      await saveModelo5073ConfigVersionDb({
+        id: existing?.id,
+        ...input,
+        updatedBy: currentUserLabel,
+      });
+      setConfigModalOpen(false);
+      onNotify(
+        'Configuración 5073 guardada',
+        `Los cambios aplican a partir del ${input.vigenteDesde} sin modificar períodos anteriores.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al guardar configuración',
+        formatReadableFirebaseError(err, 'No se pudo guardar en Firebase.'),
+        'error'
+      );
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleDeleteConfigVersion = async (id: string) => {
+    if (readOnly) return;
+    setDeletingVersionId(id);
+    try {
+      await deleteModelo5073ConfigVersionDb(id);
+      onNotify(
+        'Vigencia eliminada',
+        'Se eliminó el registro del historial de configuraciones del Modelo 5073-09.',
+        'info'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al eliminar vigencia',
+        formatReadableFirebaseError(err, 'No se pudo eliminar la vigencia seleccionada.'),
+        'error'
+      );
+    } finally {
+      setDeletingVersionId(null);
+    }
+  };
+
   const handleExportCsv = () => {
     const headers = [
       'Productos (A)',
@@ -49,7 +230,20 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
       ...MODELO_5073_COLUMNS.map((c) => `${c.num} - ${c.label}`),
     ];
 
-    const rows = MODELO_5073_ROWS.filter((r) => r.kind !== 'separator').map((row) => [
+    const metaRows: (string | number)[][] = [
+      ['Modelo', MODELO_5073_METADATA.codigoModelo, `${selectedMonthLabel} ${selectedYear}`],
+      ['Centro informante', resolvedCentro, resolvedCodigo],
+      ['Clasificación', resolvedTipo === 'servicentro' ? 'Servicentro' : 'Consumidor', ''],
+      ['Fecha de entrega', deliveryDate || 'Sin definir', ''],
+      [
+        'Directores',
+        `Energética: ${resolvedSignatories[0] || '—'}`,
+        `Económico: ${resolvedSignatories[1] || '—'} · General: ${resolvedSignatories[2] || '—'}`,
+      ],
+      [],
+    ];
+
+    const dataRows = MODELO_5073_ROWS.filter((r) => r.kind !== 'separator').map((row) => [
       row.producto,
       row.fila,
       row.um,
@@ -61,11 +255,11 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
     downloadSafeCsv(
       `eaaam_modelo_5073_${selectedYear}_${selectedMonth}.csv`,
       headers,
-      rows
+      [...metaRows, ...dataRows]
     );
     onNotify(
       'Plantilla CSV exportada',
-      `Se descargó la estructura vacía del Modelo 5073-09 correspondiente a ${selectedMonthLabel} ${selectedYear}.`,
+      `Se descargó el Modelo 5073-09 correspondiente a ${selectedMonthLabel} ${selectedYear}.`,
       'success'
     );
   };
@@ -73,7 +267,7 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
   return (
     <div className="space-y-4">
       {/* Barra de filtros y acciones */}
-      <div className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#0B4F8A]">
             <Calendar className="h-4 w-4" aria-hidden="true" />
@@ -122,12 +316,49 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
             </select>
           </div>
 
-          <span className="rounded-md border border-blue-100 bg-[#EAF3FC] px-2.5 py-1 text-[11px] font-medium text-[#0B4F8A]">
-            {MODELO_5073_METADATA.codigoModelo} · {selectedMonthLabel} {selectedYear}
-          </span>
+          <div className="flex items-center gap-1.5 border-l border-slate-200 pl-3">
+            <label
+              htmlFor="modelo-5073-entrega"
+              className="text-xs font-medium text-slate-600 whitespace-nowrap"
+            >
+              Fecha de entrega:
+            </label>
+            <input
+              id="modelo-5073-entrega"
+              type="date"
+              disabled={readOnly || savingEntrega}
+              value={deliveryDate}
+              onChange={(e) => void handleDeliveryDateChange(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+            />
+            {savingEntrega && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0B5CAD]" aria-hidden="true" />
+            )}
+            {!readOnly && deliveryDate && !savingEntrega && (
+              <button
+                type="button"
+                onClick={() => void handleDeliveryDateChange('')}
+                title="Limpiar fecha de entrega"
+                aria-label="Limpiar fecha de entrega"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setConfigModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B4F8A] transition-colors hover:bg-[#dcebfb]"
+            >
+              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Configurar modelo
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}
@@ -147,14 +378,24 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
         </div>
       </div>
 
-      {/* Nota informativa */}
+      {/* Nota de vigencia activa */}
       <div className="no-print flex items-start gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-4 py-2.5 text-xs text-[#0B4F8A]">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p>
-          Plantilla oficial <strong>{MODELO_5073_METADATA.codigoModelo}</strong> implementada
-          vacía para <strong>{selectedMonthLabel} {selectedYear}</strong>. Las celdas
-          sombreadas indican casillas no aplicables según el formato ONEI; los valores y
-          cálculos se conectarán cuando indiques el origen de cada fila y columna.
+          <strong>{MODELO_5073_METADATA.codigoModelo}</strong> ({selectedMonthLabel} {selectedYear}) ·{' '}
+          {effectiveConfig ? (
+            <>
+              Vigencia aplicada: desde{' '}
+              <span className="font-mono font-semibold">{effectiveConfig.vigenteDesde}</span>. Los
+              cambios futuros de directores o clasificación no alteran meses anteriores.
+            </>
+          ) : (
+            <>
+              Sin configuración guardada para este período; se muestran los datos base del
+              centro y las firmas vacías. Usa <strong>Configurar modelo</strong> para definirlos
+              por fecha de vigencia.
+            </>
+          )}
         </p>
       </div>
 
@@ -192,12 +433,14 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                 <div className="mt-1.5 flex items-center justify-center gap-3 text-[9px] font-medium">
                   <div className="inline-flex items-center gap-1.5">
                     <span className="inline-flex h-4 w-7 items-center justify-center border border-slate-900 text-[10px] font-bold">
-                      X
+                      {resolvedTipo === 'consumidor' ? 'X' : ''}
                     </span>
                     <span>Consumidor</span>
                   </div>
                   <div className="inline-flex items-center gap-1.5">
-                    <span className="inline-flex h-4 w-7 items-center justify-center border border-slate-900 text-[10px] font-bold" />
+                    <span className="inline-flex h-4 w-7 items-center justify-center border border-slate-900 text-[10px] font-bold">
+                      {resolvedTipo === 'servicentro' ? 'X' : ''}
+                    </span>
                     <span>Servicentro</span>
                   </div>
                 </div>
@@ -248,13 +491,13 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
               <div className="col-span-8 flex items-center gap-3 border-r border-slate-900 px-2.5 py-1.5">
                 <span className="font-bold">Centro informante:</span>
                 <span className="font-bold tracking-wide text-slate-900">
-                  {MODELO_5073_METADATA.centroInformante}
+                  {resolvedCentro}
                 </span>
               </div>
               <div className="col-span-4 flex items-center justify-between gap-2 px-2.5 py-1.5">
                 <span className="font-bold">Codigo centro informante:</span>
                 <span className="font-mono font-bold tracking-wide text-slate-900">
-                  {MODELO_5073_METADATA.codigoCentroInformante}
+                  {resolvedCodigo}
                 </span>
               </div>
             </div>
@@ -415,9 +658,7 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                     <th
                       key={c.num}
                       className={`border-b border-slate-900 py-0.5 ${
-                        idx < MODELO_5073_COLUMNS.length - 1
-                          ? 'border-r'
-                          : ''
+                        idx < MODELO_5073_COLUMNS.length - 1 ? 'border-r' : ''
                       }`}
                     >
                       {c.num}
@@ -471,16 +712,14 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                                 : undefined
                             }
                             className={`border-b border-slate-900 px-1 py-0.5 text-right font-mono tabular-nums ${
-                              idx < MODELO_5073_COLUMNS.length - 1
-                                ? 'border-r'
-                                : ''
+                              idx < MODELO_5073_COLUMNS.length - 1 ? 'border-r' : ''
                             } ${
                               isBlocked
                                 ? 'bg-slate-400/75 print:bg-slate-400'
                                 : 'bg-white'
                             }`}
                           >
-                            {/* Celda vacía hasta definir origen de datos */}
+                            {/* Celda vacía hasta definir origen de valores numéricos */}
                           </td>
                         );
                       })}
@@ -496,7 +735,7 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                 <p>{MODELO_5073_METADATA.certificacion}</p>
               </div>
 
-              {MODELO_5073_SIGNATORIES.map((cargo) => (
+              {MODELO_5073_SIGNATORIES.map((cargo, idx) => (
                 <div
                   key={cargo}
                   className="col-span-2 flex flex-col justify-between border-r border-slate-900"
@@ -507,7 +746,9 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                       Nombre y Apellidos:
                     </p>
                   </div>
-                  <div className="min-h-[24px] border-b border-slate-400/70 px-2 py-1" />
+                  <div className="flex min-h-[26px] items-center justify-center border-b border-slate-400/70 px-1.5 py-1 text-center text-[8.5px] font-semibold text-slate-900">
+                    {resolvedSignatories[idx] || ''}
+                  </div>
                   <div className="flex min-h-[28px] items-end px-2 pb-1.5 text-[8px]">
                     <span>Firma:</span>
                     <span className="ml-1 flex-1 border-b border-slate-700" />
@@ -521,16 +762,22 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
                   FECHA
                 </div>
                 <div className="grid flex-1 grid-cols-3 text-center">
-                  {(['DÍA', 'MES', 'AÑO'] as const).map((label, idx) => (
+                  {(
+                    [
+                      { label: 'DÍA', val: deliveryParts.day },
+                      { label: 'MES', val: deliveryParts.month },
+                      { label: 'AÑO', val: deliveryParts.year },
+                    ] as const
+                  ).map((cell, idx) => (
                     <div
-                      key={label}
+                      key={cell.label}
                       className={`flex flex-col ${idx < 2 ? 'border-r border-slate-900' : ''}`}
                     >
                       <div className="border-b border-slate-900 py-1 text-[8.5px] font-bold">
-                        {label}
+                        {cell.label}
                       </div>
-                      <div className="flex min-h-[36px] flex-1 items-center justify-center font-mono text-[10px] text-slate-800">
-                        {/* Fecha vacía en plantilla */}
+                      <div className="flex min-h-[36px] flex-1 items-center justify-center font-mono text-[10.5px] font-semibold text-slate-900">
+                        {cell.val}
                       </div>
                     </div>
                   ))}
@@ -540,6 +787,17 @@ export function Modelo5073View({ onNotify }: Modelo5073ViewProps) {
           </div>
         </div>
       </div>
+
+      <Modelo5073ConfigModal
+        open={configModalOpen}
+        versions={configVersions}
+        activeVersion={effectiveConfig}
+        saving={savingConfig}
+        deletingId={deletingVersionId}
+        onClose={() => setConfigModalOpen(false)}
+        onSave={handleSaveConfigVersion}
+        onDeleteVersion={handleDeleteConfigVersion}
+      />
     </div>
   );
 }

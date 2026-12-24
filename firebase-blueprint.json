@@ -573,6 +573,58 @@
         "updatedBy": { "type": "string", "maxLength": 150 }
       },
       "required": ["id", "generatorId", "year", "month", "combustibleCertificadoUne", "observaciones", "updatedAt", "updatedBy"]
+    },
+    "Modelo5073ConfigVersion": {
+      "title": "Modelo5073ConfigVersion",
+      "description": "Versión con fecha de vigencia de los datos institucionales y firmantes del Modelo 5073-09 (sin efecto retroactivo).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vigenteDesde": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "centroInformante": { "type": "string", "maxLength": 160 },
+        "codigoCentroInformante": { "type": "string", "maxLength": 64 },
+        "tipoCentro": { "type": "string", "enum": ["consumidor", "servicentro"] },
+        "directorAreaEnergetica": { "type": "string", "maxLength": 160 },
+        "directorEconomico": { "type": "string", "maxLength": 160 },
+        "directorGeneral": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "vigenteDesde", "centroInformante", "codigoCentroInformante", "tipoCentro", "directorAreaEnergetica", "directorEconomico", "directorGeneral", "updatedAt", "updatedBy"]
+    },
+    "Modelo5073Entrega": {
+      "title": "Modelo5073Entrega",
+      "description": "Fecha de entrega por período mensual (AAAA-MM) del Modelo 5073-09.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "fechaEntrega": { "type": "string", "maxLength": 10 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "fechaEntrega", "updatedAt", "updatedBy"]
+    },
+    "BoletaAsignacion": {
+      "title": "BoletaAsignacion",
+      "description": "Asignación de combustible por boleta con múltiples tipos de combustible y cálculo monetario según precio vigente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "numeroBoleta": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lineas": { "type": "array" },
+        "totalLitros": { "type": "number" },
+        "totalImporteCup": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "fecha", "year", "month", "numeroBoleta", "lineas", "totalLitros", "totalImporteCup", "createdAt", "createdBy", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -695,6 +747,18 @@
     "/gee_une_mensual/{docId}": {
       "schema": { "$ref": "#/entities/GeeUneMonthly" },
       "description": "Certificación mensual UNE de grupos electrógenos."
+    },
+    "/modelo_5073_config_versiones/{docId}": {
+      "schema": { "$ref": "#/entities/Modelo5073ConfigVersion" },
+      "description": "Versiones con fecha de vigencia para encabezado y firmantes del Modelo 5073-09."
+    },
+    "/modelo_5073_entregas/{docId}": {
+      "schema": { "$ref": "#/entities/Modelo5073Entrega" },
+      "description": "Fechas de entrega por mes/año del Modelo 5073-09."
+    },
+    "/distribuciones_boletas_asignacion/{docId}": {
+      "schema": { "$ref": "#/entities/BoletaAsignacion" },
+      "description": "Asignaciones de combustible por No. Boleta con desglose por tipo de combustible e importe según tarifa vigente."
     }
   }
 }

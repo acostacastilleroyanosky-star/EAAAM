@@ -92,6 +92,7 @@ interface MovementTableRow extends TableRowData {
 interface CombustibleViewProps {
   activeSubmodule: SubmoduleId | null;
   readOnly?: boolean;
+  currentUserLabel?: string;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -113,6 +114,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 export function CombustibleView({
   activeSubmodule,
   readOnly = false,
+  currentUserLabel = 'Usuario EAAAM',
   activeWriters = [],
   onSelectSubmodule,
   onNotify,
@@ -1901,7 +1903,13 @@ export function CombustibleView({
       {/* ==========================================================
           SECCIÓN 5: MODELO 5073-09 (ONEI)
          ========================================================== */}
-      {currentSub === 'modelo_5073' && <Modelo5073View onNotify={onNotify} />}
+      {currentSub === 'modelo_5073' && (
+        <Modelo5073View
+          readOnly={readOnly}
+          currentUserLabel={currentUserLabel}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* Modales de Movimientos */}
       <MovementFormModal

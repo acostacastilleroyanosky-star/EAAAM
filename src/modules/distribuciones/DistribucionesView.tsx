@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -60,7 +60,14 @@ import type {
 } from '../../types/distribuciones';
 import type { SubmoduleId } from '../../types/navigation';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
+import {
+  deleteBoletaAsignacionDb,
+  subscribeBoletasAsignacion,
+  upsertBoletaAsignacionDb,
+  type BoletaAsignacionRecord,
+} from '../../services/boletaAsignacionRepository';
 import { AssignmentFormModal } from './components/AssignmentFormModal';
+import { BoletaAssignmentModal } from './components/BoletaAssignmentModal';
 import { DailyDetailFormModal } from './components/DailyDetailFormModal';
 import { DistribucionesCharts } from './components/DistribucionesCharts';
 import { DistribucionesJsonImportModal } from './components/DistribucionesJsonImportModal';
@@ -209,6 +216,20 @@ export function DistribucionesView({
   const [planHistoryTarget, setPlanHistoryTarget] = useState<FuelPlanRecord | null>(null);
   const [deletePlanTarget, setDeletePlanTarget] = useState<FuelPlanRecord | null>(null);
 
+  const [boletas, setBoletas] = useState<BoletaAsignacionRecord[]>([]);
+  const [boletasLoading, setBoletasLoading] = useState(true);
+  const [boletasError, setBoletasError] = useState<string | null>(null);
+  const [boletaSearch, setBoletaSearch] = useState('');
+  const [boletaFuelFilter, setBoletaFuelFilter] = useState('todos');
+  const [boletaModal, setBoletaModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    record: BoletaAsignacionRecord | null;
+  }>({ open: false, mode: 'create', record: null });
+  const [deleteBoletaTarget, setDeleteBoletaTarget] =
+    useState<BoletaAsignacionRecord | null>(null);
+  const [showLegacyAssignments, setShowLegacyAssignments] = useState(false);
+
   const [asgModal, setAsgModal] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -233,16 +254,37 @@ export function DistribucionesView({
 
   const currentYear = new Date().getFullYear();
 
+  useEffect(() => {
+    setBoletasLoading(true);
+    setBoletasError(null);
+    const unsubscribe = subscribeBoletasAsignacion(
+      (list) => {
+        setBoletas(list);
+        setBoletasLoading(false);
+      },
+      (err) => {
+        setBoletasError(
+          formatReadableFirebaseError(err, 'No se pudieron cargar las asignaciones por boleta.')
+        );
+        setBoletasLoading(false);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
   const availableYears = useMemo(() => {
     const years = new Set<number>([currentYear, selectedYear]);
     plans.forEach((p) => years.add(p.year));
     distributions.forEach((d) => years.add(d.year));
+    boletas.forEach((b) => {
+      if (b.year > 1990) years.add(b.year);
+    });
     fuelMovements.forEach((m) => {
       const y = Number(m.fecha.slice(0, 4));
       if (y > 1990) years.add(y);
     });
     return Array.from(years).sort((a, b) => b - a);
-  }, [currentYear, selectedYear, plans, distributions, fuelMovements]);
+  }, [currentYear, selectedYear, plans, distributions, boletas, fuelMovements]);
 
   const activePeriodLabel =
     selectedMonth === 'all'
@@ -348,6 +390,60 @@ export function DistribucionesView({
     asgAreaFilter,
     asgSearch,
   ]);
+
+  const filteredBoletas = useMemo(() => {
+    const q = boletaSearch.trim().toLowerCase();
+    return boletas.filter((b) => {
+      if (b.year !== selectedYear) return false;
+      if (selectedMonth !== 'all' && b.month !== selectedMonth) return false;
+      if (
+        boletaFuelFilter !== 'todos' &&
+        !b.lineas.some((l) => l.combustibleId === boletaFuelFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const mesName = SPANISH_MONTHS[b.month - 1] ?? '';
+        const fuelsText = b.lineas.map((l) => l.combustibleNombre).join(' ');
+        const hay = `${b.numeroBoleta} ${b.fecha} ${mesName} ${fuelsText}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [boletas, selectedYear, selectedMonth, boletaFuelFilter, boletaSearch]);
+
+  const boletaTotals = useMemo(() => {
+    let litros = 0;
+    let cup = 0;
+    const byFuel = new Map<string, { nombre: string; litros: number; cup: number }>();
+
+    for (const b of filteredBoletas) {
+      for (const l of b.lineas) {
+        if (boletaFuelFilter !== 'todos' && l.combustibleId !== boletaFuelFilter) {
+          continue;
+        }
+        litros = round2(litros + l.cantidadLitros);
+        cup = round2(cup + l.importeCup);
+        const prev = byFuel.get(l.combustibleId);
+        if (prev) {
+          prev.litros = round2(prev.litros + l.cantidadLitros);
+          prev.cup = round2(prev.cup + l.importeCup);
+        } else {
+          byFuel.set(l.combustibleId, {
+            nombre: l.combustibleNombre,
+            litros: round2(l.cantidadLitros),
+            cup: round2(l.importeCup),
+          });
+        }
+      }
+    }
+
+    return {
+      litros,
+      cup,
+      byFuel: Array.from(byFuel.values()),
+    };
+  }, [filteredBoletas, boletaFuelFilter]);
 
   const dailyDocument = useMemo(
     () =>
@@ -642,6 +738,90 @@ export function DistribucionesView({
       'info'
     );
     setDeleteAsgTarget(null);
+  };
+
+  // Handlers CRUD Asignaciones por Boleta
+  const handleSaveBoleta = async (record: BoletaAsignacionRecord) => {
+    if (readOnly) return;
+    const isEdit = boletas.some((b) => b.id === record.id);
+    try {
+      const saved = await upsertBoletaAsignacionDb(record);
+      setBoletas((prev) => {
+        const next = isEdit
+          ? prev.map((b) => (b.id === saved.id ? saved : b))
+          : [saved, ...prev];
+        return [...next].sort((a, b) => {
+          const byDate = b.fecha.localeCompare(a.fecha);
+          return byDate !== 0 ? byDate : b.createdAt.localeCompare(a.createdAt);
+        });
+      });
+      setBoletaModal({ open: false, mode: 'create', record: null });
+      onNotify(
+        isEdit ? 'Asignación actualizada' : 'Asignación registrada',
+        `Boleta ${saved.numeroBoleta}: ${formatNumber(saved.totalLitros)} L (${formatMoney(saved.totalImporteCup)}).`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al guardar en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la asignación por boleta.'),
+        'error'
+      );
+    }
+  };
+
+  const handleConfirmDeleteBoleta = async () => {
+    if (readOnly || !deleteBoletaTarget) return;
+    try {
+      await deleteBoletaAsignacionDb(deleteBoletaTarget.id);
+      setBoletas((prev) => prev.filter((b) => b.id !== deleteBoletaTarget.id));
+      onNotify(
+        'Asignación eliminada',
+        `Se eliminó la boleta ${deleteBoletaTarget.numeroBoleta}.`,
+        'info'
+      );
+      setDeleteBoletaTarget(null);
+    } catch (err) {
+      onNotify(
+        'No se pudo eliminar en Firebase',
+        formatReadableFirebaseError(err, 'Error al eliminar la asignación por boleta.'),
+        'error'
+      );
+    }
+  };
+
+  const handleExportBoletasCsv = () => {
+    const rows: (string | number)[][] = [];
+    for (const b of filteredBoletas) {
+      const mesName = SPANISH_MONTHS[b.month - 1] ?? '';
+      for (const l of b.lineas) {
+        if (boletaFuelFilter !== 'todos' && l.combustibleId !== boletaFuelFilter) continue;
+        rows.push([
+          b.fecha,
+          mesName,
+          b.year,
+          b.numeroBoleta,
+          l.combustibleNombre,
+          l.cantidadLitros,
+          l.precioAplicado,
+          l.importeCup,
+        ]);
+      }
+    }
+    downloadExcelCsv(
+      `EAAAM_Asignaciones_Boletas_${selectedYear}.csv`,
+      [
+        'Fecha',
+        'Mes',
+        'Año',
+        'No. Boleta',
+        'Tipo de combustible',
+        'Cantidad asignada (L)',
+        'Precio vigente (CUP/L)',
+        'Importe equivalente (CUP)',
+      ],
+      rows
+    );
   };
 
   // Asegurar o crear cabecera de distribución del día
@@ -1706,49 +1886,47 @@ export function DistribucionesView({
       )}
 
       {/* ===================================================================== */}
-      {/* 3. ASIGNACIONES (`Control (Asignaciones)`)                            */}
+      {/* 3. ASIGNACIONES (Por No. Boleta y múltiples combustibles)             */}
       {/* ===================================================================== */}
       {currentTab === 'dist_asignaciones' && (
         <div className="space-y-4">
           {renderSharedPeriodBar(
-            !readOnly ? (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setAsgModal({ open: true, mode: 'create', record: null })}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+                onClick={handleExportBoletasCsv}
+                disabled={filteredBoletas.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nueva asignación
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Exportar CSV
               </button>
-            ) : undefined
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setBoletaModal({ open: true, mode: 'create', record: null })}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Nueva asignación
+                </button>
+              )}
+            </div>
           )}
 
-          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3">
             <input
               type="search"
-              value={asgSearch}
-              onChange={(e) => setAsgSearch(e.target.value)}
-              placeholder="Buscar por tarjeta, chapa o chofer..."
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800"
+              value={boletaSearch}
+              onChange={(e) => setBoletaSearch(e.target.value)}
+              placeholder="Buscar por No. Boleta, fecha, mes o combustible..."
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 sm:col-span-2 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
             />
             <select
-              aria-label="Filtrar por plan"
-              value={asgPlanFilter}
-              onChange={(e) => setAsgPlanFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-            >
-              <option value="todos">Todos los planes</option>
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.codigo} · {SPANISH_MONTHS[p.month - 1]} {p.year}
-                </option>
-              ))}
-            </select>
-            <select
               aria-label="Filtrar por combustible"
-              value={asgFuelFilter}
-              onChange={(e) => setAsgFuelFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+              value={boletaFuelFilter}
+              onChange={(e) => setBoletaFuelFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
             >
               <option value="todos">Todos los combustibles</option>
               {catalogs.combustible.map((c) => (
@@ -1757,93 +1935,93 @@ export function DistribucionesView({
                 </option>
               ))}
             </select>
-            <select
-              aria-label="Filtrar por área"
-              value={asgAreaFilter}
-              onChange={(e) => setAsgAreaFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-            >
-              <option value="todos">Todas las áreas</option>
-              {assignmentAreas.map((area) => (
-                <option key={area} value={area}>
-                  {area}
-                </option>
-              ))}
-            </select>
           </div>
+
+          {boletasError && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              <span>{boletasError}</span>
+            </div>
+          )}
 
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                    <th className="px-3 py-2.5">Plan</th>
-                    <th className="px-3 py-2.5">Tarjeta</th>
-                    <th className="px-3 py-2.5">Matrícula</th>
-                    <th className="px-3 py-2.5">Equipo</th>
-                    <th className="px-3 py-2.5">Responsable</th>
-                    <th className="px-3 py-2.5">Área</th>
-                    <th className="px-3 py-2.5">Combustible</th>
-                    <th className="px-3 py-2.5 text-right">Asignado (L)</th>
-                    <th className="px-3 py-2.5 text-right">Distribuido (L)</th>
-                    <th className="px-3 py-2.5 text-right">Saldo (L)</th>
-                    <th className="px-3 py-2.5 text-center">Estado</th>
-                    <th className="px-3 py-2.5 text-center">Acciones</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Fecha</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Mes</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">No. Boleta</th>
+                    <th className="px-3.5 py-2.5">Desglose de combustibles</th>
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Total (L)</th>
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Importe (CUP)</th>
+                    <th className="px-3.5 py-2.5 text-center whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredAssignmentMetrics.length === 0 ? (
+                  {boletasLoading ? (
                     <tr>
-                      <td colSpan={12} className="px-6 py-10 text-center text-xs text-slate-500">
-                        Sin asignaciones registradas para {activePeriodLabel}. Vincula tarjetas existentes en Generales a un plan aprobado.
+                      <td colSpan={7} className="px-6 py-10 text-center text-xs text-slate-500">
+                        Cargando asignaciones...
+                      </td>
+                    </tr>
+                  ) : filteredBoletas.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-10 text-center text-xs text-slate-500">
+                        Sin asignaciones registradas para {activePeriodLabel}. Pulsa{' '}
+                        <strong>Nueva asignación</strong> para registrar una boleta.
                       </td>
                     </tr>
                   ) : (
-                    filteredAssignmentMetrics.map((am) => {
-                      const hasWarning =
-                        !am.relation ||
-                        am.relation.hasMissingDriver ||
-                        am.relation.hasMissingVehicle ||
-                        am.relation.hasMissingFuel;
+                    filteredBoletas.map((bol) => {
+                      const visibleLines =
+                        boletaFuelFilter === 'todos'
+                          ? bol.lineas
+                          : bol.lineas.filter((l) => l.combustibleId === boletaFuelFilter);
+                      const rowLitros = round2(
+                        visibleLines.reduce((acc, l) => acc + l.cantidadLitros, 0)
+                      );
+                      const rowCup = round2(
+                        visibleLines.reduce((acc, l) => acc + l.importeCup, 0)
+                      );
                       return (
-                        <tr key={am.assignment.id} className="hover:bg-slate-50">
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
-                            {am.planCodigo}
+                        <tr key={bol.id} className="hover:bg-slate-50 align-top">
+                          <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {bol.fecha}
                           </td>
-                          <td className="px-3 py-2.5 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1">
-                              {am.numeroTarjeta}
-                              {hasWarning && (
-                                <span
-                                  title={
-                                    am.relation?.warnings.join(' ') ||
-                                    'Relación incompleta en Generales'
-                                  }
-                                  className="text-amber-600"
+                          <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
+                            {SPANISH_MONTHS[bol.month - 1] ?? '—'}
+                          </td>
+                          <td className="px-3.5 py-2.5 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
+                            {bol.numeroBoleta}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <div className="space-y-1">
+                              {visibleLines.map((l) => (
+                                <div
+                                  key={`${bol.id}-${l.combustibleId}`}
+                                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rounded border border-slate-100 bg-slate-50/80 px-2.5 py-1 text-[11px]"
                                 >
-                                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                                </span>
-                              )}
-                            </span>
+                                  <span className="font-medium text-slate-800">
+                                    {l.combustibleNombre}
+                                  </span>
+                                  <span className="font-mono tabular-nums text-slate-600">
+                                    {formatNumber(l.cantidadLitros)} L × {formatMoney(l.precioAplicado)}/L ={' '}
+                                    <strong className="text-slate-900">
+                                      {formatMoney(l.importeCup)}
+                                    </strong>
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
                           </td>
-                          <td className="px-3 py-2.5 font-mono whitespace-nowrap">{am.matricula}</td>
-                          <td className="px-3 py-2.5">{am.equipo}</td>
-                          <td className="px-3 py-2.5">{am.responsable}</td>
-                          <td className="px-3 py-2.5">{am.area}</td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">{am.combustibleNombre}</td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                            {formatNumber(am.asignadoLitros)}
+                          <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-800 whitespace-nowrap">
+                            {formatNumber(rowLitros)} L
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD]">
-                            {formatNumber(am.distribuidoLitros)}
+                          <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD] whitespace-nowrap">
+                            {formatMoney(rowCup)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                            {formatNumber(am.diferenciaLitros)}
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            {renderStatusBadge(am.executionStatus)}
-                          </td>
-                          <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                          <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
                             {readOnly ? (
                               <span className="text-[11px] text-slate-400">Lectura</span>
                             ) : (
@@ -1851,10 +2029,10 @@ export function DistribucionesView({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setAsgModal({
+                                    setBoletaModal({
                                       open: true,
                                       mode: 'edit',
-                                      record: am.assignment,
+                                      record: bol,
                                     })
                                   }
                                   title="Editar asignación"
@@ -1864,7 +2042,7 @@ export function DistribucionesView({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setDeleteAsgTarget(am.assignment)}
+                                  onClick={() => setDeleteBoletaTarget(bol)}
                                   title="Eliminar asignación"
                                   className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
                                 >
@@ -1878,9 +2056,176 @@ export function DistribucionesView({
                     })
                   )}
                 </tbody>
+                {filteredBoletas.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-slate-200 bg-[#EAF3FC]/60 text-xs font-semibold text-[#0B4F8A]">
+                      <td colSpan={4} className="px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span>
+                            Totales ({filteredBoletas.length}{' '}
+                            {filteredBoletas.length === 1 ? 'boleta' : 'boletas'})
+                          </span>
+                          {boletaTotals.byFuel.map((f) => (
+                            <span
+                              key={f.nombre}
+                              className="font-mono text-[11px] font-medium text-slate-700"
+                            >
+                              {f.nombre}: {formatNumber(f.litros)} L ({formatMoney(f.cup)})
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatNumber(boletaTotals.litros)} L
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatMoney(boletaTotals.cup)}
+                      </td>
+                      <td className="px-3.5 py-2.5" />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
+
+          {filteredAssignmentMetrics.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <button
+                type="button"
+                onClick={() => setShowLegacyAssignments((v) => !v)}
+                className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <span>
+                  Asignaciones anteriores por tarjeta ({filteredAssignmentMetrics.length} registro(s) de referencia)
+                </span>
+                <span className="text-[11px] text-[#0B5CAD]">
+                  {showLegacyAssignments ? 'Ocultar' : 'Mostrar'}
+                </span>
+              </button>
+              {showLegacyAssignments && (
+                <div className="border-t border-slate-200 p-3 space-y-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                    <input
+                      type="search"
+                      value={asgSearch}
+                      onChange={(e) => setAsgSearch(e.target.value)}
+                      placeholder="Buscar por tarjeta, chapa o chofer..."
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800"
+                    />
+                    <select
+                      aria-label="Filtrar por plan"
+                      value={asgPlanFilter}
+                      onChange={(e) => setAsgPlanFilter(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                    >
+                      <option value="todos">Todos los planes</option>
+                      {plans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.codigo} · {SPANISH_MONTHS[p.month - 1]} {p.year}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Filtrar por combustible anterior"
+                      value={asgFuelFilter}
+                      onChange={(e) => setAsgFuelFilter(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                    >
+                      <option value="todos">Todos los combustibles</option>
+                      {catalogs.combustible.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Filtrar por área"
+                      value={asgAreaFilter}
+                      onChange={(e) => setAsgAreaFilter(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                    >
+                      <option value="todos">Todas las áreas</option>
+                      {assignmentAreas.map((area) => (
+                        <option key={area} value={area}>
+                          {area}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                          <th className="px-3 py-2">Plan</th>
+                          <th className="px-3 py-2">Tarjeta</th>
+                          <th className="px-3 py-2">Matrícula</th>
+                          <th className="px-3 py-2">Responsable</th>
+                          <th className="px-3 py-2">Área</th>
+                          <th className="px-3 py-2">Combustible</th>
+                          <th className="px-3 py-2 text-right">Asignado (L)</th>
+                          <th className="px-3 py-2 text-right">Distribuido (L)</th>
+                          <th className="px-3 py-2 text-center">Estado</th>
+                          {!readOnly && <th className="px-3 py-2 text-center">Acciones</th>}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredAssignmentMetrics.map((am) => (
+                          <tr key={am.assignment.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 font-mono text-[11px]">{am.planCodigo}</td>
+                            <td className="px-3 py-2 font-mono font-semibold text-[#0B5CAD]">
+                              {am.numeroTarjeta}
+                            </td>
+                            <td className="px-3 py-2 font-mono">{am.matricula}</td>
+                            <td className="px-3 py-2">{am.responsable}</td>
+                            <td className="px-3 py-2">{am.area}</td>
+                            <td className="px-3 py-2">{am.combustibleNombre}</td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums">
+                              {formatNumber(am.asignadoLitros)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[#0B5CAD]">
+                              {formatNumber(am.distribuidoLitros)}
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              {renderStatusBadge(am.executionStatus)}
+                            </td>
+                            {!readOnly && (
+                              <td className="px-3 py-2 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAsgModal({
+                                        open: true,
+                                        mode: 'edit',
+                                        record: am.assignment,
+                                      })
+                                    }
+                                    title="Editar asignación por tarjeta"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteAsgTarget(am.assignment)}
+                                    title="Eliminar asignación por tarjeta"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -3043,6 +3388,17 @@ export function DistribucionesView({
         onSave={handleSavePlan}
       />
 
+      <BoletaAssignmentModal
+        open={boletaModal.open}
+        mode={boletaModal.mode}
+        initialRecord={boletaModal.record}
+        existingRecords={boletas}
+        combustibles={catalogs.combustible}
+        currentUserLabel={currentUserLabel}
+        onClose={() => setBoletaModal({ open: false, mode: 'create', record: null })}
+        onSave={handleSaveBoleta}
+      />
+
       <AssignmentFormModal
         open={asgModal.open}
         mode={asgModal.mode}
@@ -3316,6 +3672,43 @@ export function DistribucionesView({
       >
         <p className="text-xs text-slate-600">
           ¿Deseas eliminar el plan <strong>{deletePlanTarget?.codigo}</strong>? Si tiene asignaciones o distribuciones asociadas, se bloqueará para proteger la trazabilidad.
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteBoletaTarget)}
+        title="Confirmar eliminación de asignación"
+        subtitle={
+          deleteBoletaTarget
+            ? `No. Boleta ${deleteBoletaTarget.numeroBoleta} · ${deleteBoletaTarget.fecha}`
+            : undefined
+        }
+        onClose={() => setDeleteBoletaTarget(null)}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteBoletaTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDeleteBoleta}
+              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700"
+            >
+              Eliminar boleta
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-600">
+          ¿Confirmas eliminar la asignación con No. Boleta{' '}
+          <strong className="font-mono">{deleteBoletaTarget?.numeroBoleta}</strong> (
+          {formatNumber(deleteBoletaTarget?.totalLitros)} L /{' '}
+          {formatMoney(deleteBoletaTarget?.totalImporteCup)})?
         </p>
       </Modal>
 
