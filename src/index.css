@@ -114,6 +114,11 @@
     overflow: visible !important;
   }
 
+  .print-area * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .print-area table {
     font-size: 8px !important;
   }

@@ -50,17 +50,24 @@ import {
   MonthlyBehaviorChart,
 } from './components/CombustibleCharts';
 import { FincimexFormModal } from './components/FincimexFormModal';
+import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
 import { MovementFormModal } from './components/MovementFormModal';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
 
-type CombustibleSubId = 'movimientos' | 'submayor_tarjeta' | 'submayor_cuenta' | 'resumen';
+type CombustibleSubId =
+  | 'movimientos'
+  | 'submayor_tarjeta'
+  | 'submayor_cuenta'
+  | 'resumen'
+  | 'modelo_5073';
 
 const SUBTABS: { id: CombustibleSubId; label: string }[] = [
   { id: 'movimientos', label: 'Movimientos' },
   { id: 'submayor_tarjeta', label: 'Submayor de tarjetas' },
   { id: 'submayor_cuenta', label: 'Submayor de cuentas' },
   { id: 'resumen', label: 'Resumen de combustible' },
+  { id: 'modelo_5073', label: '5073' },
 ];
 
 const MONTHS_ES = [
@@ -1890,6 +1897,11 @@ export function CombustibleView({
           </div>
         </div>
       )}
+
+      {/* ==========================================================
+          SECCIÓN 5: MODELO 5073-09 (ONEI)
+         ========================================================== */}
+      {currentSub === 'modelo_5073' && <Modelo5073View onNotify={onNotify} />}
 
       {/* Modales de Movimientos */}
       <MovementFormModal

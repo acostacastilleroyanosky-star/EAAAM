@@ -94,6 +94,12 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         description: 'Consolidado por período, tipo de combustible y existencia final.',
         stage: 'pendiente_bd',
       },
+      {
+        id: 'modelo_5073',
+        label: '5073',
+        description: 'Modelo oficial 5073-09 (ONEI): Balance de consumo de portadores energéticos mensual y acumulado.',
+        stage: 'pendiente_definicion',
+      },
     ],
   },
   {
