@@ -78,6 +78,7 @@ interface OperationTableRow extends TableRowData {
 
 interface GrupoElectrogenoViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   currentUserLabel: string;
   onNotify: (
     title: string,
@@ -141,6 +142,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
 
 export function GrupoElectrogenoView({
   activeSubmodule,
+  readOnly = false,
   currentUserLabel,
   onNotify,
 }: GrupoElectrogenoViewProps) {
@@ -288,6 +290,7 @@ export function GrupoElectrogenoView({
 
   // Handlers CRUD de Operaciones
   const handleSaveOperation = async (record: GeneratorOperationRecord, isEdit: boolean) => {
+    if (readOnly) return;
     try {
       if (activeGenerator) {
         await ensureGeneratorExistsDb(activeGenerator);
@@ -319,7 +322,7 @@ export function GrupoElectrogenoView({
   };
 
   const handleConfirmDeleteOperation = async () => {
-    if (!deleteTargetOp || !activeGenerator) return;
+    if (readOnly || !deleteTargetOp || !activeGenerator) return;
     const check = validateOperationDeletion({
       generator: activeGenerator,
       existingOperations: operations,
@@ -366,6 +369,7 @@ export function GrupoElectrogenoView({
     isEdit: boolean,
     parameterChangeNote?: string
   ) => {
+    if (readOnly) return;
     const existing = isEdit ? generators.find((g) => g.id === updatedGen.id) : undefined;
     const paramsChanged =
       existing &&
@@ -753,7 +757,7 @@ export function GrupoElectrogenoView({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <Gauge className="h-4 w-4 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
+                <Gauge className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
                 <h3 className="font-display text-sm font-semibold text-slate-900">
                   Ficha técnica del grupo electrógeno · IDGEE {activeGenerator.idgee}
                 </h3>
@@ -777,28 +781,32 @@ export function GrupoElectrogenoView({
                   ))}
                 </select>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingGenerator(null);
-                  setGenModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nuevo grupo electrógeno
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingGenerator(activeGenerator);
-                  setGenModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                Editar ficha y parámetros
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGenerator(null);
+                      setGenModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Nuevo grupo electrógeno
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGenerator(activeGenerator);
+                      setGenModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Editar ficha y parámetros
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -841,7 +849,7 @@ export function GrupoElectrogenoView({
                 </div>
                 <div>
                   <dt className="text-[11px] text-slate-500">IDGEE</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-[#1E3A5F]">
+                  <dd className="mt-0.5 font-mono font-semibold text-[#0B5CAD]">
                     {activeGenerator.idgee}
                   </dd>
                 </div>
@@ -992,22 +1000,24 @@ export function GrupoElectrogenoView({
                       operations: filteredOperationsChain,
                     })
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#084685] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
                 >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   Exportar PDF
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingOp(null);
-                    setOpModalOpen(true);
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Nueva operación
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingOp(null);
+                      setOpModalOpen(true);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#084685] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Nueva operación
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1073,17 +1083,25 @@ export function GrupoElectrogenoView({
               const found = filteredOperationsChain.find((o) => o.id === row.id);
               if (found) setDetailOp(found);
             }}
-            onEditRow={(row) => {
-              const found = operations.find((o) => o.id === row.id);
-              if (found) {
-                setEditingOp(found);
-                setOpModalOpen(true);
-              }
-            }}
-            onDeleteRow={(row) => {
-              const found = filteredOperationsChain.find((o) => o.id === row.id);
-              if (found) setDeleteTargetOp(found);
-            }}
+            onEditRow={
+              readOnly
+                ? undefined
+                : (row) => {
+                    const found = operations.find((o) => o.id === row.id);
+                    if (found) {
+                      setEditingOp(found);
+                      setOpModalOpen(true);
+                    }
+                  }
+            }
+            onDeleteRow={
+              readOnly
+                ? undefined
+                : (row) => {
+                    const found = filteredOperationsChain.find((o) => o.id === row.id);
+                    if (found) setDeleteTargetOp(found);
+                  }
+            }
           />
         </div>
       )}
@@ -1150,7 +1168,7 @@ export function GrupoElectrogenoView({
                     summary: cumulativeSummary,
                   })
                 }
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#084685] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                 Exportar PDF
@@ -1198,7 +1216,7 @@ export function GrupoElectrogenoView({
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-slate-300 bg-[#162B49]/5 font-semibold text-slate-900">
+                  <tr className="border-t-2 border-slate-300 bg-[#084685]/5 font-semibold text-slate-900">
                     <td className="px-4 py-3">TOTAL {selectedYear}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums">
                       {formatNumber(cumulativeSummary.totals.horasTrabajadas)}
@@ -1206,7 +1224,7 @@ export function GrupoElectrogenoView({
                     <td className="px-4 py-3 text-right font-mono tabular-nums">
                       {formatNumber(cumulativeSummary.totals.combustibleConsumido)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#1E3A5F]">
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B5CAD]">
                       {cumulativeSummary.totals.indiceConsumoReal !== null
                         ? formatNumber(cumulativeSummary.totals.indiceConsumoReal)
                         : 'No disponible'}
@@ -1261,7 +1279,7 @@ export function GrupoElectrogenoView({
                       totals: reportTotals,
                     })
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#084685] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
                 >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   Exportar PDF
@@ -1472,6 +1490,7 @@ export function GrupoElectrogenoView({
         generator={activeGenerator}
         onClose={() => setDetailOp(null)}
         onEdit={(op) => {
+          if (readOnly) return;
           const original = operations.find((item) => item.id === op.id) ?? null;
           setEditingOp(original);
           setOpModalOpen(true);
@@ -1544,7 +1563,7 @@ export function GrupoElectrogenoView({
             <button
               type="button"
               onClick={handleRecalculateHistoricalEnergy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Aplicar coeficiente ({formatNumber(activeGenerator.parameters.coeficienteEnergia)})

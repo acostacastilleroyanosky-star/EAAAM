@@ -222,7 +222,7 @@ export function AssignmentFormModal({
           <button
             type="submit"
             form="dist-assignment-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             {mode === 'create' ? 'Registrar asignación' : 'Guardar cambios'}
           </button>
@@ -294,7 +294,7 @@ export function AssignmentFormModal({
         {/* Datos autocompletados automáticamente desde Generales */}
         {cardRelation && (
           <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#162B49]">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#084685]">
               <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
               Datos vinculados automáticamente desde Generales
             </div>

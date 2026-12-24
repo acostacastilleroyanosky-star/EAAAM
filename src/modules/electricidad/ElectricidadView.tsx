@@ -759,9 +759,9 @@ export function ElectricidadView({
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-blue-50/70 px-3 py-2 text-xs font-medium text-[#1E3A5F] hover:bg-blue-100/70"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/25 bg-blue-50/70 px-3 py-2 text-xs font-medium text-[#0B5CAD] hover:bg-blue-100/70"
             >
-              <Upload className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <Upload className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
               Importar CSV / Excel
             </button>
           )}
@@ -833,7 +833,7 @@ export function ElectricidadView({
               onClick={() =>
                 setFormState({ open: true, mode: 'create', record: null })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Nueva autolectura
@@ -897,7 +897,7 @@ export function ElectricidadView({
                           record: null,
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       Registrar lectura
@@ -1128,7 +1128,7 @@ export function ElectricidadView({
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
-                  <ArrowRightLeft className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                  <ArrowRightLeft className="h-4 w-4 text-[#0B5CAD]" aria-hidden="true" />
                   Comparación directa entre dos lecturas del servicio
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1331,7 +1331,7 @@ export function ElectricidadView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                   Imprimir reporte
@@ -1677,7 +1677,7 @@ export function ElectricidadView({
                                   record: null,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#1E3A5F] hover:bg-slate-50"
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#0B5CAD] hover:bg-slate-50"
                             >
                               <ClipboardList className="h-3 w-3" aria-hidden="true" />
                               Capturar

@@ -39,3 +39,30 @@ export function escapeHtmlExcelCell(value: string | number | null | undefined): 
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+
+/**
+ * Genera y descarga un archivo CSV UTF-8 (con BOM para Excel)
+ * protegiendo todas las celdas contra inyección de fórmulas.
+ */
+export function downloadSafeCsv(
+  filename: string,
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<string | number | null | undefined>>
+): void {
+  const csvLines = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+  ];
+  const blob = new Blob([`\uFEFF${csvLines.join('\r\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName = filename.replace(/[^a-zA-Z0-9._\-]/g, '_');
+  link.href = url;
+  link.download = safeName.endsWith('.csv') ? safeName : `${safeName}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

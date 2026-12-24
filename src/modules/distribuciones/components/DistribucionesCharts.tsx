@@ -57,7 +57,7 @@ export function DistribucionesCharts({
               Planificado
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-xs bg-[#1E3A5F]" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-xs bg-[#0B5CAD]" aria-hidden="true" />
               Distribuido
             </span>
           </div>
@@ -103,7 +103,7 @@ export function DistribucionesCharts({
                       <span className="w-20 text-slate-500">Distribuido</span>
                       <div className="h-2 flex-1 overflow-hidden rounded-sm bg-slate-100">
                         <div
-                          className="h-full rounded-sm bg-[#1E3A5F]"
+                          className="h-full rounded-sm bg-[#0B5CAD]"
                           style={{ width: `${distPct}%` }}
                         />
                       </div>
@@ -269,7 +269,7 @@ export function DistribucionesCharts({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-medium text-slate-900">
-                      <span className="font-mono text-[#1E3A5F]">{pm.plan.codigo}</span> ·{' '}
+                      <span className="font-mono text-[#0B5CAD]">{pm.plan.codigo}</span> ·{' '}
                       {pm.combustibleNombre}
                     </span>
                     <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-700">

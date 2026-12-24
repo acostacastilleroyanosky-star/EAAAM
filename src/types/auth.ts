@@ -8,6 +8,52 @@ export type ModulePermissionsMap = Partial<Record<ModuleId, ModuleAccessLevel>>;
 
 export type UserAccountStatus = 'pendiente' | 'activo' | 'bloqueado';
 
+export interface AuthPublicSettings {
+  allowSelfRegistration: boolean;
+  requireAdminApproval: boolean;
+  sessionTimeoutMinutes: number;
+  supportContact: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_AUTH_PUBLIC_SETTINGS: AuthPublicSettings = {
+  allowSelfRegistration: false,
+  requireAdminApproval: true,
+  sessionTimeoutMinutes: 60,
+  supportContact: 'Soporte TI · EAAAM Aguas Mariel',
+  updatedAt: '',
+};
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+export function evaluatePasswordStrength(password: string): {
+  valid: boolean;
+  score: number;
+  label: string;
+  checks: {
+    length: boolean;
+    upper: boolean;
+    lower: boolean;
+    number: boolean;
+  };
+} {
+  const checks = {
+    length: password.length >= MIN_PASSWORD_LENGTH,
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    number: /\d/.test(password),
+  };
+  const score = [checks.length, checks.upper, checks.lower, checks.number].filter(Boolean).length;
+  const label =
+    score <= 1 ? 'Débil' : score === 2 ? 'Básica' : score === 3 ? 'Buena' : 'Fuerte';
+  return {
+    valid: checks.length && (checks.upper || checks.lower) && checks.number,
+    score,
+    label,
+    checks,
+  };
+}
+
 export interface RoleDefinitionRecord {
   codigo: string;
   nombre: string;

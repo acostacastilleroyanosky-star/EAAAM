@@ -266,7 +266,7 @@ export function OperationFormModal({
             type="submit"
             form="gee-operation-form"
             disabled={!validationPreview.valid}
-            className="rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isEdit ? 'Guardar cambios' : 'Registrar operación'}
           </button>
@@ -450,7 +450,7 @@ export function OperationFormModal({
               type="checkbox"
               checked={useCurrentCoef}
               onChange={(e) => setUseCurrentCoef(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-[#1E3A5F]"
+              className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD]"
             />
             <span>
               Usar coeficiente vigente ({generator.parameters.coeficienteEnergia}) en lugar del
@@ -463,7 +463,7 @@ export function OperationFormModal({
         <div className="grid grid-cols-5 gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
           <div>
             <p className="text-[10px] text-slate-500">Tiempo</p>
-            <p className="font-mono text-[11px] font-semibold tabular-nums text-[#1E3A5F]">
+            <p className="font-mono text-[11px] font-semibold tabular-nums text-[#0B5CAD]">
               {formatNumber(timeLiveEval.tiempoTrabajado)} h
             </p>
           </div>

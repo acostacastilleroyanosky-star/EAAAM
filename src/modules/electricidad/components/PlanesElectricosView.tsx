@@ -294,7 +294,7 @@ export function PlanesElectricosView({
       {/* Encabezado */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1E3A5F]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0B5CAD]">
             <CalendarRange className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
@@ -334,7 +334,7 @@ export function PlanesElectricosView({
           <button
             type="button"
             onClick={onGoToBitacora}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
             Bitácora
@@ -419,7 +419,7 @@ export function PlanesElectricosView({
                           onClick={() => toggleMonthExpand(mInfo.month)}
                           className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors ${
                             isOpen
-                              ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
+                              ? 'border-[#0B5CAD] bg-[#0B5CAD] text-white'
                               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                           }`}
                         >
@@ -507,7 +507,7 @@ export function PlanesElectricosView({
                       {daysInMonthCount} días
                     </span>
                     {isRegistered ? (
-                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#1E3A5F]">
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#0B5CAD]">
                         Registrado en Firestore
                       </span>
                     ) : (
@@ -581,7 +581,7 @@ export function PlanesElectricosView({
                         <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900">
                           {formatNumber(planPico)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-[#1E3A5F]">
+                        <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-[#0B5CAD]">
                           {formatNumber(planTotal)}
                         </td>
                         <td className="px-3 py-2 text-slate-600 text-[11px]">
@@ -603,7 +603,7 @@ export function PlanesElectricosView({
                               className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ${
                                 hasSaved
                                   ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                                  : 'bg-blue-50 text-[#1E3A5F] hover:bg-blue-100'
+                                  : 'bg-blue-50 text-[#0B5CAD] hover:bg-blue-100'
                               }`}
                             >
                               {hasSaved ? (
@@ -632,7 +632,7 @@ export function PlanesElectricosView({
                       <td className="px-3 py-2.5 text-right">
                         {formatNumber(rec.sumaPlanPico)}
                       </td>
-                      <td className="px-3 py-2.5 text-right text-[#1E3A5F]">
+                      <td className="px-3 py-2.5 text-right text-[#0B5CAD]">
                         {formatNumber(rec.sumaPlanTotal)}
                       </td>
                       <td colSpan={2} className="px-3 py-2.5 font-sans text-[11px] font-medium text-slate-600 text-right">
@@ -667,7 +667,7 @@ export function PlanesElectricosView({
               type="button"
               disabled={savingMonthTotal}
               onClick={() => void handleSaveMonthTotal()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:opacity-60"
             >
               {savingMonthTotal && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Guardar nuevo total
@@ -685,7 +685,7 @@ export function PlanesElectricosView({
               value={targetMonthAssignedInput}
               onChange={(e) => setTargetMonthAssignedInput(e.target.value)}
               placeholder="Ej. 175000"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#0B5CAD]"
             />
           </label>
           <p className="text-[11px] text-slate-500">
@@ -714,7 +714,7 @@ export function PlanesElectricosView({
               type="button"
               disabled={savingService}
               onClick={() => void handleSaveSingleServiceAllocation()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:opacity-60"
             >
               {savingService && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Guardar asignación
@@ -740,7 +740,7 @@ export function PlanesElectricosView({
                 value={editPlanDia}
                 onChange={(e) => setEditPlanDia(e.target.value)}
                 placeholder="0.00"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#0B5CAD]"
               />
             </label>
             <label className="block">
@@ -752,14 +752,14 @@ export function PlanesElectricosView({
                 value={editPlanPico}
                 onChange={(e) => setEditPlanPico(e.target.value)}
                 placeholder="0.00"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#1E3A5F]"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:border-[#0B5CAD]"
               />
             </label>
           </div>
 
           <div className="rounded-lg bg-slate-50 p-3">
             <p className="text-[11px] text-slate-500">Plan Total calculado</p>
-            <p className="font-mono text-sm font-bold text-[#1E3A5F] mt-0.5">
+            <p className="font-mono text-sm font-bold text-[#0B5CAD] mt-0.5">
               {formatNumber(round2((Number(editPlanDia.replace(/,/g, '')) || 0) + (Number(editPlanPico.replace(/,/g, '')) || 0)))} kWh
             </p>
           </div>

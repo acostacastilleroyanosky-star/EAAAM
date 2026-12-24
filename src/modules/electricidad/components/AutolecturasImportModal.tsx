@@ -135,7 +135,7 @@ export function AutolecturasImportModal({
             type="button"
             disabled={!selectedService || recordsToSave.length === 0 || submitting}
             onClick={() => void handleSubmit()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             {submitting
@@ -210,7 +210,7 @@ export function AutolecturasImportModal({
                 type="button"
                 disabled={submitting}
                 onClick={() => onViewServiceReadings(selectedService.id)}
-                className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#1E3A5F] hover:bg-blue-50"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#0B5CAD] hover:bg-blue-50"
               >
                 <Eye className="h-3 w-3" aria-hidden="true" />
                 Ver lecturas registradas
@@ -240,7 +240,7 @@ export function AutolecturasImportModal({
 
           <div className="flex items-end">
             <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
-              <FileSpreadsheet className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
               Seleccionar archivo .csv o .txt
               <input
                 type="file"

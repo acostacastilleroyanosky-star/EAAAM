@@ -55,7 +55,7 @@ export function OperationDetailModal({
               onClose();
               onEdit(operation);
             }}
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             Editar registro
           </button>
@@ -107,7 +107,7 @@ export function OperationDetailModal({
           </div>
           <div>
             <p className="text-[11px] text-slate-500">Tiempo trabajado</p>
-            <p className="mt-0.5 font-mono font-semibold text-[#1E3A5F] tabular-nums">
+            <p className="mt-0.5 font-mono font-semibold text-[#0B5CAD] tabular-nums">
               {formatNumber(operation.tiempoTrabajado)} h
             </p>
           </div>

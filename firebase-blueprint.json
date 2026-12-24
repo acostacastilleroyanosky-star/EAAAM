@@ -11,6 +11,19 @@
       },
       "required": ["adminUid", "adminEmail", "createdAt"]
     },
+    "AuthPublicConfig": {
+      "title": "AuthPublicConfig",
+      "description": "Configuración pública no sensible de registro y tiempo máximo de sesión.",
+      "type": "object",
+      "properties": {
+        "allowSelfRegistration": { "type": "boolean" },
+        "requireAdminApproval": { "type": "boolean" },
+        "sessionTimeoutMinutes": { "type": "number", "minimum": 15, "maximum": 480 },
+        "supportContact": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["allowSelfRegistration", "requireAdminApproval", "sessionTimeoutMinutes", "supportContact", "updatedAt"]
+    },
     "RoleDefinition": {
       "title": "RoleDefinition",
       "description": "Definición de rol del sistema (administrador, consultor, operador, pendiente o personalizado).",

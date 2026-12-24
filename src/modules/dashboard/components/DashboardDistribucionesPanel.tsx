@@ -118,7 +118,7 @@ export function DashboardDistribucionesPanel({
           <button
             type="button"
             onClick={() => onNavigate('distribuciones', 'dist_panel')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <span>Ir a Distribuciones</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -205,7 +205,7 @@ export function DashboardDistribucionesPanel({
                 <p className="text-xs font-semibold text-slate-900">
                   {f.nombre} {f.slot ? `(${f.slot})` : ''}
                 </p>
-                <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#1E3A5F]">
+                <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#0B5CAD]">
                   {formatNumber(f.distribuidoLitros)} L
                 </p>
                 <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">

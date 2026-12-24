@@ -84,6 +84,7 @@ interface MovementTableRow extends TableRowData {
 
 interface CombustibleViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -104,6 +105,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 
 export function CombustibleView({
   activeSubmodule,
+  readOnly = false,
   activeWriters = [],
   onSelectSubmodule,
   onNotify,
@@ -298,6 +300,7 @@ export function CombustibleView({
   );
 
   const handleSaveMovement = async (record: FuelMovementRecord) => {
+    if (readOnly) return;
     const isEdit = movModalState.mode === 'edit';
     try {
       await upsertFuelMovementDb(record);
@@ -350,7 +353,7 @@ export function CombustibleView({
   };
 
   const handleConfirmDeleteMovement = async () => {
-    if (!movDeleteTarget || movDeleteError) return;
+    if (readOnly || !movDeleteTarget || movDeleteError) return;
     try {
       await deleteFuelMovementDb(movDeleteTarget.id);
     } catch (err) {
@@ -489,6 +492,7 @@ export function CombustibleView({
   }, [activeAccount, catalogs.tarjetas, fuelMovements, finYear, finMonth, currentBalancesMap]);
 
   const handleSaveFincimex = async (entry: FincimexMovementRecord) => {
+    if (readOnly) return;
     const isEdit = finModalState.mode === 'edit';
     try {
       await upsertFincimexMovementDb(entry);
@@ -524,7 +528,7 @@ export function CombustibleView({
   };
 
   const handleConfirmDeleteFincimex = async () => {
-    if (!finDeleteTarget || finDeleteError) return;
+    if (readOnly || !finDeleteTarget || finDeleteError) return;
     try {
       await deleteFincimexMovementDb(finDeleteTarget.id);
     } catch (err) {
@@ -756,7 +760,7 @@ export function CombustibleView({
               }
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 active
-                  ? 'bg-[#1E3A5F] text-white'
+                  ? 'bg-[#0B5CAD] text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -825,8 +829,10 @@ export function CombustibleView({
             primaryActionLabel="Nuevo movimiento"
             hasExternalFilterActive={hasMovExternalFilters}
             onResetExternalFilters={resetMovExternalFilters}
-            onPrimaryAction={() =>
-              setMovModalState({ open: true, mode: 'create', record: null })
+            onPrimaryAction={
+              readOnly
+                ? undefined
+                : () => setMovModalState({ open: true, mode: 'create', record: null })
             }
             onExportAction={() => {
               downloadCsv(
@@ -844,11 +850,17 @@ export function CombustibleView({
               const found = computedMovementById.get(row.id);
               if (found) setMovDetailRecord(found);
             }}
-            onEditRow={(row) => {
-              const found = fuelMovements.find((m) => m.id === row.id);
-              if (found) setMovModalState({ open: true, mode: 'edit', record: found });
-            }}
-            onDeleteRow={(row) => handleRequestDeleteMovement(row.id)}
+            onEditRow={
+              readOnly
+                ? undefined
+                : (row) => {
+                    const found = fuelMovements.find((m) => m.id === row.id);
+                    if (found) setMovModalState({ open: true, mode: 'edit', record: found });
+                  }
+            }
+            onDeleteRow={
+              readOnly ? undefined : (row) => handleRequestDeleteMovement(row.id)
+            }
             secondaryFilterSlot={
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -914,7 +926,7 @@ export function CombustibleView({
                 return (
                   <span
                     className={`font-semibold ${
-                      value === 'Carga' ? 'text-emerald-700' : 'text-[#1E3A5F]'
+                      value === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
                     }`}
                   >
                     {value}
@@ -1048,21 +1060,23 @@ export function CombustibleView({
                 <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                 Imprimir submayor
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setMovModalState({
-                    open: true,
-                    mode: 'create',
-                    record: null,
-                    defaultCardId: activeSubCard?.id,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Registrar operación
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMovModalState({
+                      open: true,
+                      mode: 'create',
+                      record: null,
+                      defaultCardId: activeSubCard?.id,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Registrar operación
+                </button>
+              )}
             </div>
           </div>
 
@@ -1239,7 +1253,7 @@ export function CombustibleView({
                             </td>
                             <td
                               className={`border-r border-slate-100 px-3 py-2.5 text-center font-semibold ${
-                                m.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#1E3A5F]'
+                                m.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
                               }`}
                             >
                               {m.tipoOperacion}
@@ -1269,29 +1283,33 @@ export function CombustibleView({
                               {formatNumber(m.saldoFinalLitros)}
                             </td>
                             <td className="no-print border-l border-slate-100 px-3 py-2 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
-                                    setMovModalState({ open: true, mode: 'edit', record: raw });
-                                  }}
-                                  title="Editar operación"
-                                  aria-label="Editar operación"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRequestDeleteMovement(m.id)}
-                                  title="Eliminar operación"
-                                  aria-label="Eliminar operación"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              </div>
+                              {readOnly ? (
+                                <span className="text-[11px] text-slate-400">Lectura</span>
+                              ) : (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
+                                      setMovModalState({ open: true, mode: 'edit', record: raw });
+                                    }}
+                                    title="Editar operación"
+                                    aria-label="Editar operación"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRequestDeleteMovement(m.id)}
+                                    title="Eliminar operación"
+                                    aria-label="Eliminar operación"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         ))
@@ -1466,16 +1484,18 @@ export function CombustibleView({
                 <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                 Imprimir
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setFinModalState({ open: true, mode: 'create', record: null })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nuevo movimiento de cuenta
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFinModalState({ open: true, mode: 'create', record: null })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Nuevo movimiento de cuenta
+                </button>
+              )}
             </div>
           </div>
 
@@ -1602,28 +1622,32 @@ export function CombustibleView({
                               {formatNumber(m.saldoFinal)}
                             </td>
                             <td className="no-print px-3 py-2 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setFinModalState({ open: true, mode: 'edit', record: m })
-                                  }
-                                  title="Editar movimiento"
-                                  aria-label="Editar movimiento"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRequestDeleteFincimex(m)}
-                                  title="Eliminar movimiento"
-                                  aria-label="Eliminar movimiento"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              </div>
+                              {readOnly ? (
+                                <span className="text-[11px] text-slate-400">Lectura</span>
+                              ) : (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setFinModalState({ open: true, mode: 'edit', record: m })
+                                    }
+                                    title="Editar movimiento"
+                                    aria-label="Editar movimiento"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRequestDeleteFincimex(m)}
+                                    title="Eliminar movimiento"
+                                    aria-label="Eliminar movimiento"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         ))
@@ -1667,7 +1691,7 @@ export function CombustibleView({
                 <div className="rounded-xl border border-slate-200 bg-white p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
-                      <Scale className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+                      <Scale className="h-4 w-4 text-[#0B5CAD]" aria-hidden="true" />
                       Comparativo de conciliación: Cuenta FINCIMEX vs. Tarjetas (
                       {fuelById.get(activeAccount.combustibleId)?.nombre})
                     </h3>
@@ -1722,7 +1746,7 @@ export function CombustibleView({
                         </div>
                         <div className="flex justify-between">
                           <dt className="text-slate-600">Consumos en tarjetas en el período:</dt>
-                          <dd className="font-mono font-medium tabular-nums text-[#1E3A5F]">
+                          <dd className="font-mono font-medium tabular-nums text-[#0B5CAD]">
                             {formatMoney(reconciliationCardsSummary.consumosTarjetasCup)}
                           </dd>
                         </div>

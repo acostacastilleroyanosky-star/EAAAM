@@ -125,7 +125,7 @@ export function CatalogDetailModal({
           <button
             type="button"
             onClick={() => onEdit(record)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             Editar registro
@@ -165,7 +165,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <Link2 className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <Link2 className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Relaciones operativas
                   </h3>
                   <p className="mt-2 text-xs leading-relaxed text-slate-600">
@@ -214,7 +214,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <Link2 className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <Link2 className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Tarjetas vinculadas al mismo portador ({linkedCards.length})
                   </h3>
                   {linkedCards.length === 0 ? (
@@ -270,7 +270,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <Link2 className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <Link2 className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Tarjetas de combustible vinculadas ({linkedCards.length})
                   </h3>
                   {linkedCards.length === 0 ? (
@@ -295,7 +295,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <History className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <History className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Historial de choferes / responsables ({history.length})
                   </h3>
                   {history.length === 0 ? (
@@ -366,7 +366,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <Link2 className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <Link2 className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Vehículos asignados actualmente ({assignedVehicles.length})
                   </h3>
                   {assignedVehicles.length === 0 ? (
@@ -394,7 +394,7 @@ export function CatalogDetailModal({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <History className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                    <History className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                     Historial de vehículos asignados ({history.length})
                   </h3>
                   {history.length === 0 ? (
@@ -494,7 +494,7 @@ export function CatalogDetailModal({
                 <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                   <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
                     <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                      <History className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                      <History className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                       Historial de precios por litro
                     </h3>
                     <span className="font-mono text-[11px] tabular-nums text-slate-500">
@@ -550,7 +550,7 @@ export function CatalogDetailModal({
                   <DetailItem label="Nombre del área" value={r.nombre} fullWidth />
                 </dl>
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#162B49]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#084685]">
                     <Link2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                     Vehículos asignados ({linkedVehicles.length})
                   </div>

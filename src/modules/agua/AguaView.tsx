@@ -56,7 +56,7 @@ export function AguaView({ onNotify }: AguaViewProps) {
             }
             className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <FileText className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
             Ver requisitos pendientes
           </button>
         </div>
@@ -69,7 +69,7 @@ export function AguaView({ onNotify }: AguaViewProps) {
                 key={area.title}
                 className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
               >
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#1E3A5F]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-100 bg-[#EAF3FC] text-[#0B5CAD]">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <h3 className="mt-3 text-sm font-semibold text-slate-900">{area.title}</h3>

@@ -52,7 +52,7 @@ export function MonthlyBehaviorChart({ data }: { data: MonthlyPoint[] }) {
             Cargado (L)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#1E3A5F]" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#0B5CAD]" aria-hidden="true" />
             Consumido (L)
           </span>
         </div>
@@ -83,7 +83,7 @@ export function MonthlyBehaviorChart({ data }: { data: MonthlyPoint[] }) {
                       />
                     </div>
                     <div className="group relative flex flex-col items-center">
-                      <span className="mb-1 font-mono text-[10px] tabular-nums text-[#1E3A5F]">
+                      <span className="mb-1 font-mono text-[10px] tabular-nums text-[#0B5CAD]">
                         {point.consumosLitros > 0 ? formatNumber(point.consumosLitros) : ''}
                       </span>
                       <div
@@ -91,7 +91,7 @@ export function MonthlyBehaviorChart({ data }: { data: MonthlyPoint[] }) {
                         style={{
                           height: `${Math.max(point.consumosLitros > 0 ? 6 : 0, consumoHeight)}px`,
                         }}
-                        className="w-6 rounded-t bg-[#1E3A5F] transition-opacity hover:opacity-85"
+                        className="w-6 rounded-t bg-[#0B5CAD] transition-opacity hover:opacity-85"
                       />
                     </div>
                   </div>
@@ -158,7 +158,7 @@ export function FuelDistributionChart({ items }: { items: FuelBreakdownItem[] })
                     <span className="w-16 text-slate-500">Consumido</span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-[#1E3A5F]"
+                        className="h-full rounded-full bg-[#0B5CAD]"
                         style={{ width: `${consumoPct}%` }}
                       />
                     </div>

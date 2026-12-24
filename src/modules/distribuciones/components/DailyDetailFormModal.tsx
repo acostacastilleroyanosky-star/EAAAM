@@ -246,7 +246,7 @@ export function DailyDetailFormModal({
           <button
             type="submit"
             form="dist-daily-detail-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             {mode === 'create' ? 'Agregar operación' : 'Guardar cambios'}
           </button>
@@ -296,7 +296,7 @@ export function DailyDetailFormModal({
               </div>
             </div>
             {applicableLinks.plan && (
-              <p className="mt-1.5 font-mono text-[11px] text-[#1E3A5F]">
+              <p className="mt-1.5 font-mono text-[11px] text-[#0B5CAD]">
                 Plan aplicable: {applicableLinks.plan.codigo} · Asignado:{' '}
                 {formatNumber(applicableLinks.assignment?.cantidadAsignadaLitros ?? 0)} L
               </p>
@@ -312,7 +312,7 @@ export function DailyDetailFormModal({
 
         {selectedFuel && (
           <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
             <span>
               {priceInfo.precio <= 0 ? (
                 <strong className="text-red-700">

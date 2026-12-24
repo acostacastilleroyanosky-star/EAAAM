@@ -130,6 +130,7 @@ interface GeneralesRow extends TableRowData {
 
 interface GeneralesViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -164,6 +165,7 @@ function statusTextClass(status: string): string {
 
 export function GeneralesView({
   activeSubmodule,
+  readOnly = false,
   activeWriters = [],
   onSelectSubmodule,
   onNotify,
@@ -633,6 +635,7 @@ export function GeneralesView({
   };
 
   const handleAddTipoVehiculo = async (nombre: string) => {
+    if (readOnly) return;
     try {
       const nextTipos = await addTipoVehiculoDb(nombre, catalogs.tipos_vehiculo);
       setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
@@ -652,6 +655,7 @@ export function GeneralesView({
   };
 
   const handleDeleteTipoVehiculo = async (idOrName: string, nombre: string) => {
+    if (readOnly) return;
     try {
       const nextTipos = await deleteTipoVehiculoDb(idOrName, catalogs.tipos_vehiculo);
       setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
@@ -671,6 +675,7 @@ export function GeneralesView({
   };
 
   const handleAssignVehicleToCaja = async (vehiculo: VehiculoRecord, choferBaja: ChoferRecord) => {
+    if (readOnly) return;
     setAssigningCajaId(vehiculo.id);
     try {
       const todayIso = new Date().toISOString().slice(0, 10);
@@ -715,6 +720,7 @@ export function GeneralesView({
 
   // Guardado de formularios (Crear / Editar) con persistencia en Firebase Firestore y preservación de historial
   const handleFormSubmit = async (payload: Record<string, unknown>) => {
+    if (readOnly) return;
     const isCreate = formState.mode === 'create';
     const editingId = formState.record?.id;
 
@@ -1098,7 +1104,7 @@ export function GeneralesView({
   }, [deleteTarget, currentTab, catalogs.tarjetas, catalogs.vehiculos, catalogs.fincimex]);
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || deleteAnalysis.blockingReason) return;
+    if (readOnly || !deleteTarget || deleteAnalysis.blockingReason) return;
     const idToDelete = deleteTarget.id;
 
     try {
@@ -1365,15 +1371,17 @@ export function GeneralesView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
-          <button
-            type="button"
-            disabled={generalesLoading}
-            onClick={() => setPadronModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/25 bg-[#1E3A5F]/5 px-3 py-2 text-xs font-medium text-[#1E3A5F] transition-colors hover:bg-[#1E3A5F]/10 disabled:opacity-60 whitespace-nowrap"
-          >
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            Cargar padrón
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={generalesLoading}
+              onClick={() => setPadronModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/25 bg-[#0B5CAD]/5 px-3 py-2 text-xs font-medium text-[#0B5CAD] transition-colors hover:bg-[#0B5CAD]/10 disabled:opacity-60 whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Cargar padrón
+            </button>
+          )}
           <button
             type="button"
             disabled={generalesLoading}
@@ -1410,7 +1418,7 @@ export function GeneralesView({
               }
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 active
-                  ? 'bg-[#1E3A5F] text-white'
+                  ? 'bg-[#0B5CAD] text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -1497,26 +1505,28 @@ export function GeneralesView({
                           · Chofer de baja: {chofer.nombreApellidos} ({chofer.fechaBaja})
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (currentTab !== 'vehiculos') onSelectSubmodule('vehiculos');
-                            setFormState({ open: true, mode: 'edit', record: vehiculo });
-                          }}
-                          className="rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#162B49]"
-                        >
-                          Asignar chofer
-                        </button>
-                        <button
-                          type="button"
-                          disabled={assigningCajaId === vehiculo.id}
-                          onClick={() => void handleAssignVehicleToCaja(vehiculo, chofer)}
-                          className="rounded-lg border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-200/70 disabled:opacity-50"
-                        >
-                          {assigningCajaId === vehiculo.id ? 'Guardando...' : 'Poner en Caja'}
-                        </button>
-                      </div>
+                      {!readOnly && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (currentTab !== 'vehiculos') onSelectSubmodule('vehiculos');
+                              setFormState({ open: true, mode: 'edit', record: vehiculo });
+                            }}
+                            className="rounded-lg bg-[#0B5CAD] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#084685]"
+                          >
+                            Asignar chofer
+                          </button>
+                          <button
+                            type="button"
+                            disabled={assigningCajaId === vehiculo.id}
+                            onClick={() => void handleAssignVehicleToCaja(vehiculo, chofer)}
+                            className="rounded-lg border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-200/70 disabled:opacity-50"
+                          >
+                            {assigningCajaId === vehiculo.id ? 'Guardando...' : 'Poner en Caja'}
+                          </button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1551,22 +1561,32 @@ export function GeneralesView({
         emptyTitle={`Sin registros en ${currentMeta.label}`}
         emptyDescription="No existen registros en este catálogo todavía. Agrega el primero para comenzar a poblar el modelo."
         emptyActionLabel={sectionConfig.primaryActionLabel}
-        onPrimaryAction={() =>
-          setFormState({ open: true, mode: 'create', record: null })
+        onPrimaryAction={
+          readOnly
+            ? undefined
+            : () => setFormState({ open: true, mode: 'create', record: null })
         }
         onExportAction={handleExportCsv}
         onViewRow={(row) => {
           const found = findRecordByRow(row);
           if (found) setDetailRecord(found);
         }}
-        onEditRow={(row) => {
-          const found = findRecordByRow(row);
-          if (found) setFormState({ open: true, mode: 'edit', record: found });
-        }}
-        onDeleteRow={(row) => {
-          const found = findRecordByRow(row);
-          if (found) setDeleteTarget(found);
-        }}
+        onEditRow={
+          readOnly
+            ? undefined
+            : (row) => {
+                const found = findRecordByRow(row);
+                if (found) setFormState({ open: true, mode: 'edit', record: found });
+              }
+        }
+        onDeleteRow={
+          readOnly
+            ? undefined
+            : (row) => {
+                const found = findRecordByRow(row);
+                if (found) setDeleteTarget(found);
+              }
+        }
         renderCell={(colKey, value, row) => {
           if (colKey === 'saldoInicial' || colKey === 'saldoCorrespondiente' || colKey === 'precioPorLitro') {
             return formatCurrency(Number(value ?? 0));
@@ -1604,7 +1624,7 @@ export function GeneralesView({
             const isBaja = row.choferDeBaja === 'si';
             const isCaja = String(row.choferIdRaw ?? '') === CHOFER_CAJA_ID;
             if (isCaja) {
-              return <span className="font-medium text-[#1E3A5F]">{str}</span>;
+              return <span className="font-medium text-[#0B5CAD]">{str}</span>;
             }
             if (isBaja) {
               return (
@@ -1655,7 +1675,7 @@ export function GeneralesView({
                   const found = findRecordByRow(row);
                   if (found) setDetailRecord(found);
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-[#1E3A5F] transition-colors hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-[#0B5CAD] transition-colors hover:bg-slate-100"
               >
                 <History className="h-3 w-3" aria-hidden="true" />
                 {Number(value ?? 0)} {Number(value ?? 0) === 1 ? 'registro' : 'registros'}
@@ -1698,6 +1718,7 @@ export function GeneralesView({
         catalogs={catalogs}
         onClose={() => setDetailRecord(null)}
         onEdit={(rec) => {
+          if (readOnly) return;
           setDetailRecord(null);
           setFormState({ open: true, mode: 'edit', record: rec });
         }}

@@ -135,7 +135,7 @@ function downloadBitacoraExcelXls(params: {
   <style>
     table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
     th, td { border: 1px solid #cbd5e1; padding: 4px 8px; white-space: nowrap; }
-    .grp { background: #162B49; color: #ffffff; font-weight: bold; text-align: center; }
+    .grp { background: #084685; color: #ffffff; font-weight: bold; text-align: center; }
     .sub { background: #e2e8f0; color: #0f172a; font-weight: bold; text-align: center; }
     .tot { background: #f1f5f9; font-weight: bold; }
   </style>
@@ -436,7 +436,7 @@ export function BitacoraElectricaView({
         <button
           type="button"
           onClick={onGoToMasterCatalog}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
         >
           <Settings className="h-3.5 w-3.5" aria-hidden="true" />
           Ir a Servicios Eléctricos
@@ -537,7 +537,7 @@ export function BitacoraElectricaView({
               <button
                 type="button"
                 onClick={() => onOpenNewReading(activeService.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Nueva autolectura
@@ -907,13 +907,13 @@ export function BitacoraElectricaView({
               <tr className="text-[10px] font-bold uppercase tracking-wider text-white">
                 <th
                   colSpan={5}
-                  className="border-b border-r-2 border-white/25 bg-[#162B49] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#084685] px-3 py-2 text-center"
                 >
                   1. Información y lecturas del contador
                 </th>
                 <th
                   colSpan={5}
-                  className="border-b border-r-2 border-white/25 bg-[#1E3A5F] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#0B5CAD] px-3 py-2 text-center"
                 >
                   2. Consumo diario
                 </th>
@@ -925,25 +925,25 @@ export function BitacoraElectricaView({
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-r-2 border-white/25 bg-[#1E3A5F] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#0B5CAD] px-3 py-2 text-center"
                 >
                   4. Consumo diario pico
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-r-2 border-white/25 bg-[#162B49] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#084685] px-3 py-2 text-center"
                 >
                   5. Consumo diario total
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-r-2 border-white/25 bg-[#1E3A5F] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#0B5CAD] px-3 py-2 text-center"
                 >
                   6. Consumo acumulado pico
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-r-2 border-white/25 bg-[#162B49] px-3 py-2 text-center"
+                  className="border-b border-r-2 border-white/25 bg-[#084685] px-3 py-2 text-center"
                 >
                   7. Consumo acumulado total
                 </th>

@@ -219,7 +219,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
                 />
               </div>
             )}
@@ -232,7 +232,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                 <select
                   value={selectedFilter}
                   onChange={(e) => setSelectedFilter(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
                 >
                   <option value="todos">Todos</option>
                   {filterOptions.map((opt) => (
@@ -265,7 +265,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                 <button
                   type="button"
                   onClick={onExportAction}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
                 >
                   <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                   Exportar
@@ -275,7 +275,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                 <button
                   type="button"
                   onClick={onPrimaryAction}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#162B49] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#084685] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   {primaryActionLabel}
@@ -315,16 +315,16 @@ export function DataTable<T extends TableRowData = TableRowData>({
                       <button
                         type="button"
                         onClick={() => handleToggleSort(col)}
-                        className={`inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                        className={`inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#0B5CAD] ${
                           col.align === 'right' ? 'flex-row-reverse' : ''
                         }`}
                       >
                         <span>{col.label}</span>
                         {isSorted ? (
                           sortConfig.direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3 text-[#1E3A5F]" aria-hidden="true" />
+                            <ArrowUp className="h-3 w-3 text-[#0B5CAD]" aria-hidden="true" />
                           ) : (
-                            <ArrowDown className="h-3 w-3 text-[#1E3A5F]" aria-hidden="true" />
+                            <ArrowDown className="h-3 w-3 text-[#0B5CAD]" aria-hidden="true" />
                           )
                         ) : (
                           <ArrowUpDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
@@ -378,7 +378,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                       <button
                         type="button"
                         onClick={handleResetAll}
-                        className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600"
+                        className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         Limpiar filtros
@@ -388,7 +388,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                         <button
                           type="button"
                           onClick={onPrimaryAction}
-                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600"
+                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           {emptyActionLabel}
@@ -435,7 +435,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                               onClick={() => onViewRow(row)}
                               title="Ver detalles"
                               aria-label="Ver detalles"
-                              className={`inline-flex ${compact ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#1E3A5F] focus-visible:outline-2 focus-visible:outline-blue-600`}
+                              className={`inline-flex ${compact ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0B5CAD] focus-visible:outline-2 focus-visible:outline-[#0B5CAD]`}
                             >
                               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -446,7 +446,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
                               onClick={() => onEditRow(row)}
                               title="Editar registro"
                               aria-label="Editar registro"
-                              className={`inline-flex ${compact ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600`}
+                              className={`inline-flex ${compact ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]`}
                             >
                               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>

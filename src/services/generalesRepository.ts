@@ -34,6 +34,7 @@ import {
   type VehiculoEstado,
   type VehiculoRecord,
 } from '../types/generales';
+import { clientMemoryCache } from '../utils/memoryCache';
 import {
   OperationType,
   auth,
@@ -46,6 +47,13 @@ import {
   sanitizeDocId,
   type FirestoreErrorInfo,
 } from './firebaseClient';
+
+const GENERALES_CACHE_KEY = 'generales_catalogs_snapshot';
+const GENERALES_CACHE_TTL_MS = 60_000;
+
+export function invalidateGeneralesCache(): void {
+  clientMemoryCache.invalidate(GENERALES_CACHE_KEY);
+}
 
 const COL = {
   combustibles: 'combustibles',
@@ -74,7 +82,13 @@ async function fetchCollectionBounded<T>(
   }
 }
 
-export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState> {
+export async function fetchAllGeneralesCatalogs(options?: {
+  force?: boolean;
+}): Promise<GeneralesCatalogState> {
+  if (!options?.force) {
+    const cached = clientMemoryCache.get<GeneralesCatalogState>(GENERALES_CACHE_KEY);
+    if (cached) return cached;
+  }
   const [
     combustiblesRaw,
     historialRaw,
@@ -222,7 +236,7 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
-  return {
+  const result: GeneralesCatalogState = {
     combustible,
     choferes: choferesRaw.sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
     vehiculos: vehiculosRaw.sort(compareVehiculosByMatricula),
@@ -240,6 +254,8 @@ export async function fetchAllGeneralesCatalogs(): Promise<GeneralesCatalogState
     ),
     historial_chofer_vehiculo: historialChoferVehiculoRaw.sort(compareHistorialChoferVehiculo),
   };
+  clientMemoryCache.set(GENERALES_CACHE_KEY, result, GENERALES_CACHE_TTL_MS);
+  return result;
 }
 
 interface RawHistorialPrecioRow {
@@ -300,7 +316,7 @@ export function subscribeGeneralesCatalogs(
       }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
-    onUpdate({
+    const nextState: GeneralesCatalogState = {
       combustible,
       choferes: [...choferesRaw].sort((a, b) => a.nombreApellidos.localeCompare(b.nombreApellidos, 'es')),
       vehiculos: [...vehiculosRaw].sort(compareVehiculosByMatricula),
@@ -319,7 +335,9 @@ export function subscribeGeneralesCatalogs(
       historial_chofer_vehiculo: [...historialChoferVehiculoRaw].sort(
         compareHistorialChoferVehiculo
       ),
-    });
+    };
+    clientMemoryCache.set(GENERALES_CACHE_KEY, nextState, GENERALES_CACHE_TTL_MS);
+    onUpdate(nextState);
   };
 
   const handleSnapError = (colName: string, error: unknown) => {
@@ -628,6 +646,7 @@ export async function saveTarjetaDb(
 
   try {
     await setDoc(doc(db, COL.tarjetas, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -642,6 +661,7 @@ export async function deleteTarjetaDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {
     await deleteDoc(doc(db, COL.tarjetas, docId));
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.tarjetas}/${docId}`);
   }
@@ -668,6 +688,7 @@ export async function saveFincimexDb(
 
   try {
     await setDoc(doc(db, COL.fincimex, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -682,6 +703,7 @@ export async function deleteFincimexDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {
     await deleteDoc(doc(db, COL.fincimex, docId));
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.fincimex}/${docId}`);
   }
@@ -712,6 +734,7 @@ export async function saveVehiculoDb(
 
   try {
     await setDoc(doc(db, COL.vehiculos, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -734,6 +757,7 @@ export async function deleteVehiculoDb(id: string): Promise<void> {
     });
     batch.delete(doc(db, COL.vehiculos, docId));
     await batch.commit();
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.vehiculos}/${docId}`);
   }
@@ -761,6 +785,7 @@ export async function saveChoferDb(
 
   try {
     await setDoc(doc(db, COL.choferes, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -783,6 +808,7 @@ export async function deleteChoferDb(id: string): Promise<void> {
     });
     batch.delete(doc(db, COL.choferes, docId));
     await batch.commit();
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.choferes}/${docId}`);
   }
@@ -814,6 +840,7 @@ export async function saveServicioElectricoDb(
 
   try {
     await setDoc(doc(db, COL.serviciosElectricos, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -828,6 +855,7 @@ export async function deleteServicioElectricoDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {
     await deleteDoc(doc(db, COL.serviciosElectricos, docId));
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.serviciosElectricos}/${docId}`);
   }
@@ -872,6 +900,7 @@ export async function createCombustibleDb(input: {
     batch.set(doc(db, COL.combustibles, id), fuelDoc);
     batch.set(doc(db, COL.historialPrecios, histId), histDoc);
     await batch.commit();
+    invalidateGeneralesCache();
 
     return {
       ...fuelDoc,
@@ -970,6 +999,7 @@ export async function updateCombustibleDb(
     }
 
     await batch.commit();
+    invalidateGeneralesCache();
 
     return {
       ...fuelDoc,
@@ -990,6 +1020,7 @@ export async function deleteCombustibleDb(id: string): Promise<void> {
     histSnap.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, COL.combustibles, docId));
     await batch.commit();
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.combustibles}/${docId}`);
   }
@@ -1014,6 +1045,7 @@ export async function saveActividadDb(
 
   try {
     await setDoc(doc(db, COL.actividades, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -1028,6 +1060,7 @@ export async function deleteActividadDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {
     await deleteDoc(doc(db, COL.actividades, docId));
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.actividades}/${docId}`);
   }
@@ -1125,6 +1158,7 @@ export async function syncGeneralesPadronBatchDb(
       }
       await batch.commit();
     }
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COL.choferes}/${COL.vehiculos}/${COL.tarjetas}`);
   }
@@ -1149,6 +1183,7 @@ export async function saveAreaDb(
 
   try {
     await setDoc(doc(db, COL.areas, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -1163,6 +1198,7 @@ export async function deleteAreaDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {
     await deleteDoc(doc(db, COL.areas, docId));
+    invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.areas}/${docId}`);
   }
@@ -1203,6 +1239,7 @@ export async function addTipoVehiculoDb(
     }
 
     await batch.commit();
+    invalidateGeneralesCache();
     return baseList.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, COL.tiposVehiculo);
@@ -1226,11 +1263,13 @@ export async function deleteTipoVehiculoDb(
         batch.set(doc(db, COL.tiposVehiculo, id), item);
       }
       await batch.commit();
+      invalidateGeneralesCache();
       return remaining.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
     }
 
     const docId = sanitizeDocId(targetIdOrName);
     await deleteDoc(doc(db, COL.tiposVehiculo, docId));
+    invalidateGeneralesCache();
     return existingTipos
       .filter((t) => t.id !== docId)
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
@@ -1265,6 +1304,7 @@ export async function saveHistorialChoferVehiculoDb(
 
   try {
     await setDoc(doc(db, COL.historialChoferVehiculo, id), payload);
+    invalidateGeneralesCache();
     return payload;
   } catch (error) {
     handleFirestoreError(
@@ -1301,6 +1341,7 @@ export async function closeOpenHistoryForVehicleDb(
       batch.update(d.ref, patch);
     }
     await batch.commit();
+    invalidateGeneralesCache();
     return closedIds;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, COL.historialChoferVehiculo);
@@ -1333,6 +1374,7 @@ export async function closeOpenHistoryForDriverDb(
       batch.update(d.ref, patch);
     }
     await batch.commit();
+    invalidateGeneralesCache();
     return closedIds;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, COL.historialChoferVehiculo);

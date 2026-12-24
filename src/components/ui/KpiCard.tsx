@@ -50,7 +50,7 @@ export function KpiCard({
         </p>
       </div>
       <div
-        className={`flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F] ${
+        className={`flex shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-[#EAF3FC] text-[#0B5CAD] ${
           compact ? 'h-7 w-7' : 'h-9 w-9'
         }`}
       >

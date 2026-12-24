@@ -310,7 +310,7 @@ export function MovementFormModal({
             type="submit"
             disabled={submitting}
             form="combustible-movement-form"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:opacity-60"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             {submitting
@@ -344,7 +344,7 @@ export function MovementFormModal({
                       active
                         ? op === 'Carga'
                           ? 'bg-emerald-700 text-white shadow-sm'
-                          : 'bg-[#1E3A5F] text-white shadow-sm'
+                          : 'bg-[#0B5CAD] text-white shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -383,7 +383,7 @@ export function MovementFormModal({
 
         {/* Selección de tarjeta, vehículo, chofer y combustible */}
         <div className="space-y-3.5 border-t border-slate-100 pt-4">
-          <h3 className="text-xs font-semibold text-[#162B49]">
+          <h3 className="text-xs font-semibold text-[#084685]">
             Tarjeta, vehículo y portador energético
           </h3>
 
@@ -521,13 +521,13 @@ export function MovementFormModal({
         {/* Conversión Litros <-> Importe con precio histórico */}
         <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#162B49]">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#084685]">
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               Cálculo de litros e importe en CUP
             </h3>
             {selectedFuel && (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-slate-700 tabular-nums">
-                <Fuel className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+                <Fuel className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
                 Precio aplicable ({fecha || 'hoy'}): {formatMoney(applicablePriceInfo.precio)}/L
               </span>
             )}
@@ -535,7 +535,7 @@ export function MovementFormModal({
 
           {selectedFuel && (
             <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
               <span>
                 {applicablePriceInfo.isFallback
                   ? `La fecha seleccionada es anterior al historial registrado; se aplica la tarifa más antigua (${formatMoney(applicablePriceInfo.precio)}/L desde ${applicablePriceInfo.fechaDesde}).`

@@ -65,7 +65,7 @@ export function ReadingsEvolutionChart({ points }: { points: EvolutionPoint[] })
                     <span className="w-16 text-slate-500">Registros</span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-[#1E3A5F]"
+                        className="h-full rounded-full bg-[#0B5CAD]"
                         style={{ width: `${countPct}%` }}
                       />
                     </div>

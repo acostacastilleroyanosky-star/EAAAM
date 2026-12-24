@@ -6,10 +6,13 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  Mail,
   Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -24,11 +27,13 @@ import {
   adminCreatePasswordUser,
   adminDeleteRole,
   adminDeleteUserProfile,
+  adminSaveAuthPublicSettings,
   adminSaveRole,
   adminSendPasswordResetEmail,
   adminUpdateUserProfile,
   fetchAllRoles,
   fetchAllUserProfiles,
+  fetchAuthPublicSettings,
   sortUserProfiles,
   subscribeAllUserProfilesAndRoles,
 } from '../../services/authProfileRepository';
@@ -37,8 +42,10 @@ import {
   ACCOUNT_STATUS_LABELS,
   BASE_LEVEL_LABELS,
   CONFIGURABLE_MODULES,
+  DEFAULT_AUTH_PUBLIC_SETTINGS,
   findRoleDefinition,
   getRoleBadgeClass,
+  type AuthPublicSettings,
   type ModuleAccessLevel,
   type ModulePermissionsMap,
   type RoleBaseLevel,
@@ -128,7 +135,7 @@ export function UsuariosView({
   onRolesChanged,
   onNotify,
 }: UsuariosViewProps) {
-  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles'>('usuarios');
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles' | 'config'>('usuarios');
   const [profiles, setProfiles] = useState<UserProfileRecord[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -172,13 +179,22 @@ export function UsuariosView({
   const [roleSaving, setRoleSaving] = useState(false);
   const [deleteRoleTarget, setDeleteRoleTarget] = useState<RoleDefinitionRecord | null>(null);
 
+  // Configuración pública de acceso y sesiones
+  const [authSettings, setAuthSettings] = useState<AuthPublicSettings>(DEFAULT_AUTH_PUBLIC_SETTINGS);
+  const [savingConfig, setSavingConfig] = useState(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [userList, roleList] = await Promise.all([fetchAllUserProfiles(), fetchAllRoles()]);
+      const [userList, roleList, settings] = await Promise.all([
+        fetchAllUserProfiles(),
+        fetchAllRoles({ force: true }),
+        fetchAuthPublicSettings({ force: true }),
+      ]);
       setProfiles(userList);
       setRoles(roleList);
+      setAuthSettings(settings);
       onRolesChanged?.(roleList);
     } catch (err) {
       setErrorMsg(
@@ -188,6 +204,58 @@ export function UsuariosView({
       setLoading(false);
     }
   }, [onRolesChanged]);
+
+  useEffect(() => {
+    void fetchAuthPublicSettings().then((settings) => {
+      setAuthSettings(settings);
+    });
+  }, []);
+
+  const handleSaveAuthSettings = async () => {
+    setSavingConfig(true);
+    try {
+      const saved = await adminSaveAuthPublicSettings({
+        allowSelfRegistration: authSettings.allowSelfRegistration,
+        requireAdminApproval: true,
+        sessionTimeoutMinutes: authSettings.sessionTimeoutMinutes,
+        supportContact: authSettings.supportContact,
+      });
+      setAuthSettings(saved);
+      onNotify(
+        'Configuración guardada',
+        'Las políticas de registro y expiración de sesión quedaron actualizadas.',
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'No se pudo guardar',
+        formatReadableFirebaseError(err, 'Error al actualizar la configuración de acceso.'),
+        'error'
+      );
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleAdminSendReset = async (email: string) => {
+    setSendingReset(true);
+    try {
+      const targetEmail = await adminSendPasswordResetEmail(email);
+      onNotify(
+        'Enlace enviado',
+        `Se envió un correo de recuperación de contraseña a ${targetEmail}.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'No se pudo enviar el correo',
+        formatReadableFirebaseError(err, 'Verifica que el usuario tenga un correo válido.'),
+        'error'
+      );
+    } finally {
+      setSendingReset(false);
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -578,7 +646,7 @@ export function UsuariosView({
               onClick={() => setActiveTab('usuarios')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 activeTab === 'usuarios'
-                  ? 'bg-[#1E3A5F] text-white'
+                  ? 'bg-[#0B5CAD] text-white'
                   : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -590,12 +658,24 @@ export function UsuariosView({
               onClick={() => setActiveTab('roles')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 activeTab === 'roles'
-                  ? 'bg-[#1E3A5F] text-white'
+                  ? 'bg-[#0B5CAD] text-white'
                   : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Roles del sistema ({assignableRoles.length})
+              Roles ({assignableRoles.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('config')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'config'
+                  ? 'bg-[#0B5CAD] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              Configuración de acceso
             </button>
           </div>
 
@@ -603,7 +683,7 @@ export function UsuariosView({
             <button
               type="button"
               onClick={openCreateUserModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#162B49]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#084685]"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
               Crear usuario
@@ -682,7 +762,7 @@ export function UsuariosView({
                     onClick={() => setStatusFilter(st)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                       statusFilter === st
-                        ? 'bg-[#1E3A5F] text-white'
+                        ? 'bg-[#0B5CAD] text-white'
                         : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -835,13 +915,29 @@ export function UsuariosView({
                                   type="button"
                                   disabled={isSaving}
                                   onClick={() => openUserConfigModal(user)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0B5CAD] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#084685] disabled:opacity-60"
                                 >
                                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                                   {isPending || isBlocked
                                     ? 'Autorizar y asignar rol'
                                     : 'Configurar rol / módulos'}
                                 </button>
+
+                                {!user.username &&
+                                  user.authMethod === 'password' &&
+                                  !user.email.toLowerCase().endsWith('@usuarios.eaaam.local') && (
+                                    <button
+                                      type="button"
+                                      disabled={sendingReset || isSaving}
+                                      onClick={() => void handleAdminSendReset(user.email)}
+                                      title="Enviar enlace de recuperación por correo"
+                                      aria-label={`Enviar recuperación a ${user.email}`}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-[#EAF3FC] px-2 py-1.5 text-[11px] font-medium text-[#0B4F8A] hover:bg-blue-100 disabled:opacity-60"
+                                    >
+                                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span className="hidden xl:inline">Recuperación</span>
+                                    </button>
+                                  )}
 
                                 {!isBlocked && (
                                   <button
@@ -891,7 +987,7 @@ export function UsuariosView({
             <button
               type="button"
               onClick={openNewRoleModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#162B49]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#084685]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Agregar nuevo rol
@@ -960,6 +1056,125 @@ export function UsuariosView({
         </div>
       )}
 
+      {activeTab === 'config' && (
+        <div className="max-w-3xl space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="border-b border-slate-100 pb-4">
+              <h2 className="font-display text-sm font-semibold text-slate-900">
+                Políticas de registro y sesión
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Controla el auto-registro público desde la pantalla de inicio de sesión y el tiempo
+                máximo de inactividad antes de cerrar la sesión automáticamente.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-5 text-xs">
+              <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 bg-[#F4F8FC] p-4">
+                <div>
+                  <span className="font-semibold text-slate-900">
+                    Permitir registro público de nuevos usuarios
+                  </span>
+                  <p className="mt-1 leading-relaxed text-slate-600">
+                    Cuando está activo, la pantalla de inicio de sesión muestra el enlace
+                    &ldquo;Regístrate&rdquo;. Todo solicitante debe verificar su correo y queda en
+                    estado pendiente hasta que un administrador le asigne rol y permisos.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={authSettings.allowSelfRegistration}
+                  onChange={(e) =>
+                    setAuthSettings((prev) => ({
+                      ...prev,
+                      allowSelfRegistration: e.target.checked,
+                    }))
+                  }
+                  className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                />
+              </label>
+
+              <div className="rounded-xl border border-blue-100 bg-[#EAF3FC]/70 p-4 text-[#0B4F8A]">
+                <p className="font-semibold">Aprobación administrativa obligatoria</p>
+                <p className="mt-1 leading-relaxed text-slate-700">
+                  Por seguridad, las nuevas cuentas siempre se crean sin permisos y en espera de
+                  aprobación por un administrador.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="session-timeout-select"
+                    className="mb-1.5 block font-semibold text-slate-800"
+                  >
+                    Expiración de sesión por inactividad
+                  </label>
+                  <select
+                    id="session-timeout-select"
+                    value={authSettings.sessionTimeoutMinutes}
+                    onChange={(e) =>
+                      setAuthSettings((prev) => ({
+                        ...prev,
+                        sessionTimeoutMinutes: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B5CAD] focus:ring-1 focus:ring-[#0B5CAD] focus:outline-none"
+                  >
+                    <option value={15}>15 minutos</option>
+                    <option value={30}>30 minutos</option>
+                    <option value={60}>1 hora (recomendado)</option>
+                    <option value={120}>2 horas</option>
+                    <option value={240}>4 horas</option>
+                    <option value={480}>8 horas (jornada completa)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="support-contact-input"
+                    className="mb-1.5 block font-semibold text-slate-800"
+                  >
+                    Contacto de soporte (visible en acceso)
+                  </label>
+                  <input
+                    id="support-contact-input"
+                    type="text"
+                    maxLength={160}
+                    value={authSettings.supportContact}
+                    onChange={(e) =>
+                      setAuthSettings((prev) => ({
+                        ...prev,
+                        supportContact: e.target.value,
+                      }))
+                    }
+                    placeholder="Ej. Soporte TI · Ext. 102"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B5CAD] focus:ring-1 focus:ring-[#0B5CAD] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                <span className="text-[11px] text-slate-500">
+                  {authSettings.updatedAt
+                    ? `Última actualización: ${new Date(authSettings.updatedAt).toLocaleString('es-CU', { dateStyle: 'medium', timeStyle: 'short' })}`
+                    : 'Valores predeterminados activos'}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => void handleSaveAuthSettings()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#084685] disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingConfig ? 'Guardando...' : 'Guardar configuración'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal: Configurar Rol y Permisos por Módulo de un Usuario */}
       <Modal
         open={Boolean(editingUser)}
@@ -980,7 +1195,7 @@ export function UsuariosView({
               type="button"
               disabled={savingUserId === editingUser?.id}
               onClick={() => void handleSaveUserModal()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-60"
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Guardar autorización
@@ -1138,7 +1353,7 @@ export function UsuariosView({
                 type="checkbox"
                 checked={modalMustChangePassword}
                 onChange={(e) => setModalMustChangePassword(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1E3A5F] focus:ring-[#1E3A5F]"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
               />
               <div>
                 <span className="text-xs font-semibold text-slate-800">
@@ -1173,7 +1388,7 @@ export function UsuariosView({
               type="button"
               disabled={roleSaving}
               onClick={() => void handleSaveRoleModal()}
-              className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-60"
             >
               {roleSaving ? 'Guardando...' : 'Guardar rol'}
             </button>
@@ -1376,7 +1591,7 @@ export function UsuariosView({
               type="button"
               disabled={creatingUser}
               onClick={() => void handleSaveNewPasswordUser()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162B49] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-60"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
               {creatingUser ? 'Creando usuario...' : 'Crear y autorizar usuario'}

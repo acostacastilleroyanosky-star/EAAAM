@@ -172,7 +172,7 @@ export function FincimexFormModal({
           <button
             type="submit"
             form="fincimex-movement-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             {mode === 'create' ? 'Guardar movimiento' : 'Guardar cambios'}
           </button>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { Eye, Loader2 } from 'lucide-react';
+import { Eye, Loader2, ShieldAlert } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { ConcurrentEditorModal } from './components/ui/ConcurrentEditorModal';
@@ -8,10 +8,13 @@ import { Modal } from './components/ui/Modal';
 import { ToastContainer, type ToastItem, type ToastVariant } from './components/ui/ToastContainer';
 import { getDefaultSubmodule, NAVIGATION_MODULES } from './config/navigation';
 import { AppDataProvider } from './context/AppDataContext';
+import { useSessionTimeout } from './hooks/useSessionTimeout';
 import { AguaView } from './modules/agua/AguaView';
+import { EmailVerificationScreen } from './modules/auth/EmailVerificationScreen';
 import { ForcePasswordChangeModal } from './modules/auth/ForcePasswordChangeModal';
 import { LoginScreen } from './modules/auth/LoginScreen';
 import { PendingAuthorizationScreen } from './modules/auth/PendingAuthorizationScreen';
+import { UserProfileModal } from './modules/auth/UserProfileModal';
 import { CombustibleView } from './modules/combustible/CombustibleView';
 import { DashboardView } from './modules/dashboard/DashboardView';
 import { DistribucionesView } from './modules/distribuciones/DistribucionesView';
@@ -22,9 +25,12 @@ import { ReportesView } from './modules/reportes/ReportesView';
 import { TransporteView } from './modules/transporte/TransporteView';
 import { UsuariosView } from './modules/usuarios/UsuariosView';
 import {
+  clearAuthClientCache,
   ensureCurrentUserProfile,
+  subscribeAuthPublicSettings,
   subscribeCurrentUserProfileAndRoles,
 } from './services/authProfileRepository';
+import { verifySessionWithServer } from './services/authSecurityClient';
 import {
   BACKEND_STATUS,
   auth,
@@ -41,12 +47,14 @@ import {
 } from './services/presenceRepository';
 import {
   CONFIGURABLE_MODULES,
+  DEFAULT_AUTH_PUBLIC_SETTINGS,
   canWriteModule,
   findRoleDefinition,
   getAllowedModules,
   getEffectiveModuleAccess,
   isProfileAdmin,
   isUserAuthorized,
+  type AuthPublicSettings,
   type RoleDefinitionRecord,
   type UserProfileRecord,
 } from './types/auth';
@@ -76,6 +84,9 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>(() => parseHashRoute());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [systemInfoOpen, setSystemInfoOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [authSettings, setAuthSettings] = useState<AuthPublicSettings>(DEFAULT_AUTH_PUBLIC_SETTINGS);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -130,15 +141,33 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return subscribeAuthPublicSettings((next) => {
+      setAuthSettings(next);
+    });
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setAuthUser(nextUser);
       setAuthLoading(false);
       if (nextUser) {
+        setSessionExpiredNotice(false);
         void testConnection();
+        void verifySessionWithServer(nextUser).then((status) => {
+          if (!status.valid) {
+            void signOut(auth);
+            setSessionExpiredNotice(true);
+            notify(
+              'Sesión no válida',
+              'Tu sesión expiró o fue revocada. Inicia sesión nuevamente.',
+              'warning'
+            );
+          }
+        });
       }
     });
     return unsubscribe;
-  }, []);
+  }, [notify]);
 
   const verifyUserProfile = useCallback(async () => {
     if (!authUser) {
@@ -206,19 +235,78 @@ export default function App() {
     );
   }, [authUser, verifiedUid]);
 
-  const handleSignOut = useCallback(async () => {
-    if (authUser?.uid) {
-      await clearUserPresence(authUser.uid);
+  const handleSignOut = useCallback(
+    async (options?: { expired?: boolean }) => {
+      if (authUser?.uid) {
+        await clearUserPresence(authUser.uid);
+      }
+      clearAuthClientCache();
+      await signOut(auth);
+      setAuthUser(null);
+      setUserProfile(null);
+      setRolesList([]);
+      setProfileError(null);
+      setVerifiedUid(null);
+      setProfileOpen(false);
+      setRawPresence([]);
+      if (options?.expired) {
+        setSessionExpiredNotice(true);
+        notify(
+          'Sesión expirada',
+          'Tu sesión se cerró automáticamente por inactividad.',
+          'warning'
+        );
+      } else {
+        notify('Sesión cerrada', 'Has salido del entorno autenticado.', 'info');
+      }
+    },
+    [authUser?.uid, notify]
+  );
+
+  const sessionTimeout = useSessionTimeout({
+    user: authUser,
+    timeoutMinutes: authSettings.sessionTimeoutMinutes,
+    onTimeout: () => {
+      void handleSignOut({ expired: true });
+    },
+  });
+
+  const isPasswordProvider = useMemo(() => {
+    if (userProfile?.authMethod === 'password') return true;
+    return Boolean(authUser?.providerData.some((p) => p.providerId === 'password'));
+  }, [authUser, userProfile?.authMethod]);
+
+  const isInternalUsernameAccount = Boolean(
+    authUser?.email?.toLowerCase().endsWith('@usuarios.eaaam.local')
+  );
+
+  const handleCheckEmailVerified = useCallback(async () => {
+    if (!authUser) return;
+    try {
+      await authUser.reload();
+      await authUser.getIdToken(true);
+      if (!authUser.emailVerified) {
+        notify(
+          'Correo aún sin verificar',
+          'Abre el enlace enviado a tu correo antes de continuar.',
+          'warning'
+        );
+        return;
+      }
+      await verifyUserProfile();
+      notify(
+        'Correo verificado',
+        'Tu solicitud quedó registrada y en espera de aprobación.',
+        'success'
+      );
+    } catch (err) {
+      notify(
+        'No se pudo comprobar',
+        formatReadableFirebaseError(err, 'Inténtalo nuevamente en unos segundos.'),
+        'error'
+      );
     }
-    await signOut(auth);
-    setAuthUser(null);
-    setUserProfile(null);
-    setRolesList([]);
-    setProfileError(null);
-    setVerifiedUid(null);
-    setRawPresence([]);
-    notify('Sesión cerrada', 'Has salido del entorno autenticado.', 'info');
-  }, [authUser?.uid, notify]);
+  }, [authUser, notify, verifyUserProfile]);
 
   const activeRoleDef = useMemo(
     () => findRoleDefinition(userProfile?.rol ?? 'pendiente', rolesList),
@@ -432,10 +520,10 @@ export default function App() {
 
   if (authLoading || (authUser && profileLoading && !userProfile)) {
     return (
-      <div className="flex min-h-screen w-full items-center justify-center bg-[#F4F6F9] text-slate-700">
+      <div className="flex min-h-screen w-full items-center justify-center bg-[#F4F8FC] text-slate-700">
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-          <Loader2 className="h-5 w-5 animate-spin text-[#1E3A5F]" aria-hidden="true" />
-          <span className="text-xs font-medium">Verificando sesión y permisos en Firebase...</span>
+          <Loader2 className="h-5 w-5 animate-spin text-[#0B5CAD]" aria-hidden="true" />
+          <span className="text-xs font-medium">Verificando sesión y permisos...</span>
         </div>
       </div>
     );
@@ -445,7 +533,31 @@ export default function App() {
     return (
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        <LoginScreen onNotify={notify} />
+        <LoginScreen
+          expiredNotice={sessionExpiredNotice}
+          onClearExpiredNotice={() => setSessionExpiredNotice(false)}
+          onNotify={notify}
+        />
+      </div>
+    );
+  }
+
+  if (
+    !userProfile &&
+    profileError &&
+    isPasswordProvider &&
+    !authUser.emailVerified &&
+    !isInternalUsernameAccount
+  ) {
+    return (
+      <div className="min-h-screen w-full">
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <EmailVerificationScreen
+          userEmail={authUser.email ?? ''}
+          onCheckVerified={handleCheckEmailVerified}
+          onSignOut={() => void handleSignOut()}
+          onNotify={notify}
+        />
       </div>
     );
   }
@@ -512,7 +624,7 @@ export default function App() {
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-        <div className="flex h-screen w-full overflow-hidden bg-[#F4F6F9]">
+        <div className="flex h-screen w-full overflow-hidden bg-[#F4F8FC]">
           <Sidebar
             activeModule={effectiveRoute.moduleId}
             activeSubmodule={effectiveRoute.submoduleId}
@@ -522,6 +634,7 @@ export default function App() {
             activeWriters={activeWriters}
             onCloseMobile={() => setMobileMenuOpen(false)}
             onNavigate={navigate}
+            onOpenProfile={() => setProfileOpen(true)}
             onSignOut={() => void handleSignOut()}
           />
 
@@ -530,9 +643,12 @@ export default function App() {
               activeModule={effectiveRoute.moduleId}
               activeSubmodule={effectiveRoute.submoduleId}
               session={userSessionInfo}
+              allowedModuleIds={allowedModuleIds}
               activeWriters={activeWriters}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onOpenSystemInfo={() => setSystemInfoOpen(true)}
+              onOpenProfile={() => setProfileOpen(true)}
+              onNavigate={navigate}
               onSignOut={() => void handleSignOut()}
             />
 
@@ -555,6 +671,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'generales' && (
                   <GeneralesView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('generales', sub)}
                     onNotify={notify}
@@ -564,6 +681,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'control_combustible' && (
                   <CombustibleView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('control_combustible', sub)}
                     onNotify={notify}
@@ -573,6 +691,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'distribuciones' && (
                   <DistribucionesView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     currentUserLabel={userSessionInfo.displayName}
                     onSelectSubmodule={(sub) => navigate('distribuciones', sub)}
                     onNotify={notify}
@@ -593,6 +712,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'grupo_electrogeno' && (
                   <GrupoElectrogenoView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     currentUserLabel={userSessionInfo.displayName}
                     onNotify={notify}
                   />
@@ -603,6 +723,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'transporte' && (
                   <TransporteView
                     activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
                     activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('transporte', sub)}
                     onNotify={notify}
@@ -611,6 +732,7 @@ export default function App() {
 
                 {effectiveRoute.moduleId === 'reportes' && (
                   <ReportesView
+                    allowedModuleIds={allowedModuleIds}
                     onNavigateModule={navigate}
                     onNotify={notify}
                   />
@@ -645,6 +767,68 @@ export default function App() {
             }}
           />
 
+          {userProfile && (
+            <UserProfileModal
+              open={profileOpen}
+              profile={userProfile}
+              roles={rolesList}
+              activeRoleName={activeRoleDef.nombre}
+              isPasswordProvider={isPasswordProvider}
+              onClose={() => setProfileOpen(false)}
+              onDisplayNameUpdated={(nextName) => {
+                setUserProfile((prev) =>
+                  prev ? { ...prev, nombreCompleto: nextName } : prev
+                );
+              }}
+              onPasswordUpdated={() => {
+                setUserProfile((prev) =>
+                  prev ? { ...prev, debeCambiarPassword: false } : prev
+                );
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          <Modal
+            open={sessionTimeout.warningOpen}
+            title="Tu sesión está por expirar"
+            subtitle="Por seguridad, cerraremos la sesión tras un periodo de inactividad."
+            onClose={sessionTimeout.extendSession}
+            maxWidthClass="max-w-md"
+            footer={
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cerrar sesión
+                </button>
+                <button
+                  type="button"
+                  onClick={sessionTimeout.extendSession}
+                  className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685]"
+                >
+                  Mantener sesión activa
+                </button>
+              </div>
+            }
+          >
+            <div className="flex items-start gap-3 text-xs text-slate-700">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <p className="leading-relaxed">
+                Tu sesión se cerrará automáticamente en{' '}
+                <strong className="font-mono text-slate-900">
+                  {sessionTimeout.secondsRemaining} s
+                </strong>
+                . Haz clic en <strong>Mantener sesión activa</strong> para continuar trabajando sin
+                perder tu contexto.
+              </p>
+            </div>
+          </Modal>
+
           <Modal
             open={systemInfoOpen}
             title="Estado estructural del sistema · EAAAM"
@@ -654,7 +838,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSystemInfoOpen(false)}
-                className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+                className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
               >
                 Entendido
               </button>
@@ -664,10 +848,10 @@ export default function App() {
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
                 <p className="font-semibold text-slate-900">1. Implementado y conectado</p>
                 <ul className="mt-2 list-disc space-y-1 pl-4">
-                  <li>Autenticación dual (Google y usuario/contraseña administrado) mediante Firebase Auth y control de acceso por roles (RBAC).</li>
+                  <li>Autenticación dual (Google y usuario/contraseña), registro configurable, verificación de correo, recuperación segura y control de acceso por roles (RBAC).</li>
+                  <li>Protección de sesiones por inactividad, caché temporal en memoria para datos no sensibles y validación de tokens en servidor.</li>
                   <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
                   <li>Presencia en tiempo real de usuarios con permiso de escritura por menú y submenú, con advertencia ante edición concurrente.</li>
-                  <li>Layout empresarial con barra lateral azul oscuro responsive, encabezado con ruta contextual y área de trabajo clara.</li>
                 </ul>
               </div>
 

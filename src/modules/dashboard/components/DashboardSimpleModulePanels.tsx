@@ -84,7 +84,7 @@ export function DashboardAguaPanel({ canOpenModule, onNavigate }: ModuleNavProps
           <button
             type="button"
             onClick={() => onNavigate('agua', 'agua_control')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <span>Ir a Agua</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -124,7 +124,7 @@ export function DashboardAguaPanel({ canOpenModule, onNavigate }: ModuleNavProps
               key={area.title}
               className="rounded-xl border border-slate-200 bg-white p-4"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#1E3A5F]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#0B5CAD]">
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </div>
               <h3 className="mt-3 text-sm font-semibold text-slate-900">{area.title}</h3>
@@ -187,7 +187,7 @@ export function DashboardTransportePanel({ canOpenModule, onNavigate }: ModuleNa
           <button
             type="button"
             onClick={() => onNavigate('transporte', 'viajes')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <span>Ir a Transporte</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -360,7 +360,7 @@ export function DashboardUsuariosPanel({ canOpenModule, onNavigate }: ModuleNavP
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
         <div className="flex items-center gap-2 text-xs text-slate-700">
-          <Activity className="h-4 w-4 text-[#1E3A5F]" aria-hidden="true" />
+          <Activity className="h-4 w-4 text-[#0B5CAD]" aria-hidden="true" />
           <span className="font-semibold text-slate-900">
             Usuarios y Roles del Sistema
           </span>
@@ -373,7 +373,7 @@ export function DashboardUsuariosPanel({ canOpenModule, onNavigate }: ModuleNavP
         <button
           type="button"
           onClick={() => onNavigate('usuarios', 'gestion_usuarios')}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#1E3A5F] hover:bg-slate-50 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap shrink-0"
         >
           <span>Ir a Usuarios y Roles</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

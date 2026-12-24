@@ -190,7 +190,7 @@ export function GeneratorFormModal({
           <button
             type="submit"
             form="gee-generator-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             {isEdit ? 'Guardar ficha técnica' : 'Crear grupo electrógeno'}
           </button>

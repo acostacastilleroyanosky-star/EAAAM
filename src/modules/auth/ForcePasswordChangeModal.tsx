@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldAlert } from 'lucide-react';
 import { completeFirstLoginPasswordChange } from '../../services/authProfileRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
-import type { UserProfileRecord } from '../../types/auth';
+import {
+  MIN_PASSWORD_LENGTH,
+  evaluatePasswordStrength,
+  type UserProfileRecord,
+} from '../../types/auth';
 
 interface ForcePasswordChangeModalProps {
   profile: UserProfileRecord;
@@ -25,9 +29,18 @@ export function ForcePasswordChangeModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const displayUser = profile.username ? `@${profile.username}` : profile.email || userEmail;
-  const isLengthValid = newPassword.length >= 6;
+  const strength = useMemo(() => evaluatePasswordStrength(newPassword), [newPassword]);
   const doPasswordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
-  const canSubmit = isLengthValid && doPasswordsMatch && !saving;
+  const canSubmit = strength.valid && doPasswordsMatch && !saving;
+
+  const strengthBarClass =
+    strength.score <= 1
+      ? 'bg-red-500'
+      : strength.score === 2
+        ? 'bg-amber-500'
+        : strength.score === 3
+          ? 'bg-[#1575D1]'
+          : 'bg-emerald-500';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,17 +69,17 @@ export function ForcePasswordChangeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="force-password-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#062D52]/70 p-4 backdrop-blur-xs"
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Banner superior institucional */}
-        <div className="border-b border-slate-100 bg-linear-to-r from-[#1E3A5F] to-[#2B4C7E] px-6 py-5 text-white">
+        <div className="border-b border-slate-100 bg-[#0B4F8A] px-6 py-5 text-white">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white backdrop-blur-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
               <KeyRound className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-xs font-semibold tracking-wide uppercase text-blue-200">
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-200">
                 Seguridad de cuenta · EAAAM
               </p>
               <h2 id="force-password-title" className="font-display text-lg font-bold">
@@ -77,21 +90,20 @@ export function ForcePasswordChangeModal({
         </div>
 
         {/* Contenido del formulario */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-xs text-blue-900">
+        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+          <div className="rounded-xl border border-blue-100 bg-[#EAF3FC] p-3.5 text-xs text-[#0B4F8A]">
             <p className="font-medium">
               Hola, <span className="font-semibold">{profile.nombreCompleto || displayUser}</span>.
             </p>
-            <p className="mt-1 leading-relaxed text-blue-800">
+            <p className="mt-1 leading-relaxed text-slate-700">
               Por ser tu <strong>primer inicio de sesión</strong> con clave provisional asignada,
-              debes definir una nueva contraseña personal y confidencial. Esta quedará actualizada
-              directamente en Firebase Authentication para tus próximos accesos.
+              debes definir una nueva contraseña personal y confidencial.
             </p>
           </div>
 
           {errorMsg && (
             <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
               <div className="leading-relaxed">{errorMsg}</div>
             </div>
           )}
@@ -109,13 +121,13 @@ export function ForcePasswordChangeModal({
                 id="new-password"
                 type={showPassword ? 'text' : 'password'}
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres, letras y números`}
                 autoComplete="new-password"
                 disabled={saving}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] focus:outline-hidden disabled:bg-slate-100"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:border-[#0B5CAD] focus:ring-1 focus:ring-[#0B5CAD] focus:outline-hidden disabled:bg-slate-100"
               />
               <button
                 type="button"
@@ -131,17 +143,27 @@ export function ForcePasswordChangeModal({
                 )}
               </button>
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
-              {isLengthValid ? (
-                <span className="flex items-center gap-1 text-emerald-700 font-medium">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  Longitud válida (al menos 6 caracteres)
-                </span>
-              ) : (
-                <span className="text-slate-500">
-                  Debe tener 6 o más caracteres.
-                </span>
+            <div className="mt-2 space-y-1">
+              {newPassword.length > 0 && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className={`h-full transition-all duration-200 ${strengthBarClass}`}
+                    style={{ width: `${(strength.score / 4) * 100}%` }}
+                  />
+                </div>
               )}
+              <div className="flex items-center gap-1.5 text-[11px]">
+                {strength.valid ? (
+                  <span className="flex items-center gap-1 font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                    Seguridad {strength.label.toLowerCase()} · Requisitos cumplidos
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    Mínimo {MIN_PASSWORD_LENGTH} caracteres combinando letras y números.
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -158,13 +180,13 @@ export function ForcePasswordChangeModal({
                 id="confirm-password"
                 type={showConfirm ? 'text' : 'password'}
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repite la contraseña"
                 autoComplete="new-password"
                 disabled={saving}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] focus:outline-hidden disabled:bg-slate-100"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:border-[#0B5CAD] focus:ring-1 focus:ring-[#0B5CAD] focus:outline-hidden disabled:bg-slate-100"
               />
               <button
                 type="button"
@@ -183,12 +205,12 @@ export function ForcePasswordChangeModal({
             {confirmPassword.length > 0 && (
               <div className="mt-1.5 text-[11px]">
                 {doPasswordsMatch ? (
-                  <span className="flex items-center gap-1 text-emerald-700 font-medium">
+                  <span className="flex items-center gap-1 font-medium text-emerald-700">
                     <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                     Las contraseñas coinciden
                   </span>
                 ) : (
-                  <span className="text-amber-700 font-medium">
+                  <span className="font-medium text-amber-700">
                     Las contraseñas no coinciden todavía
                   </span>
                 )}
@@ -197,7 +219,7 @@ export function ForcePasswordChangeModal({
           </div>
 
           {/* Acciones */}
-          <div className="pt-2 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
               onClick={onSignOut}
@@ -211,12 +233,12 @@ export function ForcePasswordChangeModal({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#162B49] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0B5CAD] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#084685] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
             >
               {saving ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  Guardando en Firebase...
+                  Guardando...
                 </>
               ) : (
                 'Guardar nueva contraseña e ingresar'

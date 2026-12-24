@@ -37,7 +37,7 @@ export function GeneratorCharts({ stats, periodLabel }: GeneratorChartsProps) {
           </div>
           <div className="flex items-center gap-3 text-[11px] text-slate-600">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-[#1E3A5F]" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-sm bg-[#0B5CAD]" aria-hidden="true" />
               Horas (h)
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -62,7 +62,7 @@ export function GeneratorCharts({ stats, periodLabel }: GeneratorChartsProps) {
                   <div key={point.key} className="flex flex-1 flex-col items-center gap-1.5">
                     <div className="flex h-28 items-end gap-1">
                       <div className="flex flex-col items-center">
-                        <span className="mb-0.5 font-mono text-[9px] tabular-nums text-[#1E3A5F]">
+                        <span className="mb-0.5 font-mono text-[9px] tabular-nums text-[#0B5CAD]">
                           {point.horasTrabajadas > 0
                             ? formatNumber(point.horasTrabajadas)
                             : ''}
@@ -72,7 +72,7 @@ export function GeneratorCharts({ stats, periodLabel }: GeneratorChartsProps) {
                           style={{
                             height: `${Math.max(point.horasTrabajadas > 0 ? 5 : 0, hPx)}px`,
                           }}
-                          className="w-3 rounded-t bg-[#1E3A5F] transition-opacity hover:opacity-85"
+                          className="w-3 rounded-t bg-[#0B5CAD] transition-opacity hover:opacity-85"
                         />
                       </div>
                       <div className="flex flex-col items-center">

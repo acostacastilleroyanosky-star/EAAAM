@@ -1,5 +1,8 @@
 import {
+  EmailAuthProvider,
   createUserWithEmailAndPassword,
+  reauthenticateWithCredential,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
@@ -23,8 +26,11 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  DEFAULT_AUTH_PUBLIC_SETTINGS,
   DEFAULT_ROLE_FALLBACKS,
+  MIN_PASSWORD_LENGTH,
   isProfileAdmin,
+  type AuthPublicSettings,
   type ModuleAccessLevel,
   type ModulePermissionsMap,
   type RoleBaseLevel,
@@ -33,6 +39,7 @@ import {
   type UserProfileRecord,
 } from '../types/auth';
 import type { ModuleId } from '../types/navigation';
+import { clientMemoryCache } from '../utils/memoryCache';
 import {
   OperationType,
   auth,
@@ -49,6 +56,10 @@ const INTERNAL_USERNAME_DOMAIN = 'usuarios.eaaam.local';
 const ROLES_COLLECTION = 'roles_sistema';
 const PROFILES_COLLECTION = 'perfiles_usuario';
 const CONFIG_COLLECTION = 'config_sistema';
+const AUTH_PUBLIC_DOC_ID = 'registro_publico';
+const ROLES_CACHE_KEY = 'system_roles_list';
+const AUTH_SETTINGS_CACHE_KEY = 'auth_public_settings';
+const NON_SENSITIVE_CACHE_TTL_MS = 60_000;
 
 export function resolveLoginIdentifierToEmail(identifier: string): {
   authEmail: string;
@@ -163,11 +174,17 @@ async function seedDefaultSystemRolesIfNeeded(existingRoles: RoleDefinitionRecor
   }
 }
 
-export async function fetchAllRoles(): Promise<RoleDefinitionRecord[]> {
+export async function fetchAllRoles(options?: { force?: boolean }): Promise<RoleDefinitionRecord[]> {
+  if (!options?.force) {
+    const cached = clientMemoryCache.get<RoleDefinitionRecord[]>(ROLES_CACHE_KEY);
+    if (cached) return cached;
+  }
   try {
     const snap = await getDocs(query(collection(db, ROLES_COLLECTION), limit(100)));
     const list = snap.docs.map((d) => mapRoleDoc(d.id, d.data()));
-    return mergeWithDefaultRoles(list);
+    const merged = mergeWithDefaultRoles(list);
+    clientMemoryCache.set(ROLES_CACHE_KEY, merged, NON_SENSITIVE_CACHE_TTL_MS);
+    return merged;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, ROLES_COLLECTION);
   }
@@ -410,6 +427,7 @@ export async function adminSaveRole(params: {
     };
 
     await setDoc(ref, payload);
+    clientMemoryCache.invalidate(ROLES_CACHE_KEY);
     return mapRoleDoc(cleanCode, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -430,6 +448,7 @@ export async function adminDeleteRole(codigo: string): Promise<void> {
   const path = `${ROLES_COLLECTION}/${cleanCode}`;
   try {
     await deleteDoc(doc(db, ROLES_COLLECTION, cleanCode));
+    clientMemoryCache.invalidate(ROLES_CACHE_KEY);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -572,8 +591,221 @@ export async function completeFirstLoginPasswordChange(newPassword: string): Pro
 
 export async function adminSendPasswordResetEmail(identifier: string): Promise<string> {
   const { authEmail } = resolveLoginIdentifierToEmail(identifier);
+  if (authEmail.endsWith(`@${INTERNAL_USERNAME_DOMAIN}`)) {
+    throw new Error(
+      'Esta cuenta interna no dispone de buzón de correo. Asigna una clave provisional desde Usuarios y Roles.'
+    );
+  }
   await sendPasswordResetEmail(auth, authEmail);
   return authEmail;
+}
+
+/**
+ * Envío seguro de enlace de recuperación sin revelar si el correo está registrado.
+ */
+export async function requestPasswordResetEmail(email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    throw new Error('Ingresa un correo electrónico válido.');
+  }
+  if (clean.endsWith(`@${INTERNAL_USERNAME_DOMAIN}`)) {
+    // Respuesta silenciosa para no filtrar cuentas internas
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(auth, clean);
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+    if (code === 'auth/user-not-found' || code === 'auth/invalid-email') {
+      // No revelar si el correo existe en la base de usuarios
+      return;
+    }
+    throw err;
+  }
+}
+
+function mapAuthPublicSettings(raw: Record<string, unknown> | undefined): AuthPublicSettings {
+  if (!raw) return DEFAULT_AUTH_PUBLIC_SETTINGS;
+  const timeout = Number(raw.sessionTimeoutMinutes);
+  return {
+    allowSelfRegistration: Boolean(raw.allowSelfRegistration),
+    requireAdminApproval: raw.requireAdminApproval !== false,
+    sessionTimeoutMinutes:
+      Number.isFinite(timeout) && timeout >= 15 && timeout <= 480
+        ? Math.round(timeout)
+        : DEFAULT_AUTH_PUBLIC_SETTINGS.sessionTimeoutMinutes,
+    supportContact:
+      typeof raw.supportContact === 'string' && raw.supportContact.trim().length > 0
+        ? raw.supportContact.trim().slice(0, 160)
+        : DEFAULT_AUTH_PUBLIC_SETTINGS.supportContact,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+  };
+}
+
+export async function fetchAuthPublicSettings(options?: {
+  force?: boolean;
+}): Promise<AuthPublicSettings> {
+  if (!options?.force) {
+    const cached = clientMemoryCache.get<AuthPublicSettings>(AUTH_SETTINGS_CACHE_KEY);
+    if (cached) return cached;
+  }
+  try {
+    const snap = await getDoc(doc(db, CONFIG_COLLECTION, AUTH_PUBLIC_DOC_ID));
+    const settings = snap.exists()
+      ? mapAuthPublicSettings(snap.data())
+      : DEFAULT_AUTH_PUBLIC_SETTINGS;
+    clientMemoryCache.set(AUTH_SETTINGS_CACHE_KEY, settings, NON_SENSITIVE_CACHE_TTL_MS);
+    return settings;
+  } catch {
+    return DEFAULT_AUTH_PUBLIC_SETTINGS;
+  }
+}
+
+export function subscribeAuthPublicSettings(
+  onUpdate: (settings: AuthPublicSettings) => void
+): Unsubscribe {
+  const ref = doc(db, CONFIG_COLLECTION, AUTH_PUBLIC_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      const next = snap.exists()
+        ? mapAuthPublicSettings(snap.data())
+        : DEFAULT_AUTH_PUBLIC_SETTINGS;
+      clientMemoryCache.set(AUTH_SETTINGS_CACHE_KEY, next, NON_SENSITIVE_CACHE_TTL_MS);
+      onUpdate(next);
+    },
+    () => {
+      onUpdate(DEFAULT_AUTH_PUBLIC_SETTINGS);
+    }
+  );
+}
+
+export async function adminSaveAuthPublicSettings(
+  next: Omit<AuthPublicSettings, 'updatedAt'>
+): Promise<AuthPublicSettings> {
+  const cleanTimeout = Math.max(15, Math.min(480, Math.round(next.sessionTimeoutMinutes || 60)));
+  const payload: AuthPublicSettings = {
+    allowSelfRegistration: Boolean(next.allowSelfRegistration),
+    requireAdminApproval: true,
+    sessionTimeoutMinutes: cleanTimeout,
+    supportContact: clampStr(next.supportContact.trim() || DEFAULT_AUTH_PUBLIC_SETTINGS.supportContact, 160),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const path = `${CONFIG_COLLECTION}/${AUTH_PUBLIC_DOC_ID}`;
+  try {
+    await setDoc(doc(db, CONFIG_COLLECTION, AUTH_PUBLIC_DOC_ID), payload);
+    clientMemoryCache.set(AUTH_SETTINGS_CACHE_KEY, payload, NON_SENSITIVE_CACHE_TTL_MS);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function selfRegisterWithEmail(params: {
+  email: string;
+  password: string;
+  nombreCompleto: string;
+}): Promise<void> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanName = clampStr(params.nombreCompleto, 150);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Ingresa un correo electrónico válido.');
+  }
+  if (cleanName.length < 2) {
+    throw new Error('Ingresa tu nombre completo (mínimo 2 caracteres).');
+  }
+  if (params.password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+  }
+
+  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
+  try {
+    await updateProfile(cred.user, { displayName: cleanName });
+  } catch {
+    // No bloqueante
+  }
+  try {
+    await sendEmailVerification(cred.user);
+  } catch {
+    // El usuario podrá reenviar el correo desde la pantalla de verificación
+  }
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('No hay una sesión activa.');
+  }
+  await sendEmailVerification(currentUser);
+}
+
+export async function updateOwnDisplayName(nombreCompleto: string): Promise<string> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('No hay una sesión activa de usuario.');
+  }
+  const cleanName = clampStr(nombreCompleto, 150);
+  if (cleanName.length < 2) {
+    throw new Error('El nombre debe tener al menos 2 caracteres.');
+  }
+
+  try {
+    await updateProfile(currentUser, { displayName: cleanName });
+  } catch {
+    // Continuar actualizando el perfil en Firestore
+  }
+
+  const nowIso = new Date().toISOString();
+  const path = `${PROFILES_COLLECTION}/${currentUser.uid}`;
+  try {
+    await updateDoc(doc(db, PROFILES_COLLECTION, currentUser.uid), {
+      nombreCompleto: cleanName,
+      actualizadoEn: nowIso,
+    });
+    return cleanName;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function changeOwnPassword(params: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) {
+    throw new Error('No hay una sesión activa con correo y contraseña.');
+  }
+  if (!params.currentPassword) {
+    throw new Error('Ingresa tu contraseña actual para confirmar el cambio.');
+  }
+  if (params.newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+  }
+  if (params.currentPassword === params.newPassword) {
+    throw new Error('La nueva contraseña debe ser diferente a la actual.');
+  }
+
+  const credential = EmailAuthProvider.credential(currentUser.email, params.currentPassword);
+  await reauthenticateWithCredential(currentUser, credential);
+  await updatePassword(currentUser, params.newPassword);
+
+  const nowIso = new Date().toISOString();
+  const path = `${PROFILES_COLLECTION}/${currentUser.uid}`;
+  try {
+    await updateDoc(doc(db, PROFILES_COLLECTION, currentUser.uid), {
+      debeCambiarPassword: false,
+      actualizadoEn: nowIso,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function clearAuthClientCache(): void {
+  clientMemoryCache.clearAll();
 }
 
 export async function adminDeleteUserProfile(userId: string): Promise<void> {

@@ -55,7 +55,7 @@ export function MovementDetailModal({
           <button
             type="button"
             onClick={() => onEdit(movement)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             Editar movimiento
@@ -69,7 +69,7 @@ export function MovementDetailModal({
             <dt className="text-[11px] font-medium text-slate-500">Tipo de operación</dt>
             <dd
               className={`mt-1 text-xs font-semibold ${
-                movement.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#1E3A5F]'
+                movement.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
               }`}
             >
               {movement.tipoOperacion}

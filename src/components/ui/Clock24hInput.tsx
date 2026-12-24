@@ -372,7 +372,7 @@ export function Clock24hInput({
           onClick={handleToggleDial}
           aria-label="Abrir reloj 24 horas"
           title="Seleccionar hora en reloj 24h"
-          className="absolute right-1 inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#1E3A5F]"
+          className="absolute right-1 inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0B5CAD]"
         >
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -399,7 +399,7 @@ export function Clock24hInput({
                   }}
                   className={`rounded-md px-2 py-1 font-mono text-base font-bold tabular-nums transition-colors ${
                     mode === 'hour'
-                      ? 'bg-[#1E3A5F] text-white'
+                      ? 'bg-[#0B5CAD] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
@@ -414,7 +414,7 @@ export function Clock24hInput({
                   }}
                   className={`rounded-md px-2 py-1 font-mono text-base font-bold tabular-nums transition-colors ${
                     mode === 'minute'
-                      ? 'bg-[#1E3A5F] text-white'
+                      ? 'bg-[#0B5CAD] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
@@ -508,7 +508,7 @@ export function Clock24hInput({
                       y1={DIAL_CENTER}
                       x2={DIAL_CENTER}
                       y2={DIAL_CENTER - handRadius}
-                      stroke="#1E3A5F"
+                      stroke="#0B5CAD"
                       strokeWidth={2}
                       strokeLinecap="round"
                     />
@@ -516,10 +516,10 @@ export function Clock24hInput({
                       cx={DIAL_CENTER}
                       cy={DIAL_CENTER - handRadius}
                       r={handTipRadius}
-                      fill="#1E3A5F"
+                      fill="#0B5CAD"
                     />
                   </g>
-                  <circle cx={DIAL_CENTER} cy={DIAL_CENTER} r={4} fill="#1E3A5F" />
+                  <circle cx={DIAL_CENTER} cy={DIAL_CENTER} r={4} fill="#0B5CAD" />
                 </svg>
 
                 {/* Botones táctiles directos para cada número */}
@@ -547,8 +547,8 @@ export function Clock24hInput({
                           }}
                           className={`absolute flex h-7 w-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
                             active
-                              ? 'bg-[#1E3A5F] text-white'
-                              : 'text-slate-800 hover:bg-[#1E3A5F]/15'
+                              ? 'bg-[#0B5CAD] text-white'
+                              : 'text-slate-800 hover:bg-[#0B5CAD]/15'
                           }`}
                         >
                           {pad2(hr)}
@@ -578,8 +578,8 @@ export function Clock24hInput({
                           }}
                           className={`absolute flex h-6 w-6 items-center justify-center rounded-full font-mono text-[10px] font-semibold transition-colors ${
                             active
-                              ? 'bg-[#1E3A5F] text-white'
-                              : 'text-slate-600 hover:bg-[#1E3A5F]/15'
+                              ? 'bg-[#0B5CAD] text-white'
+                              : 'text-slate-600 hover:bg-[#0B5CAD]/15'
                           }`}
                         >
                           {hr}
@@ -610,8 +610,8 @@ export function Clock24hInput({
                           }}
                           className={`absolute flex h-7 w-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
                             active
-                              ? 'bg-[#1E3A5F] text-white'
-                              : 'text-slate-800 hover:bg-[#1E3A5F]/15'
+                              ? 'bg-[#0B5CAD] text-white'
+                              : 'text-slate-800 hover:bg-[#0B5CAD]/15'
                           }`}
                         >
                           {pad2(min)}
@@ -665,7 +665,7 @@ export function Clock24hInput({
                     commitTime(selectedHour, selectedMinute);
                     setOpen(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-md bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#162B49]"
+                  className="inline-flex items-center gap-1 rounded-md bg-[#0B5CAD] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#084685]"
                 >
                   <Check className="h-3 w-3" />
                   Listo

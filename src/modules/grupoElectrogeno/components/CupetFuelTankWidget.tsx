@@ -44,7 +44,7 @@ export function CupetFuelTankWidget({
       ? '#b91c1c'
       : isLowLevel
         ? '#d97706'
-        : '#1e3a5f';
+        : '#0B5CAD';
 
   // Geometría del cuerpo interno del tanque horizontal dentro del SVG (viewBox 0 0 380 190)
   const tankTopY = 38;
@@ -62,7 +62,7 @@ export function CupetFuelTankWidget({
     <div className="flex w-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1E3A5F]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#0B5CAD]">
             <Fuel className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
@@ -142,7 +142,7 @@ export function CupetFuelTankWidget({
             <rect x="148" y="22" width="48" height="16" rx="3" fill="#64748b" />
             <rect x="142" y="18" width="60" height="6" rx="2" fill="#334155" />
             <rect x="234" y="27" width="18" height="12" rx="2" fill="#94a3b8" />
-            <rect x="231" y="23" width="24" height="5" rx="2" fill="#1e3a5f" />
+            <rect x="231" y="23" width="24" height="5" rx="2" fill="#0B5CAD" />
 
             {/* Cuerpo exterior del tanque */}
             <rect
@@ -295,7 +295,7 @@ export function CupetFuelTankWidget({
         <div className="grid w-full max-w-[320px] grid-cols-2 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/80 text-center">
           <div className="flex flex-col items-center justify-center px-4 py-3">
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-              <Droplets className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <Droplets className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
               Nivel en tanque
             </span>
             <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
@@ -305,7 +305,7 @@ export function CupetFuelTankWidget({
 
           <div className="flex flex-col items-center justify-center px-4 py-3">
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-              <Timer className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <Timer className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
               Cobertura
             </span>
             <p
@@ -314,7 +314,7 @@ export function CupetFuelTankWidget({
                   ? 'text-slate-400'
                   : isBelowReserve
                     ? 'text-red-700'
-                    : 'text-[#1E3A5F]'
+                    : 'text-[#0B5CAD]'
               }`}
             >
               {formattedCoverageHours}

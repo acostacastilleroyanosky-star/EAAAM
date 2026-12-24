@@ -18,7 +18,7 @@ export function ModuleNotice({ stage, implementedText, pendingText }: ModuleNoti
     <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2 font-medium text-slate-800">
-          <Layers className="h-4 w-4 shrink-0 text-[#1E3A5F]" aria-hidden="true" />
+          <Layers className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
           <span>{STAGE_LABEL[stage]}</span>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-500">

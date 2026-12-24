@@ -192,7 +192,7 @@ export function ElectricidadDashboardCharts({
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1E3A5F]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#0B5CAD]">
                 <BarChart3 className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
@@ -206,7 +206,7 @@ export function ElectricidadDashboardCharts({
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#1E3A5F]" /> Plan
+                <span className="h-2.5 w-2.5 rounded-full bg-[#0B5CAD]" /> Plan
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Real
@@ -236,7 +236,7 @@ export function ElectricidadDashboardCharts({
                       <span className="w-10 text-[10px] text-slate-400">Plan</span>
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
                         <div
-                          className="h-full rounded-full bg-[#1E3A5F] transition-all duration-500"
+                          className="h-full rounded-full bg-[#0B5CAD] transition-all duration-500"
                           style={{ width: `${planPct}%` }}
                         />
                       </div>
@@ -337,7 +337,7 @@ export function ElectricidadDashboardCharts({
                         <span className="w-10 text-[10px] text-slate-400">Plan</span>
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
                           <div
-                            className="h-full rounded-full bg-[#1E3A5F] transition-all duration-500"
+                            className="h-full rounded-full bg-[#0B5CAD] transition-all duration-500"
                             style={{ width: `${planPct}%` }}
                           />
                         </div>

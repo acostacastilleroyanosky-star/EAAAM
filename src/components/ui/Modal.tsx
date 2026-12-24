@@ -48,20 +48,20 @@ export function Modal({
       <div
         className={`relative z-10 flex max-h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-[#162B49] px-5 py-4 text-white">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-[#0B4F8A] px-5 py-4 text-white">
           <div className="min-w-0">
             <h2 id="modal-title" className="text-sm font-semibold tracking-tight text-white">
               {title}
             </h2>
             {subtitle && (
-              <p className="mt-0.5 text-xs text-slate-300">{subtitle}</p>
+              <p className="mt-0.5 text-xs text-blue-100">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar ventana"
-            className="rounded-md p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+            className="rounded-md p-1.5 text-blue-100 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
           >
             <X className="h-4 w-4" />
           </button>

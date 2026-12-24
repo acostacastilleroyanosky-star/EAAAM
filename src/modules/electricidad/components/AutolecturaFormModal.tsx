@@ -160,7 +160,7 @@ export function AutolecturaFormModal({
           <button
             type="submit"
             form="electricidad-reading-form"
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49]"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
             {mode === 'create' ? 'Registrar autolectura' : 'Guardar cambios'}
           </button>
@@ -170,7 +170,7 @@ export function AutolecturaFormModal({
       <form id="electricidad-reading-form" onSubmit={handleSubmit} className="space-y-5" noValidate>
         {/* Datos generales */}
         <div className="space-y-3.5">
-          <h3 className="text-xs font-semibold text-[#162B49]">
+          <h3 className="text-xs font-semibold text-[#084685]">
             Datos generales del servicio
           </h3>
 
@@ -249,7 +249,7 @@ export function AutolecturaFormModal({
 
         {/* Datos de lectura */}
         <div className="space-y-3.5 border-t border-slate-100 pt-4">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#162B49]">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#084685]">
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             Datos de lectura acumulada del metro
           </h3>

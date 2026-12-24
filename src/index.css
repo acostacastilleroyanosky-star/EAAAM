@@ -4,11 +4,14 @@
   --font-display: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: "Public Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-navy-950: #0B192E;
-  --color-navy-900: #10223F;
-  --color-navy-800: #162B49;
-  --color-navy-700: #1E3A5F;
-  --color-navy-600: #294B77;
+  --color-navy-950: #062D52;
+  --color-navy-900: #083D6D;
+  --color-navy-800: #0B4F8A;
+  --color-navy-700: #0B5CAD;
+  --color-navy-600: #1575D1;
+  --color-corp-50: #F4F8FC;
+  --color-corp-100: #EAF3FC;
+  --color-corp-200: #D5E6F7;
 }
 
 @layer base {

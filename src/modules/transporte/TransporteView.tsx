@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Car, Users } from 'lucide-react';
 import { DataTable } from '../../components/ui/DataTable';
 import { SchemaPreviewModal } from '../../components/ui/SchemaPreviewModal';
+import { useAppData } from '../../context/AppDataContext';
 import type { UserPresenceRecord } from '../../services/presenceRepository';
+import { isChoferDeBaja } from '../../types/generales';
 import type { FormFieldSchema, TableColumn } from '../../types/domain';
 import type { SubmoduleId } from '../../types/navigation';
 
@@ -31,6 +34,7 @@ const VIAJE_FIELDS: FormFieldSchema[] = [
 
 interface TransporteViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -38,12 +42,20 @@ interface TransporteViewProps {
 
 export function TransporteView({
   activeSubmodule,
+  readOnly = false,
   activeWriters = [],
   onSelectSubmodule,
   onNotify,
 }: TransporteViewProps) {
+  const { catalogs } = useAppData();
   const [modalOpen, setModalOpen] = useState(false);
   const [periodMode, setPeriodMode] = useState<'dia' | 'semana' | 'mes'>('dia');
+
+  const fleetSummary = useMemo(() => {
+    const activeVehicles = catalogs.vehiculos.filter((v) => v.estado === 'Activo').length;
+    const activeDrivers = catalogs.choferes.filter((c) => !isChoferDeBaja(c)).length;
+    return { activeVehicles, totalVehicles: catalogs.vehiculos.length, activeDrivers };
+  }, [catalogs.vehiculos, catalogs.choferes]);
 
   const currentSub: TransporteSubId =
     activeSubmodule === 'recorridos_resumen' ? 'recorridos_resumen' : 'viajes';
@@ -57,13 +69,28 @@ export function TransporteView({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-          Transporte
-        </h1>
-        <p className="mt-1 text-xs text-slate-500">
-          Control de viajes, asignación de vehículos y choferes, recorridos, distancias y destinos
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+            Transporte
+          </h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Control de viajes, asignación de vehículos y choferes, recorridos, distancias y destinos
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-100 bg-[#EAF3FC] px-3 py-1.5 font-medium text-[#0B4F8A]">
+            <Car className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="tabular-nums">
+              {fleetSummary.activeVehicles} / {fleetSummary.totalVehicles} vehículos activos
+            </span>
+          </div>
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700">
+            <Users className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+            <span className="tabular-nums">{fleetSummary.activeDrivers} choferes activos</span>
+          </div>
+        </div>
       </div>
 
       <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
@@ -91,7 +118,7 @@ export function TransporteView({
               }
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                 active
-                  ? 'bg-[#1E3A5F] text-white'
+                  ? 'bg-[#0B5CAD] text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -122,7 +149,7 @@ export function TransporteView({
             rows={[]}
             searchPlaceholder="Buscar por matrícula, chofer, actividad o destino..."
             primaryActionLabel="Nuevo viaje"
-            onPrimaryAction={() => setModalOpen(true)}
+            onPrimaryAction={readOnly ? undefined : () => setModalOpen(true)}
             onExportAction={notifyPending}
             extraToolbarSlot={
               <input

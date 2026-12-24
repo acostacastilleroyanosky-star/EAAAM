@@ -149,6 +149,18 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() <= 64;
     }
 
+    function isValidAuthPublicConfig(data) {
+      return data.keys().hasAll(['allowSelfRegistration', 'requireAdminApproval', 'sessionTimeoutMinutes', 'supportContact', 'updatedAt']) &&
+        data.keys().hasOnly(['allowSelfRegistration', 'requireAdminApproval', 'sessionTimeoutMinutes', 'supportContact', 'updatedAt']) &&
+        data.allowSelfRegistration is bool &&
+        data.requireAdminApproval is bool &&
+        data.sessionTimeoutMinutes is number &&
+        data.sessionTimeoutMinutes >= 15 &&
+        data.sessionTimeoutMinutes <= 480 &&
+        data.supportContact is string && data.supportContact.size() <= 160 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isValidRoleDefinition(data) {
       return data.keys().hasAll(['codigo', 'nombre', 'descripcion', 'nivelBase', 'permisosPorDefecto', 'esSistema', 'creadoEn', 'actualizadoEn']) &&
         data.keys().hasOnly(['codigo', 'nombre', 'descripcion', 'nivelBase', 'permisosPorDefecto', 'esSistema', 'creadoEn', 'actualizadoEn']) &&
@@ -616,21 +628,34 @@ service cloud.firestore {
     // BOOTSTRAP & RBAC COLLECTIONS
     // =========================================================================
     match /config_sistema/{docId} {
-      // Solo 'bootstrap' es legible por usuarios autenticados y verificados para la
-      // transacción atómica de inicio de sesión; otros documentos de configuración
-      // requieren rol Administrador.
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (
-        docId == 'bootstrap' || isAdmin()
+      // 'registro_publico' contiene únicamente banderas no sensibles de configuración
+      // de acceso (sin correos, usuarios, hashes ni tokens) para mostrar opciones de
+      // registro/soporte en la pantalla de inicio de sesión.
+      allow get: if isValidId(docId) && (
+        docId == 'registro_publico' ||
+        (isSignedInAndVerified() && (docId == 'bootstrap' || isAdmin()))
       );
-      allow create: if isSignedInAndVerified() &&
-        docId == 'bootstrap' &&
-        request.auth.token.email_verified == true &&
-        isValidBootstrapSentinel(incoming()) &&
-        incoming().adminUid == request.auth.uid &&
-        incoming().adminEmail == request.auth.token.email &&
-        !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
-        existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid));
-      allow update, delete, list: if false;
+      allow create: if isSignedInAndVerified() && (
+        (
+          docId == 'bootstrap' &&
+          request.auth.token.email_verified == true &&
+          isValidBootstrapSentinel(incoming()) &&
+          incoming().adminUid == request.auth.uid &&
+          incoming().adminEmail == request.auth.token.email &&
+          !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
+          existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid))
+        ) ||
+        (
+          docId == 'registro_publico' &&
+          isAdmin() &&
+          isValidAuthPublicConfig(incoming())
+        )
+      );
+      allow update: if isSignedInAndVerified() &&
+        docId == 'registro_publico' &&
+        isAdmin() &&
+        isValidAuthPublicConfig(incoming());
+      allow delete, list: if false;
     }
 
     match /roles_sistema/{roleCode} {

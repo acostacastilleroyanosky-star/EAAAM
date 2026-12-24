@@ -95,6 +95,7 @@ const VALID_DIST_SUBMODULES: DistSubId[] = [
 
 interface DistribucionesViewProps {
   activeSubmodule: SubmoduleId | null;
+  readOnly?: boolean;
   currentUserLabel: string;
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (
@@ -142,6 +143,7 @@ function renderStatusBadge(status: PlanExecutionStatus) {
 
 export function DistribucionesView({
   activeSubmodule,
+  readOnly = false,
   currentUserLabel,
   onSelectSubmodule,
   onNotify,
@@ -519,6 +521,7 @@ export function DistribucionesView({
 
   // Handlers CRUD Planes
   const handleSavePlan = async (record: FuelPlanRecord) => {
+    if (readOnly) return;
     const isEdit = plans.some((p) => p.id === record.id);
     try {
       await upsertPlanDb(record);
@@ -545,7 +548,7 @@ export function DistribucionesView({
   };
 
   const handleConfirmDeletePlan = async () => {
-    if (!deletePlanTarget) return;
+    if (readOnly || !deletePlanTarget) return;
     const hasAsg = assignments.some((a) => a.planId === deletePlanTarget.id);
     const hasDet = details.some((d) => d.planId === deletePlanTarget.id);
     if (hasAsg || hasDet) {
@@ -581,6 +584,7 @@ export function DistribucionesView({
 
   // Handlers CRUD Asignaciones
   const handleSaveAssignment = async (record: FuelAssignmentRecord) => {
+    if (readOnly) return;
     const isEdit = assignments.some((a) => a.id === record.id);
     try {
       await upsertAssignmentDb(record);
@@ -607,7 +611,7 @@ export function DistribucionesView({
   };
 
   const handleConfirmDeleteAssignment = async () => {
-    if (!deleteAsgTarget) return;
+    if (readOnly || !deleteAsgTarget) return;
     const hasDet = details.some((d) => d.assignmentId === deleteAsgTarget.id);
     if (hasDet) {
       onNotify(
@@ -671,6 +675,7 @@ export function DistribucionesView({
 
   // Sincronizar movimientos de carga del día desde Control de Combustible sin duplicar
   const handleSyncDayMovements = async () => {
+    if (readOnly) return;
     const unsynced = dailyDocument.operationTraceItems.filter(
       (i) => i.sourceType === 'movimiento_sin_sincronizar'
     );
@@ -755,6 +760,7 @@ export function DistribucionesView({
   };
 
   const handleSaveDailyHeader = async () => {
+    if (readOnly) return;
     const nowIso = new Date().toISOString();
     const { list, target } = ensureDistributionForDate(distributions, selectedDate);
     const updatedTarget: DailyDistributionRecord = {
@@ -789,6 +795,7 @@ export function DistribucionesView({
   };
 
   const handleSaveDailyDetail = async (record: DailyDistributionDetailRecord) => {
+    if (readOnly) return;
     const { list: nextDistributions, target } = ensureDistributionForDate(
       distributions,
       selectedDate
@@ -826,7 +833,7 @@ export function DistribucionesView({
   };
 
   const handleConfirmDeleteDetail = async () => {
-    if (!deleteDetailTarget) return;
+    if (readOnly || !deleteDetailTarget) return;
     try {
       await deleteDistributionDetailDb(deleteDetailTarget.id);
     } catch (err) {
@@ -850,6 +857,7 @@ export function DistribucionesView({
   };
 
   const handleSaveOtherSupply = async (record: OtherFuelSupplyRecord) => {
+    if (readOnly) return;
     try {
       await upsertOtherSupplyDb(record);
     } catch (err) {
@@ -873,7 +881,7 @@ export function DistribucionesView({
   };
 
   const handleConfirmDeleteOtherSupply = async () => {
-    if (!deleteOtherSupplyTarget) return;
+    if (readOnly || !deleteOtherSupplyTarget) return;
     try {
       await deleteOtherSupplyDb(deleteOtherSupplyTarget.id);
     } catch (err) {
@@ -1228,7 +1236,7 @@ export function DistribucionesView({
                 <td className="border border-slate-300 px-2 py-1 text-center font-mono">
                   {row.chapa}
                 </td>
-                <td className="border border-slate-300 px-2 py-1 text-center font-mono font-semibold text-[#1E3A5F]">
+                <td className="border border-slate-300 px-2 py-1 text-center font-mono font-semibold text-[#0B5CAD]">
                   {row.numeroTarjeta}
                 </td>
 
@@ -1315,22 +1323,26 @@ export function DistribucionesView({
         <div className="space-y-4">
           {renderSharedPeriodBar(
             <>
-              <button
-                type="button"
-                onClick={() => setAuxCatalogModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Catálogos auxiliares (Lista)
-              </button>
-              <button
-                type="button"
-                onClick={() => setJsonImportOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                Importar respaldo JSON
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAuxCatalogModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Catálogos auxiliares (Lista)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setJsonImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Importar respaldo JSON
+                  </button>
+                </>
+              )}
             </>
           )}
 
@@ -1417,7 +1429,7 @@ export function DistribucionesView({
                     <p className="text-xs font-semibold text-slate-900">
                       {f.nombre} {f.slot ? `(${f.slot})` : ''}
                     </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#1E3A5F]">
+                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#0B5CAD]">
                       {formatNumber(f.distribuidoLitros)} L
                     </p>
                     <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
@@ -1464,7 +1476,7 @@ export function DistribucionesView({
                   onClick={() => setPlanesSubView('listado')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                     planesSubView === 'listado'
-                      ? 'bg-[#1E3A5F] text-white'
+                      ? 'bg-[#0B5CAD] text-white'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1475,7 +1487,7 @@ export function DistribucionesView({
                   onClick={() => setPlanesSubView('resumen')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                     planesSubView === 'resumen'
-                      ? 'bg-[#1E3A5F] text-white'
+                      ? 'bg-[#0B5CAD] text-white'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1495,22 +1507,26 @@ export function DistribucionesView({
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => setJsonImportOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                Importar JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlanModal({ open: true, mode: 'create', record: null })}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nuevo plan
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setJsonImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Importar JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlanModal({ open: true, mode: 'create', record: null })}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Nuevo plan
+                  </button>
+                </>
+              )}
             </>
           )}
 
@@ -1543,7 +1559,7 @@ export function DistribucionesView({
                     ) : (
                       filteredPlanMetrics.map((pm) => (
                         <tr key={pm.plan.id} className="hover:bg-slate-50">
-                          <td className="px-3 py-2.5 font-mono font-semibold text-[#1E3A5F] whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
                             {pm.plan.codigo}
                           </td>
                           <td className="px-3 py-2.5">
@@ -1562,7 +1578,7 @@ export function DistribucionesView({
                           <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
                             {formatNumber(pm.asignadoLitros)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#1E3A5F]">
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD]">
                             {formatNumber(pm.distribuidoLitros)}
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono tabular-nums">
@@ -1580,28 +1596,32 @@ export function DistribucionesView({
                                 type="button"
                                 onClick={() => setPlanHistoryTarget(pm.plan)}
                                 title="Historial y trazabilidad"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-[#1E3A5F]"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-[#0B5CAD]"
                               >
                                 <History className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPlanModal({ open: true, mode: 'edit', record: pm.plan })
-                                }
-                                title="Modificar plan"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                              >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeletePlanTarget(pm.plan)}
-                                title="Eliminar plan"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
+                              {!readOnly && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPlanModal({ open: true, mode: 'edit', record: pm.plan })
+                                    }
+                                    title="Modificar plan"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletePlanTarget(pm.plan)}
+                                    title="Eliminar plan"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1664,7 +1684,7 @@ export function DistribucionesView({
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                               {formatNumber(round2(f.planificadoLitros - f.asignadoLitros))}
                             </td>
-                            <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[#1E3A5F]">
+                            <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD]">
                               {formatNumber(f.distribuidoLitros)}
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums">
@@ -1691,14 +1711,16 @@ export function DistribucionesView({
       {currentTab === 'dist_asignaciones' && (
         <div className="space-y-4">
           {renderSharedPeriodBar(
-            <button
-              type="button"
-              onClick={() => setAsgModal({ open: true, mode: 'create', record: null })}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Nueva asignación
-            </button>
+            !readOnly ? (
+              <button
+                type="button"
+                onClick={() => setAsgModal({ open: true, mode: 'create', record: null })}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Nueva asignación
+              </button>
+            ) : undefined
           )}
 
           <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4">
@@ -1788,7 +1810,7 @@ export function DistribucionesView({
                           <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                             {am.planCodigo}
                           </td>
-                          <td className="px-3 py-2.5 font-mono font-semibold text-[#1E3A5F] whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
                             <span className="inline-flex items-center gap-1">
                               {am.numeroTarjeta}
                               {hasWarning && (
@@ -1812,7 +1834,7 @@ export function DistribucionesView({
                           <td className="px-3 py-2.5 text-right font-mono tabular-nums">
                             {formatNumber(am.asignadoLitros)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#1E3A5F]">
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD]">
                             {formatNumber(am.distribuidoLitros)}
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono tabular-nums">
@@ -1822,30 +1844,34 @@ export function DistribucionesView({
                             {renderStatusBadge(am.executionStatus)}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAsgModal({
-                                    open: true,
-                                    mode: 'edit',
-                                    record: am.assignment,
-                                  })
-                                }
-                                title="Editar asignación"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                              >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteAsgTarget(am.assignment)}
-                                title="Eliminar asignación"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
+                            {readOnly ? (
+                              <span className="text-[11px] text-slate-400">Lectura</span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAsgModal({
+                                      open: true,
+                                      mode: 'edit',
+                                      record: am.assignment,
+                                    })
+                                  }
+                                  title="Editar asignación"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteAsgTarget(am.assignment)}
+                                  title="Eliminar asignación"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1888,30 +1914,34 @@ export function DistribucionesView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSyncDayMovements}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Sincronizar cargas ({dailyDocument.unsyncedMovementsCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailModal({ open: true, mode: 'create', record: null })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Agregar operación
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveDailyHeader}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Guardar documento
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSyncDayMovements}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Sincronizar cargas ({dailyDocument.unsyncedMovementsCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailModal({ open: true, mode: 'create', record: null })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Agregar operación
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveDailyHeader}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Guardar documento
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1987,7 +2017,7 @@ export function DistribucionesView({
                 <button
                   type="button"
                   onClick={() => setShowExcludedCards((prev) => !prev)}
-                  className="text-xs font-medium text-[#1E3A5F] hover:underline"
+                  className="text-xs font-medium text-[#0B5CAD] hover:underline"
                 >
                   {showExcludedCards
                     ? 'Ocultar tarjetas excluidas'
@@ -2095,7 +2125,7 @@ export function DistribucionesView({
                             )}
                           </td>
                           <td className="px-3 py-2 font-mono">{item.numeroComprobante}</td>
-                          <td className="px-3 py-2 font-mono font-semibold text-[#1E3A5F]">
+                          <td className="px-3 py-2 font-mono font-semibold text-[#0B5CAD]">
                             {item.numeroTarjeta}
                           </td>
                           <td className="px-3 py-2 font-mono">{item.matricula}</td>
@@ -2112,28 +2142,32 @@ export function DistribucionesView({
                           <td className="px-3 py-2 text-center whitespace-nowrap">
                             {savedDet ? (
                               <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDetailModal({
-                                      open: true,
-                                      mode: 'edit',
-                                      record: savedDet,
-                                    })
-                                  }
-                                  title="Editar operación"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteDetailTarget(savedDet)}
-                                  title="Eliminar operación"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
+                              {!readOnly && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDetailModal({
+                                        open: true,
+                                        mode: 'edit',
+                                        record: savedDet,
+                                      })
+                                    }
+                                    title="Editar operación"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteDetailTarget(savedDet)}
+                                    title="Eliminar operación"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
                               </div>
                             ) : (
                               <span className="text-[11px] text-slate-400">Control Comb.</span>
@@ -2375,7 +2409,7 @@ export function DistribucionesView({
                         <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
                           {row.planCodigo}
                         </td>
-                        <td className="px-3 py-2 font-mono font-semibold text-[#1E3A5F] whitespace-nowrap">
+                        <td className="px-3 py-2 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
                           {row.numeroTarjeta}
                         </td>
                         <td className="px-3 py-2 font-mono whitespace-nowrap">{row.matricula}</td>
@@ -2388,7 +2422,7 @@ export function DistribucionesView({
                         <td className="px-3 py-2 text-right font-mono tabular-nums">
                           {formatNumber(row.cantidadAsignadaLitros)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums text-[#1E3A5F]">
+                        <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums text-[#0B5CAD]">
                           {formatNumber(row.cantidadDistribuidaLitros)}
                         </td>
                         <td
@@ -2424,14 +2458,16 @@ export function DistribucionesView({
       {currentTab === 'dist_resumen' && (
         <div className="space-y-4">
           {renderSharedPeriodBar(
-            <button
-              type="button"
-              onClick={() => setOtherSupplyOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Registrar otro abastecimiento
-            </button>
+            !readOnly ? (
+              <button
+                type="button"
+                onClick={() => setOtherSupplyOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Registrar otro abastecimiento
+              </button>
+            ) : undefined
           )}
 
           <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -2574,7 +2610,7 @@ export function DistribucionesView({
                           </td>
                           <td className="px-3 py-2">{item.procedimiento}</td>
                           <td className="px-3 py-2 font-mono">{item.documento}</td>
-                          <td className="px-3 py-2 font-mono font-semibold text-[#1E3A5F]">
+                          <td className="px-3 py-2 font-mono font-semibold text-[#0B5CAD]">
                             {item.numeroTarjeta}
                           </td>
                           <td className="px-3 py-2 font-mono">{item.matricula}</td>
@@ -2590,14 +2626,18 @@ export function DistribucionesView({
                           </td>
                           <td className="px-3 py-2 text-center">
                             {rawOther ? (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteOtherSupplyTarget(rawOther)}
-                                title="Eliminar abastecimiento"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
+                              readOnly ? (
+                                <span className="text-[10px] text-slate-400">Lectura</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteOtherSupplyTarget(rawOther)}
+                                  title="Eliminar abastecimiento"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              )
                             ) : (
                               <span className="text-[10px] text-slate-400">Origen</span>
                             )}
@@ -2702,7 +2742,7 @@ export function DistribucionesView({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#162B49]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#084685]"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 Imprimir / Exportar PDF
@@ -3060,7 +3100,7 @@ export function DistribucionesView({
           <button
             type="button"
             onClick={() => setPlanHistoryTarget(null)}
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white"
           >
             Cerrar
           </button>
@@ -3126,7 +3166,7 @@ export function DistribucionesView({
               );
               setAuxCatalogModalOpen(false);
             }}
-            className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white"
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white"
           >
             Listo
           </button>

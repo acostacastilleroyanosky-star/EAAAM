@@ -275,7 +275,7 @@ export function PadronImportModal({
               type="button"
               disabled={submitting || pendingActions.totalOps === 0}
               onClick={() => void handleConfirm()}
-              className="rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:opacity-50"
+              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:opacity-50"
             >
               {submitting
                 ? 'Guardando en Firebase...'
@@ -293,7 +293,7 @@ export function PadronImportModal({
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
             <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
               <span>Choferes únicos</span>
-              <Users className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <Users className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-lg font-bold text-slate-900">
@@ -308,7 +308,7 @@ export function PadronImportModal({
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
             <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
               <span>Vehículos / Equipos</span>
-              <Truck className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <Truck className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-lg font-bold text-slate-900">
@@ -323,7 +323,7 @@ export function PadronImportModal({
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
             <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
               <span>Tarjetas de combustible</span>
-              <CreditCard className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+              <CreditCard className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-lg font-bold text-slate-900">
@@ -407,7 +407,7 @@ export function PadronImportModal({
               type="checkbox"
               checked={linkExisting}
               onChange={(e) => setLinkExisting(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-[#1E3A5F] focus:ring-blue-600"
+              className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-blue-600"
             />
             <Link2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             <span>Vincular chofer o vehículo en registros existentes que estén sin asignar</span>

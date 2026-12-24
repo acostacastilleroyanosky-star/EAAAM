@@ -120,7 +120,7 @@ export function DistribucionesJsonImportModal({
               onConfirmImport(preview);
               handleClose();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#162B49] disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             Importar registros válidos
@@ -132,9 +132,9 @@ export function DistribucionesJsonImportModal({
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
           <p className="font-semibold text-slate-800">Esquema esperado para migración futura:</p>
           <p className="mt-1 leading-relaxed">
-            Objeto JSON con <code className="font-mono text-[#1E3A5F]">sheets.Planes</code>,{' '}
-            <code className="font-mono text-[#1E3A5F]">sheets.Asignaciones</code> y{' '}
-            <code className="font-mono text-[#1E3A5F]">sheets.Distribuciones</code>. Las hojas derivadas (
+            Objeto JSON con <code className="font-mono text-[#0B5CAD]">sheets.Planes</code>,{' '}
+            <code className="font-mono text-[#0B5CAD]">sheets.Asignaciones</code> y{' '}
+            <code className="font-mono text-[#0B5CAD]">sheets.Distribuciones</code>. Las hojas derivadas (
             <code className="font-mono">RESUMEN</code>, <code className="font-mono">Control</code>,{' '}
             <code className="font-mono">Control (Asignaciones)</code>,{' '}
             <code className="font-mono">RESUMEN DE CARGAS Y ABAST</code>) se omiten automáticamente para evitar duplicaciones.
@@ -143,7 +143,7 @@ export function DistribucionesJsonImportModal({
 
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
-            <FileJson className="h-3.5 w-3.5 text-[#1E3A5F]" aria-hidden="true" />
+            <FileJson className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
             Seleccionar archivo .json
             <input
               type="file"
