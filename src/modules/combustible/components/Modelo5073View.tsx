@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calendar, Download, Info, Loader2, Printer, Settings2, X } from 'lucide-react';
+import { useAppData } from '../../../context/AppDataContext';
+import {
+  subscribeBoletasAsignacion,
+  type BoletaAsignacionRecord,
+} from '../../../services/boletaAsignacionRepository';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildPeriodKey,
@@ -14,6 +19,7 @@ import {
   type Modelo5073TipoCentro,
 } from '../../../services/modelo5073Repository';
 import { downloadSafeCsv } from '../../../utils/exportSanitize';
+import { formatNumber } from '../../../utils/numberFormat';
 import { Modelo5073ConfigModal } from './Modelo5073ConfigModal';
 import {
   MODELO_5073_COLUMNS,
@@ -22,6 +28,45 @@ import {
   MODELO_5073_ROWS,
   MODELO_5073_SIGNATORIES,
 } from './modelo5073Config';
+
+function normalizeFuelLabel(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function isGasolinaRegularFor5073(nombre: string): boolean {
+  const n = normalizeFuelLabel(nombre);
+  if (!n) return false;
+  if (n.includes('b-90') || n.includes('b90') || n.includes('b-91') || n.includes('b91')) {
+    return true;
+  }
+  if (n.includes('gasolina') && n.includes('regular')) {
+    return true;
+  }
+  return (
+    n.includes('gasolina') &&
+    !n.includes('especial') &&
+    !n.includes('b-94') &&
+    !n.includes('b94') &&
+    !n.includes('b-95') &&
+    !n.includes('b95') &&
+    !n.includes('motor') &&
+    !n.includes('b-83') &&
+    !n.includes('b83') &&
+    !n.includes('avion') &&
+    !n.includes('b-100') &&
+    !n.includes('b100')
+  );
+}
+
+function isDieselRegularFor5073(nombre: string): boolean {
+  const n = normalizeFuelLabel(nombre);
+  if (!n) return false;
+  return (n.includes('diesel') || n.includes('gasoil')) && !n.includes('especial');
+}
 
 interface Modelo5073ViewProps {
   readOnly?: boolean;
@@ -45,8 +90,10 @@ export function Modelo5073View({
     String(now.getMonth() + 1).padStart(2, '0')
   );
 
+  const { catalogs } = useAppData();
   const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
   const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
+  const [boletas, setBoletas] = useState<BoletaAsignacionRecord[]>([]);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null);
@@ -73,9 +120,23 @@ export function Modelo5073View({
         );
       }
     );
+    const unsubBoletas = subscribeBoletasAsignacion(
+      (list) => setBoletas(list),
+      (err) => {
+        onNotify(
+          'Error al cargar asignaciones para el 5073',
+          formatReadableFirebaseError(
+            err,
+            'No se pudieron leer las asignaciones de Distribuciones.'
+          ),
+          'error'
+        );
+      }
+    );
     return () => {
       unsubConfig();
       unsubEntregas();
+      unsubBoletas();
     };
   }, [onNotify]);
 
@@ -137,6 +198,56 @@ export function Modelo5073View({
     effectiveConfig?.directorEconomico ?? '',
     effectiveConfig?.directorGeneral ?? '',
   ];
+
+  // Asignado en el mes (Columna 7) desde Distribuciones / Asignaciones, en Miles de Litros (÷ 1000)
+  const asignadoCol7 = useMemo(() => {
+    const targetYear = Number(selectedYear);
+    const targetMonth = Number(selectedMonth);
+    const fuelNameById = new Map(catalogs.combustible.map((c) => [c.id, c.nombre]));
+
+    let gasolinaLitros = 0;
+    let dieselLitros = 0;
+
+    for (const bol of boletas) {
+      if (bol.year !== targetYear || bol.month !== targetMonth) continue;
+      for (const linea of bol.lineas) {
+        const nombreActual = fuelNameById.get(linea.combustibleId) ?? linea.combustibleNombre;
+        if (isGasolinaRegularFor5073(nombreActual)) {
+          gasolinaLitros += linea.cantidadLitros;
+        } else if (isDieselRegularFor5073(nombreActual)) {
+          dieselLitros += linea.cantidadLitros;
+        }
+      }
+    }
+
+    return {
+      gasolinaLitros,
+      gasolinaMilesL: gasolinaLitros > 0 ? gasolinaLitros / 1000 : 0,
+      dieselLitros,
+      dieselMilesL: dieselLitros > 0 ? dieselLitros / 1000 : 0,
+    };
+  }, [boletas, catalogs.combustible, selectedYear, selectedMonth]);
+
+  const getCellDisplay = (
+    fila: string,
+    colNum: number
+  ): { text: string; title?: string } => {
+    if (colNum === 7 && fila === '041' && asignadoCol7.gasolinaLitros > 0) {
+      const formatted = asignadoCol7.gasolinaMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Asignado ${selectedMonthLabel} ${selectedYear}: ${formatNumber(asignadoCol7.gasolinaLitros)} L ÷ 1 000 = ${formatted} Miles L (Distribuciones / Asignaciones)`,
+      };
+    }
+    if (colNum === 7 && fila === '140' && asignadoCol7.dieselLitros > 0) {
+      const formatted = asignadoCol7.dieselMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Asignado ${selectedMonthLabel} ${selectedYear}: ${formatNumber(asignadoCol7.dieselLitros)} L ÷ 1 000 = ${formatted} Miles L (Distribuciones / Asignaciones)`,
+      };
+    }
+    return { text: '' };
+  };
 
   const handleDeliveryDateChange = async (nextDate: string) => {
     if (readOnly) return;
@@ -248,7 +359,7 @@ export function Modelo5073View({
       row.fila,
       row.um,
       ...MODELO_5073_COLUMNS.map((col) =>
-        row.blockedColumns.includes(col.num) ? 'N/A' : ''
+        row.blockedColumns.includes(col.num) ? 'N/A' : getCellDisplay(row.fila, col.num).text
       ),
     ]);
 
@@ -703,9 +814,13 @@ export function Modelo5073View({
                       </td>
                       {MODELO_5073_COLUMNS.map((col, idx) => {
                         const isBlocked = row.blockedColumns.includes(col.num);
+                        const cell = isBlocked
+                          ? { text: '', title: undefined }
+                          : getCellDisplay(row.fila, col.num);
                         return (
                           <td
                             key={col.num}
+                            title={cell.title}
                             aria-label={
                               isBlocked
                                 ? `${row.producto || row.id} columna ${col.num} no aplicable`
@@ -719,7 +834,7 @@ export function Modelo5073View({
                                 : 'bg-white'
                             }`}
                           >
-                            {/* Celda vacía hasta definir origen de valores numéricos */}
+                            {cell.text}
                           </td>
                         );
                       })}

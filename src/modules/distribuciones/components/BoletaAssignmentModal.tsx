@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, Calendar, Fuel, Receipt, Trash2 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import type {
@@ -60,6 +60,7 @@ export function BoletaAssignmentModal({
   const [rows, setRows] = useState<FuelDraftRow[]>([createEmptyRow(), createEmptyRow()]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const maxAllowedRows = Math.max(2, Math.min(20, combustibles.length || 2));
 
@@ -67,6 +68,7 @@ export function BoletaAssignmentModal({
     if (!open) return;
     setErrors({});
     setSubmitting(false);
+    submittingRef.current = false;
 
     if (mode === 'edit' && initialRecord) {
       setFecha(initialRecord.fecha || getTodayIso());
@@ -208,6 +210,7 @@ export function BoletaAssignmentModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const nextErrors: Record<string, string> = {};
 
     if (!parsedDate.valid) {
@@ -300,9 +303,11 @@ export function BoletaAssignmentModal({
     };
 
     try {
+      submittingRef.current = true;
       setSubmitting(true);
       await onSave(record);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

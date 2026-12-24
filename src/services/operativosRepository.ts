@@ -181,9 +181,9 @@ export async function fetchCombustibleDb(): Promise<{
   return { fuelMovements, fincimexMovements };
 }
 
-export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<void> {
+function buildFuelMovementDoc(record: FuelMovementRecord): FuelMovementRecord {
   const id = sanitizeDocId(record.id);
-  const payload: FuelMovementRecord = {
+  return {
     id,
     fecha: clampStr(record.fecha, 20),
     createdAt: clampStr(record.createdAt, 64),
@@ -198,12 +198,29 @@ export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<
     importeCup: nonNegativeNum(record.importeCup),
     observaciones: clampStr(record.observaciones, 500),
   };
+}
+
+export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<void> {
+  const payload = buildFuelMovementDoc(record);
 
   try {
-    await setDoc(doc(db, COL.movCombustible, id), payload);
+    await setDoc(doc(db, COL.movCombustible, payload.id), payload);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.movCombustible}/${id}`);
+    handleFirestoreError(error, OperationType.WRITE, `${COL.movCombustible}/${payload.id}`);
   }
+}
+
+export async function upsertFuelMovementsBatchDb(
+  records: FuelMovementRecord[]
+): Promise<FuelMovementRecord[]> {
+  if (records.length === 0) return [];
+  const payloads = records.map(buildFuelMovementDoc);
+  const ops = payloads.map(
+    (payload) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.movCombustible, payload.id), payload)
+  );
+  await commitInChunks(ops, COL.movCombustible);
+  return payloads;
 }
 
 export async function deleteFuelMovementDb(id: string): Promise<void> {

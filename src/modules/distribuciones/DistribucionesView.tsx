@@ -221,6 +221,8 @@ export function DistribucionesView({
   const [boletasError, setBoletasError] = useState<string | null>(null);
   const [boletaSearch, setBoletaSearch] = useState('');
   const [boletaFuelFilter, setBoletaFuelFilter] = useState('todos');
+  const [boletaDesde, setBoletaDesde] = useState('');
+  const [boletaHasta, setBoletaHasta] = useState('');
   const [boletaModal, setBoletaModal] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -391,11 +393,59 @@ export function DistribucionesView({
     asgSearch,
   ]);
 
+  const boletaFuelColumns = useMemo(() => {
+    const map = new Map<string, { id: string; nombre: string }>();
+    for (const c of catalogs.combustible) {
+      map.set(c.id, { id: c.id, nombre: c.nombre });
+    }
+    for (const b of boletas) {
+      for (const l of b.lineas) {
+        if (!map.has(l.combustibleId)) {
+          map.set(l.combustibleId, {
+            id: l.combustibleId,
+            nombre: l.combustibleNombre,
+          });
+        }
+      }
+    }
+
+    const rankFuel = (nombre: string): number => {
+      const n = nombre
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (n.includes('diesel') || n.includes('gasoil')) return 0;
+      if (n.includes('regular') || n.includes('b-90') || n.includes('b90')) return 1;
+      if (n.includes('especial') || n.includes('b-94') || n.includes('b94')) return 2;
+      if (n.includes('motor') || n.includes('b-83') || n.includes('b83')) return 3;
+      return 10;
+    };
+
+    const all = Array.from(map.values()).sort((a, b) => {
+      const rDiff = rankFuel(a.nombre) - rankFuel(b.nombre);
+      return rDiff !== 0 ? rDiff : a.nombre.localeCompare(b.nombre, 'es');
+    });
+
+    if (boletaFuelFilter !== 'todos') {
+      return all.filter((f) => f.id === boletaFuelFilter);
+    }
+    return all;
+  }, [catalogs.combustible, boletas, boletaFuelFilter]);
+
   const filteredBoletas = useMemo(() => {
     const q = boletaSearch.trim().toLowerCase();
+    const seen = new Set<string>();
+    const hasRange = Boolean(boletaDesde || boletaHasta);
     return boletas.filter((b) => {
-      if (b.year !== selectedYear) return false;
-      if (selectedMonth !== 'all' && b.month !== selectedMonth) return false;
+      if (seen.has(b.id)) return false;
+      seen.add(b.id);
+      if (!hasRange) {
+        if (b.year !== selectedYear) return false;
+        if (selectedMonth !== 'all' && b.month !== selectedMonth) return false;
+      }
+      if (boletaDesde && b.fecha < boletaDesde) return false;
+      if (boletaHasta && b.fecha > boletaHasta) return false;
       if (
         boletaFuelFilter !== 'todos' &&
         !b.lineas.some((l) => l.combustibleId === boletaFuelFilter)
@@ -410,40 +460,38 @@ export function DistribucionesView({
       }
       return true;
     });
-  }, [boletas, selectedYear, selectedMonth, boletaFuelFilter, boletaSearch]);
+  }, [
+    boletas,
+    selectedYear,
+    selectedMonth,
+    boletaDesde,
+    boletaHasta,
+    boletaFuelFilter,
+    boletaSearch,
+  ]);
 
-  const boletaTotals = useMemo(() => {
-    let litros = 0;
-    let cup = 0;
-    const byFuel = new Map<string, { nombre: string; litros: number; cup: number }>();
-
+  const boletaSummaryByFuel = useMemo(() => {
+    const totals = new Map<string, { id: string; nombre: string; litros: number; cup: number }>();
+    for (const col of boletaFuelColumns) {
+      totals.set(col.id, { id: col.id, nombre: col.nombre, litros: 0, cup: 0 });
+    }
     for (const b of filteredBoletas) {
       for (const l of b.lineas) {
-        if (boletaFuelFilter !== 'todos' && l.combustibleId !== boletaFuelFilter) {
-          continue;
-        }
-        litros = round2(litros + l.cantidadLitros);
-        cup = round2(cup + l.importeCup);
-        const prev = byFuel.get(l.combustibleId);
-        if (prev) {
-          prev.litros = round2(prev.litros + l.cantidadLitros);
-          prev.cup = round2(prev.cup + l.importeCup);
-        } else {
-          byFuel.set(l.combustibleId, {
-            nombre: l.combustibleNombre,
-            litros: round2(l.cantidadLitros),
-            cup: round2(l.importeCup),
-          });
-        }
+        const bucket = totals.get(l.combustibleId);
+        if (!bucket) continue;
+        bucket.litros = round2(bucket.litros + l.cantidadLitros);
+        bucket.cup = round2(bucket.cup + l.importeCup);
       }
     }
+    return Array.from(totals.values());
+  }, [boletaFuelColumns, filteredBoletas]);
 
-    return {
-      litros,
-      cup,
-      byFuel: Array.from(byFuel.values()),
-    };
-  }, [filteredBoletas, boletaFuelFilter]);
+  const activeBoletaPeriodLabel = useMemo(() => {
+    if (boletaDesde && boletaHasta) return `del ${boletaDesde} al ${boletaHasta}`;
+    if (boletaDesde) return `desde ${boletaDesde}`;
+    if (boletaHasta) return `hasta ${boletaHasta}`;
+    return activePeriodLabel;
+  }, [boletaDesde, boletaHasta, activePeriodLabel]);
 
   const dailyDocument = useMemo(
     () =>
@@ -747,7 +795,8 @@ export function DistribucionesView({
     try {
       const saved = await upsertBoletaAsignacionDb(record);
       setBoletas((prev) => {
-        const next = isEdit
+        const existsInPrev = prev.some((b) => b.id === saved.id);
+        const next = existsInPrev
           ? prev.map((b) => (b.id === saved.id ? saved : b))
           : [saved, ...prev];
         return [...next].sort((a, b) => {
@@ -791,37 +840,25 @@ export function DistribucionesView({
   };
 
   const handleExportBoletasCsv = () => {
-    const rows: (string | number)[][] = [];
-    for (const b of filteredBoletas) {
-      const mesName = SPANISH_MONTHS[b.month - 1] ?? '';
-      for (const l of b.lineas) {
-        if (boletaFuelFilter !== 'todos' && l.combustibleId !== boletaFuelFilter) continue;
-        rows.push([
-          b.fecha,
-          mesName,
-          b.year,
-          b.numeroBoleta,
-          l.combustibleNombre,
-          l.cantidadLitros,
-          l.precioAplicado,
-          l.importeCup,
-        ]);
-      }
+    const headers: string[] = ['Fecha', 'Mes', 'No. Boleta'];
+    for (const col of boletaFuelColumns) {
+      headers.push(`${col.nombre} (L)`);
+      headers.push(`${col.nombre} (CUP)`);
     }
-    downloadExcelCsv(
-      `EAAAM_Asignaciones_Boletas_${selectedYear}.csv`,
-      [
-        'Fecha',
-        'Mes',
-        'Año',
-        'No. Boleta',
-        'Tipo de combustible',
-        'Cantidad asignada (L)',
-        'Precio vigente (CUP/L)',
-        'Importe equivalente (CUP)',
-      ],
-      rows
-    );
+
+    const rows: (string | number)[][] = filteredBoletas.map((b) => {
+      const mesName = SPANISH_MONTHS[b.month - 1] ?? '';
+      const lineMap = new Map(b.lineas.map((l) => [l.combustibleId, l]));
+      const row: (string | number)[] = [b.fecha, mesName, b.numeroBoleta];
+      for (const col of boletaFuelColumns) {
+        const line = lineMap.get(col.id);
+        row.push(line ? line.cantidadLitros : '');
+        row.push(line ? line.importeCup : '');
+      }
+      return row;
+    });
+
+    downloadExcelCsv(`EAAAM_Asignaciones_Boletas_${selectedYear}.csv`, headers, rows);
   };
 
   // Asegurar o crear cabecera de distribución del día
@@ -1914,27 +1951,97 @@ export function DistribucionesView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3">
-            <input
-              type="search"
-              value={boletaSearch}
-              onChange={(e) => setBoletaSearch(e.target.value)}
-              placeholder="Buscar por No. Boleta, fecha, mes o combustible..."
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 sm:col-span-2 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
-            />
-            <select
-              aria-label="Filtrar por combustible"
-              value={boletaFuelFilter}
-              onChange={(e) => setBoletaFuelFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
-            >
-              <option value="todos">Todos los combustibles</option>
-              {catalogs.combustible.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
+          {/* Filtros: búsqueda, combustible e intervalo Desde / Hasta */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="lg:col-span-4">
+                <label
+                  htmlFor="bol-filter-search"
+                  className="mb-1 block text-[11px] font-medium text-slate-600"
+                >
+                  Buscar
+                </label>
+                <input
+                  id="bol-filter-search"
+                  type="search"
+                  value={boletaSearch}
+                  onChange={(e) => setBoletaSearch(e.target.value)}
+                  placeholder="No. Boleta, fecha, mes o combustible..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
+                />
+              </div>
+              <div className="lg:col-span-3">
+                <label
+                  htmlFor="bol-filter-fuel"
+                  className="mb-1 block text-[11px] font-medium text-slate-600"
+                >
+                  Tipo de combustible
+                </label>
+                <select
+                  id="bol-filter-fuel"
+                  value={boletaFuelFilter}
+                  onChange={(e) => setBoletaFuelFilter(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
+                >
+                  <option value="todos">Todos los combustibles</option>
+                  {catalogs.combustible.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="lg:col-span-2">
+                <label
+                  htmlFor="bol-filter-desde"
+                  className="mb-1 block text-[11px] font-medium text-slate-600"
+                >
+                  Desde
+                </label>
+                <input
+                  id="bol-filter-desde"
+                  type="date"
+                  value={boletaDesde}
+                  onChange={(e) => setBoletaDesde(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <label
+                  htmlFor="bol-filter-hasta"
+                  className="mb-1 block text-[11px] font-medium text-slate-600"
+                >
+                  Hasta
+                </label>
+                <input
+                  id="bol-filter-hasta"
+                  type="date"
+                  value={boletaHasta}
+                  onChange={(e) => setBoletaHasta(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0B5CAD] focus:outline-none focus:ring-2 focus:ring-[#EAF3FC]"
+                />
+              </div>
+              <div className="flex items-end lg:col-span-1">
+                <button
+                  type="button"
+                  disabled={!boletaDesde && !boletaHasta && !boletaSearch && boletaFuelFilter === 'todos'}
+                  onClick={() => {
+                    setBoletaDesde('');
+                    setBoletaHasta('');
+                    setBoletaSearch('');
+                    setBoletaFuelFilter('todos');
+                  }}
+                  className="inline-flex w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Limpiar
+                </button>
+              </div>
+            </div>
+            {(boletaDesde || boletaHasta) && (
+              <p className="mt-2 text-[11px] text-[#0B5CAD]">
+                Mostrando intervalo personalizado: <strong className="font-mono">{activeBoletaPeriodLabel}</strong> (anula temporalmente el filtro de mes/año).
+              </p>
+            )}
           </div>
 
           {boletasError && (
@@ -1944,84 +2051,153 @@ export function DistribucionesView({
             </div>
           )}
 
+          {/* Resumen superior: total de boletas y totales por tipo de combustible */}
+          <div className="rounded-xl border border-[#CFE0F5] bg-[#EAF3FC]/50 p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#0B4F8A]">
+                Resumen del período ({activeBoletaPeriodLabel})
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              <div className="rounded-lg border border-[#CFE0F5] bg-white px-3 py-2.5">
+                <p className="text-[11px] font-medium text-slate-500">Total de boletas</p>
+                <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-[#0B5CAD]">
+                  {filteredBoletas.length}
+                </p>
+              </div>
+              {boletaSummaryByFuel.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2.5"
+                >
+                  <p className="truncate text-[11px] font-medium text-slate-600" title={item.nombre}>
+                    {item.nombre}
+                  </p>
+                  <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                    {formatNumber(item.litros)} L
+                  </p>
+                  <p className="font-mono text-[11px] font-semibold tabular-nums text-[#0B5CAD]">
+                    {formatMoney(item.cup)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Tabla: una sola fila por boleta con columnas agrupadas por tipo de combustible */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                    <th className="px-3.5 py-2.5 whitespace-nowrap">Fecha</th>
-                    <th className="px-3.5 py-2.5 whitespace-nowrap">Mes</th>
-                    <th className="px-3.5 py-2.5 whitespace-nowrap">No. Boleta</th>
-                    <th className="px-3.5 py-2.5">Desglose de combustibles</th>
-                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Total (L)</th>
-                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Importe (CUP)</th>
-                    <th className="px-3.5 py-2.5 text-center whitespace-nowrap">Acciones</th>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+                    <th
+                      rowSpan={2}
+                      className="border-r border-slate-200 px-3 py-2 whitespace-nowrap align-middle"
+                    >
+                      Fecha
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border-r border-slate-200 px-3 py-2 whitespace-nowrap align-middle"
+                    >
+                      Mes
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border-r border-slate-200 px-3 py-2 whitespace-nowrap align-middle"
+                    >
+                      No. Boleta
+                    </th>
+                    {boletaFuelColumns.map((col) => (
+                      <th
+                        key={col.id}
+                        colSpan={2}
+                        className="border-r border-slate-200 px-3 py-1.5 text-center font-bold text-[#0B4F8A] whitespace-nowrap"
+                      >
+                        {col.nombre}
+                      </th>
+                    ))}
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-center whitespace-nowrap align-middle"
+                    >
+                      Acciones
+                    </th>
+                  </tr>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[10px] font-semibold text-slate-500">
+                    {boletaFuelColumns.map((col) => (
+                      <th
+                        key={`${col.id}-litros`}
+                        className="border-r border-slate-100 px-2.5 py-1 text-right whitespace-nowrap"
+                      >
+                        Litros
+                      </th>
+                    )).flatMap((litrosTh, idx) => {
+                      const col = boletaFuelColumns[idx];
+                      return [
+                        litrosTh,
+                        <th
+                          key={`${col.id}-importe`}
+                          className="border-r border-slate-200 px-2.5 py-1 text-right whitespace-nowrap"
+                        >
+                          Importe
+                        </th>,
+                      ];
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {boletasLoading ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-10 text-center text-xs text-slate-500">
+                      <td
+                        colSpan={4 + boletaFuelColumns.length * 2}
+                        className="px-6 py-10 text-center text-xs text-slate-500"
+                      >
                         Cargando asignaciones...
                       </td>
                     </tr>
                   ) : filteredBoletas.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-10 text-center text-xs text-slate-500">
-                        Sin asignaciones registradas para {activePeriodLabel}. Pulsa{' '}
+                      <td
+                        colSpan={4 + boletaFuelColumns.length * 2}
+                        className="px-6 py-10 text-center text-xs text-slate-500"
+                      >
+                        Sin asignaciones registradas para {activeBoletaPeriodLabel}. Pulsa{' '}
                         <strong>Nueva asignación</strong> para registrar una boleta.
                       </td>
                     </tr>
                   ) : (
                     filteredBoletas.map((bol) => {
-                      const visibleLines =
-                        boletaFuelFilter === 'todos'
-                          ? bol.lineas
-                          : bol.lineas.filter((l) => l.combustibleId === boletaFuelFilter);
-                      const rowLitros = round2(
-                        visibleLines.reduce((acc, l) => acc + l.cantidadLitros, 0)
-                      );
-                      const rowCup = round2(
-                        visibleLines.reduce((acc, l) => acc + l.importeCup, 0)
-                      );
+                      const lineMap = new Map(bol.lineas.map((l) => [l.combustibleId, l]));
                       return (
-                        <tr key={bol.id} className="hover:bg-slate-50 align-top">
-                          <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                        <tr key={bol.id} className="hover:bg-slate-50">
+                          <td className="border-r border-slate-100 px-3 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                             {bol.fecha}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
+                          <td className="border-r border-slate-100 px-3 py-2 text-slate-700 whitespace-nowrap">
                             {SPANISH_MONTHS[bol.month - 1] ?? '—'}
                           </td>
-                          <td className="px-3.5 py-2.5 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
+                          <td className="border-r border-slate-100 px-3 py-2 font-mono font-semibold text-[#0B5CAD] whitespace-nowrap">
                             {bol.numeroBoleta}
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <div className="space-y-1">
-                              {visibleLines.map((l) => (
-                                <div
-                                  key={`${bol.id}-${l.combustibleId}`}
-                                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rounded border border-slate-100 bg-slate-50/80 px-2.5 py-1 text-[11px]"
-                                >
-                                  <span className="font-medium text-slate-800">
-                                    {l.combustibleNombre}
-                                  </span>
-                                  <span className="font-mono tabular-nums text-slate-600">
-                                    {formatNumber(l.cantidadLitros)} L × {formatMoney(l.precioAplicado)}/L ={' '}
-                                    <strong className="text-slate-900">
-                                      {formatMoney(l.importeCup)}
-                                    </strong>
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-800 whitespace-nowrap">
-                            {formatNumber(rowLitros)} L
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums text-[#0B5CAD] whitespace-nowrap">
-                            {formatMoney(rowCup)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
+                          {boletaFuelColumns.flatMap((col) => {
+                            const line = lineMap.get(col.id);
+                            return [
+                              <td
+                                key={`${bol.id}-${col.id}-l`}
+                                className="border-r border-slate-100 px-2.5 py-2 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap"
+                              >
+                                {line ? formatNumber(line.cantidadLitros) : '—'}
+                              </td>,
+                              <td
+                                key={`${bol.id}-${col.id}-i`}
+                                className="border-r border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap"
+                              >
+                                {line ? formatMoney(line.importeCup) : '—'}
+                              </td>,
+                            ];
+                          })}
+                          <td className="px-3 py-2 text-center whitespace-nowrap">
                             {readOnly ? (
                               <span className="text-[11px] text-slate-400">Lectura</span>
                             ) : (
@@ -2056,35 +2232,6 @@ export function DistribucionesView({
                     })
                   )}
                 </tbody>
-                {filteredBoletas.length > 0 && (
-                  <tfoot>
-                    <tr className="border-t border-slate-200 bg-[#EAF3FC]/60 text-xs font-semibold text-[#0B4F8A]">
-                      <td colSpan={4} className="px-3.5 py-2.5">
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                          <span>
-                            Totales ({filteredBoletas.length}{' '}
-                            {filteredBoletas.length === 1 ? 'boleta' : 'boletas'})
-                          </span>
-                          {boletaTotals.byFuel.map((f) => (
-                            <span
-                              key={f.nombre}
-                              className="font-mono text-[11px] font-medium text-slate-700"
-                            >
-                              {f.nombre}: {formatNumber(f.litros)} L ({formatMoney(f.cup)})
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatNumber(boletaTotals.litros)} L
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatMoney(boletaTotals.cup)}
-                      </td>
-                      <td className="px-3.5 py-2.5" />
-                    </tr>
-                  </tfoot>
-                )}
               </table>
             </div>
           </div>

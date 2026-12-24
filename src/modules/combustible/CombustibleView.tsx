@@ -12,6 +12,7 @@ import {
   Printer,
   Scale,
   Trash2,
+  Upload,
   Wallet,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
@@ -53,6 +54,7 @@ import { FincimexFormModal } from './components/FincimexFormModal';
 import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
 import { MovementFormModal } from './components/MovementFormModal';
+import { SubmayorCsvImportModal } from './components/SubmayorCsvImportModal';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
 
 type CombustibleSubId =
@@ -193,6 +195,7 @@ export function CombustibleView({
   const [movDetailRecord, setMovDetailRecord] = useState<ComputedCardMovement | null>(null);
   const [movDeleteTarget, setMovDeleteTarget] = useState<FuelMovementRecord | null>(null);
   const [movDeleteError, setMovDeleteError] = useState<string | null>(null);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
 
   const filteredMovements = useMemo(() => {
     return Array.from(computedMovementById.values())
@@ -321,9 +324,11 @@ export function CombustibleView({
       );
       return;
     }
-    setFuelMovements((prev) =>
-      isEdit ? prev.map((m) => (m.id === record.id ? record : m)) : [...prev, record]
-    );
+    setFuelMovements((prev) => {
+      const map = new Map(prev.map((m) => [m.id, m]));
+      map.set(record.id, record);
+      return Array.from(map.values());
+    });
     if (currentSub === 'submayor_tarjeta') {
       setSubCardId(record.tarjetaId);
       const recordYear = record.fecha.slice(0, 4);
@@ -339,6 +344,37 @@ export function CombustibleView({
     onNotify(
       isEdit ? 'Movimiento actualizado' : 'Movimiento registrado',
       `${record.tipoOperacion} de ${formatNumber(record.litros)} L (${formatMoney(record.importeCup)}) aplicado correctamente.`,
+      'success'
+    );
+  };
+
+  const handleCsvImported = (
+    savedRecords: FuelMovementRecord[],
+    sourceFileName: string,
+    skippedCount: number
+  ) => {
+    setFuelMovements((prev) => {
+      const map = new Map(prev.map((m) => [m.id, m]));
+      for (const rec of savedRecords) {
+        map.set(rec.id, rec);
+      }
+      return Array.from(map.values());
+    });
+
+    if (savedRecords.length > 0 && currentSub === 'submayor_tarjeta') {
+      const first = savedRecords[0];
+      setSubCardId((curr) => curr || first.tarjetaId);
+      const year = first.fecha.slice(0, 4);
+      const month = first.fecha.slice(5, 7);
+      if (/^\d{4}$/.test(year)) setSubCardYear(year);
+      if (/^\d{2}$/.test(month)) setSubCardMonth(month);
+    }
+
+    onNotify(
+      'Importación completada',
+      `Se registraron ${savedRecords.length} movimiento${savedRecords.length === 1 ? '' : 's'} desde ${sourceFileName}${
+        skippedCount > 0 ? ` (${skippedCount} omitidos/duplicados)` : ''
+      }.`,
       'success'
     );
   };
@@ -825,6 +861,19 @@ export function CombustibleView({
             />
           </div>
 
+          {!readOnly && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCsvImportOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B5CAD] hover:bg-blue-100"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Importar CSV (Dic. 2026)
+              </button>
+            </div>
+          )}
+
           <DataTable<MovementTableRow>
             columns={movementColumns}
             rows={movementRows}
@@ -1070,21 +1119,31 @@ export function CombustibleView({
                 Imprimir submayor
               </button>
               {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMovModalState({
-                      open: true,
-                      mode: 'create',
-                      record: null,
-                      defaultCardId: activeSubCard?.id,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Registrar operación
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCsvImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B5CAD] hover:bg-blue-100"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Importar CSV (Dic. 2026)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMovModalState({
+                        open: true,
+                        mode: 'create',
+                        record: null,
+                        defaultCardId: activeSubCard?.id,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Registrar operación
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -2044,6 +2103,16 @@ export function CombustibleView({
           </div>
         )}
       </Modal>
+
+      <SubmayorCsvImportModal
+        open={csvImportOpen}
+        readOnly={readOnly}
+        catalogs={catalogs}
+        existingMovements={fuelMovements}
+        onClose={() => setCsvImportOpen(false)}
+        onImported={handleCsvImported}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

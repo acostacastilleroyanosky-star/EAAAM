@@ -69,46 +69,48 @@ export function subscribeBoletasAsignacion(
   return onSnapshot(
     q,
     (snap) => {
-      const list: BoletaAsignacionRecord[] = snap.docs
-        .map((d) => {
-          const r = d.data();
-          const rawLineas = Array.isArray(r.lineas) ? r.lineas : [];
-          const lineas = rawLineas
-            .filter((item): item is Record<string, unknown> =>
-              Boolean(item && typeof item === 'object')
-            )
-            .map(normalizeLinea);
-          const totalLitros = round2(
-            typeof r.totalLitros === 'number'
-              ? r.totalLitros
-              : lineas.reduce((acc, l) => acc + l.cantidadLitros, 0)
-          );
-          const totalImporteCup = round2(
-            typeof r.totalImporteCup === 'number'
-              ? r.totalImporteCup
-              : lineas.reduce((acc, l) => acc + l.importeCup, 0)
-          );
+      const byId = new Map<string, BoletaAsignacionRecord>();
+      for (const d of snap.docs) {
+        const r = d.data();
+        const rawLineas = Array.isArray(r.lineas) ? r.lineas : [];
+        const lineas = rawLineas
+          .filter((item): item is Record<string, unknown> =>
+            Boolean(item && typeof item === 'object')
+          )
+          .map(normalizeLinea);
+        const totalLitros = round2(
+          typeof r.totalLitros === 'number'
+            ? r.totalLitros
+            : lineas.reduce((acc, l) => acc + l.cantidadLitros, 0)
+        );
+        const totalImporteCup = round2(
+          typeof r.totalImporteCup === 'number'
+            ? r.totalImporteCup
+            : lineas.reduce((acc, l) => acc + l.importeCup, 0)
+        );
 
-          return {
-            id: String(r.id ?? d.id),
-            fecha: String(r.fecha ?? ''),
-            year: Number(r.year ?? 0),
-            month: Number(r.month ?? 1),
-            numeroBoleta: String(r.numeroBoleta ?? ''),
-            lineas,
-            totalLitros,
-            totalImporteCup,
-            createdAt: String(r.createdAt ?? ''),
-            createdBy: String(r.createdBy ?? ''),
-            updatedAt: String(r.updatedAt ?? ''),
-            updatedBy: String(r.updatedBy ?? ''),
-          };
-        })
-        .sort((a, b) => {
-          const byDate = b.fecha.localeCompare(a.fecha);
-          if (byDate !== 0) return byDate;
-          return b.createdAt.localeCompare(a.createdAt);
+        const docId = String(d.id || r.id || '');
+        byId.set(docId, {
+          id: docId,
+          fecha: String(r.fecha ?? ''),
+          year: Number(r.year ?? 0),
+          month: Number(r.month ?? 1),
+          numeroBoleta: String(r.numeroBoleta ?? ''),
+          lineas,
+          totalLitros,
+          totalImporteCup,
+          createdAt: String(r.createdAt ?? ''),
+          createdBy: String(r.createdBy ?? ''),
+          updatedAt: String(r.updatedAt ?? ''),
+          updatedBy: String(r.updatedBy ?? ''),
         });
+      }
+
+      const list = Array.from(byId.values()).sort((a, b) => {
+        const byDate = b.fecha.localeCompare(a.fecha);
+        if (byDate !== 0) return byDate;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
       onUpdate(list);
     },
     (error) => {

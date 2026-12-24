@@ -1,0 +1,111 @@
+Tarjeta,Matricula,Combustible,Responsable,Fecha,No_Comp,Saldo_Inicial,Carga,Consumo,Saldo_Final_Caja,Saldo_Final_Antic
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-01,20167,164,,49.2,,114.8
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-03,40865,114.8,,49.2,,65.6
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-04,40879,65.6,,65.6,,0
+2631,B127588,Diesel,Leonel Alonso Gomez,2026-12-03,6076,0,1390,,1390,
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-10,40919,148.56,,49.2,,99.36
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-11,40935,99.36,,49.2,,50.16
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-14,40953,50.16,,49.2,,0.96
+0610,B-258747,Gasolina Regular,Barbara Mendez Trujillo,2026-12-01,20151,7426.8,,328,,7098.8
+0610,B-258747,Gasolina Regular,Barbara Mendez Trujillo,2026-12-03,40863,7098.8,,246,,6852.8
+0610,B-258747,Gasolina Regular,Barbara Mendez Trujillo,2026-12-06,6557,6852.8,,492,,6360.8
+0610,B-258747,Gasolina Regular,Barbara Mendez Trujillo,2026-12-09,40904,6360.8,,246,,6114.8
+0610,B-258747,Gasolina Regular,Barbara Mendez Trujillo,2026-12-10,40924,6114.8,,164,,5950.8
+0636,B-221760,Diesel,Jorge Jasiel Vargas Orta,2026-12-14,40961,3614,,556,,3058
+0636,B-221760,Diesel,Jorge Jasiel Vargas Orta,2026-12-17,41030,3058,,556,,2502
+0651,B-221829,Diesel,Sergio Felix Turruelles,2026-12-03,40854,3336,,695,,2641
+0651,B-221829,Diesel,Sergio Felix Turruelles,2026-12-16,40902,2641,,834,,1807
+2364,B-201272,Gasolina Regular,Elizabet Ajete Hernandez,2026-12-14,40969,1312,,278.8,,1033.2
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-01,20146,3058,,695,,2363
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-01,20168,2363,,695,,1668
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-03,20172,1668,,556,,1112
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-03,40864,1112,,556,,556
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-04,10321,556,,556,,0
+0602,B-250905,Gasolina Regular,Rafael Flores Mederos,2026-12-08,,0,148.56,,148.56,
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-10,40918,6950,,695,,6255
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-11,40934,6255,,695,,5560
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-14,40952,5560,,556,,5004
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-15,40974,5004,,556,,4448
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-16,40994,4448,,556,,3892
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-16,41006,3892,,556,,3336
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-18,41041,3336,,556,,2780
+2413,B-250905,Diesel,Rafael Flores Mederos,1900-01-03,41074,2780,,556,,2224
+2413,B-250905,Diesel,Rafael Flores Mederos,2026-12-08,,0,6950,,6950,
+2631,B127588,Diesel,Leonel Alonso Gomez,2026-12-04,40315,1390,,417,,973
+2631,B127588,Diesel,Leonel Alonso Gomez,2026-12-09,40909,973,,347.5,,625.5
+2631,B127588,Diesel,Leonel Alonso Gomez,2026-12-11,40941,625.5,,278,,347.5
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-08,,0,6950,,6950,
+2631,B127588,Diesel,,2026-12-14,40967,1389.5,,417,,972.5
+2631,B127588,Diesel,Jorge Jasiel Vargas Orta,2026-12-17,41020,972.5,,417,,555.5
+2631,B127588,Diesel,Jorge Jasiel Vargas Orta,2026-12-18,41034,555.5,,347.5,,208
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-01,20149,3058,,695,,2363
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-01,20153,2363,,695,,1668
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-02,40827,1668,,556,,1112
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-03,40661,1112,,556,,556
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-04,10319,556,,556,,0
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-08,,139,6811,,6950,
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-10,40920,6950,,695,,6255
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-10,40930,6255,,695,,5560
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-14,40954,5560,,556,,5004
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-14,40920,5004,,556,,4448
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-16,40995,4448,,556,,3892
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-17,41012,3892,,556,,3336
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-18,41042,3336,,556,,2780
+2649,B-250904,Diesel,Javier Chafre Ramírez,2026-12-21,41071,2780,,973,,1807
+2664,ESN-092,Diesel,Leonel Hernández Molina,2026-12-09,40907,3058,,417,,2641
+2664,ESN-092,Diesel,Leonel Hernández Molina,2026-12-14,40966,2641,,556,,2085
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-01,20154,1946,,695,,1251
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-02,40828,1251,,556,,695
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-03,40856,695,,556,,139
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-08,,2241.24,4170,,6411.24,
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-09,40905,6950,,695,,6255
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-11,40936,6255,,695,,5560
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-11,40942,5560,,556,,5004
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-14,40962,5004,,556,,4448
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-15,40984,4448,,695,,3753
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-18,41039,3753,,556,,3197
+2680,B-211475,Diesel,Orlando Chafre Catala,2026-12-18,41057,3197,,556,,2641
+2698,B-127697,Diesel,Sergio Felix Turruelles,2026-12-02,40835,1921.26,,417,,1504.26
+2698,B-127697,Diesel,Sergio Felix Turruelles,2026-12-10,40917,1504.26,,417,,1087.26
+2698,B-127697,Diesel,Sergio Felix Turruelles,2026-12-11,40940,1087.26,,417,,670.26
+2698,B-127697,Diesel,Sergio Felix Turruelles,2026-12-14,40956,670.26,,417,,253.26
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-08,,0,6950,,6950,
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-01,25155,442.8,,49.2,,393.6
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-03,40857,393.6,,49.2,,344.4
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-09,40906,344.4,,49.2,,295.2
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-11,40937,295.2,,49.2,,246
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-11,40943,246,,49.2,,196.8
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-14,40963,196.8,,49.2,,147.6
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-15,40985,147.6,,32.8,,114.8
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-16,41003,114.8,,49.2,,65.6
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-18,41040,65.6,,49.2,,16.4
+2706,B-211475,Gasolina Regular,Orlando Chafre Catala,2026-12-18,41058,16.4,,16.4,,0
+2714,B-07935,Gasolina Regular,Yanosky J. Acosta Castillero,2026-12-01,20170,344.4,,131.2,,213.2
+2714,B-07935,Gasolina Regular,Yanosky J. Acosta Castillero,2026-12-14,40964,213.2,,139.4,,73.8
+2801,B127588,Diesel,Leonel Alonso Gomez,2026-12-01,20165,2502,,556,,1946
+2801,B127588,Diesel,Leonel Alonso Gomez,2026-12-02,40844,1946,,695,,1251
+2801,B127588,Diesel,Leonel Alonso Gomez,2026-12-09,40908,1251,,556,,695
+2801,B127588,Diesel,Leonel Alonso Gomez,2026-12-10,40925,695,,556,,139
+2631,B127588,Diesel,,2026-12-14,6094,347.5,1042,,1389.5,
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-02,40841,3436.64,,778.4,,2658.24
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-04,40315,2658.24,,417,,2241.24
+2801,B127588,Diesel,Leonel Alonso Gomez,2026-12-14,6093,139,2641,,2780,
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-09,40903,6411.24,,834,,5577.24
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-10,40927,5577.24,,417.56,,5159.68
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-11,40948,5159.68,,278,,4881.68
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-14,40959,4881.68,,556,,4325.68
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-16,40996,4325.68,,556,,3769.68
+2900,B-240315,Diesel,Yunaika Augier Resto,2026-12-18,41056,3769.68,,556,,3213.68
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-01,20157,2363,,695,,1668
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-02,40831,1668,,556,,1112
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-03,40862,1112,,556,,556
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-04,40320,556,,556,,0
+2698,B-127697,Diesel,Sergio Felix Turruelles,2026-12-16,15847,253.26,2502,,2755.26,
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-09,40910,6950,,695,,6255
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-10,40926,6255,,695,,5560
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-12,40949,5560,,973,,4587
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-14,40957,4587,,556,,4031
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-15,40983,4031,,695,,3336
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-16,41005,3336,,556,,2780
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-17,41021,2780,,556,,2224
+4910,B250902,Diesel,Ivan Barbon Damas,2026-12-18,41051,2224,,556,,1668
