@@ -13,7 +13,6 @@ import {
   CHOFER_CAJA_LABEL,
   type GeneralesCatalogState,
   type TarjetaCombustibleRecord,
-  type VehiculoRecord,
 } from '../../../types/generales';
 import { formatMoney, formatNumber } from '../../../utils/numberFormat';
 
@@ -26,10 +25,6 @@ interface MovementFormModalProps {
   allMovements: FuelMovementRecord[];
   onClose: () => void;
   onSave: (record: FuelMovementRecord) => Promise<void> | void;
-}
-
-function normalizePlate(value: string): string {
-  return value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
 }
 
 function parsePositiveAmount(raw: string): number {
@@ -66,15 +61,6 @@ function findCardByInput(
   return undefined;
 }
 
-function findVehicleByInput(
-  raw: string,
-  vehiculos: VehiculoRecord[]
-): VehiculoRecord | undefined {
-  const norm = normalizePlate(raw);
-  if (!norm) return undefined;
-  return vehiculos.find((v) => normalizePlate(v.matricula) === norm);
-}
-
 export function MovementFormModal({
   open,
   mode,
@@ -86,7 +72,6 @@ export function MovementFormModal({
   onSave,
 }: MovementFormModalProps) {
   const [tarjetaInput, setTarjetaInput] = useState('');
-  const [matriculaInput, setMatriculaInput] = useState('');
   const [fecha, setFecha] = useState('');
   const [hora, setHora] = useState('');
   const [numeroComprobante, setNumeroComprobante] = useState('');
@@ -108,14 +93,6 @@ export function MovementFormModal({
     [catalogs.tarjetas]
   );
 
-  const sortedVehicles = useMemo(
-    () =>
-      [...catalogs.vehiculos].sort((a, b) =>
-        a.matricula.localeCompare(b.matricula, 'es')
-      ),
-    [catalogs.vehiculos]
-  );
-
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
@@ -133,11 +110,7 @@ export function MovementFormModal({
 
     if (mode === 'edit' && initialRecord) {
       const card = catalogs.tarjetas.find((t) => t.id === initialRecord.tarjetaId);
-      const veh = initialRecord.vehiculoId
-        ? catalogs.vehiculos.find((v) => v.id === initialRecord.vehiculoId)
-        : undefined;
       setTarjetaInput(card?.numeroTarjeta ?? '');
-      setMatriculaInput(veh?.matricula ?? '');
       setFecha(initialRecord.fecha);
       setHora(initialRecord.hora ?? '');
       setNumeroComprobante(initialRecord.numeroComprobante);
@@ -155,33 +128,28 @@ export function MovementFormModal({
     const defaultCard = defaultCardId
       ? catalogs.tarjetas.find((t) => t.id === defaultCardId)
       : undefined;
-    const linkedVehicle = defaultCard?.vehiculoId
-      ? catalogs.vehiculos.find((v) => v.id === defaultCard.vehiculoId)
-      : undefined;
 
     setTarjetaInput(defaultCard?.numeroTarjeta ?? '');
-    setMatriculaInput(linkedVehicle?.matricula ?? '');
     setFecha(new Date().toISOString().slice(0, 10));
     setHora('');
     setNumeroComprobante('');
     setCargaCup('');
     setAbastecimientoCup('');
     setObservaciones('');
-  }, [open, mode, initialRecord, defaultCardId, catalogs.tarjetas, catalogs.vehiculos]);
+  }, [open, mode, initialRecord, defaultCardId, catalogs.tarjetas]);
 
   const matchedCard = useMemo(
     () => findCardByInput(tarjetaInput, catalogs.tarjetas),
     [tarjetaInput, catalogs.tarjetas]
   );
 
-  const matchedVehicle = useMemo(() => {
-    const byInput = findVehicleByInput(matriculaInput, catalogs.vehiculos);
-    if (byInput) return byInput;
-    if (!matriculaInput.trim() && matchedCard?.vehiculoId) {
-      return catalogs.vehiculos.find((v) => v.id === matchedCard.vehiculoId);
-    }
-    return undefined;
-  }, [matriculaInput, matchedCard, catalogs.vehiculos]);
+  const matchedVehicle = useMemo(
+    () =>
+      matchedCard?.vehiculoId
+        ? catalogs.vehiculos.find((v) => v.id === matchedCard.vehiculoId)
+        : undefined,
+    [matchedCard, catalogs.vehiculos]
+  );
 
   const matchedFuel = useMemo(
     () =>
@@ -260,26 +228,6 @@ export function MovementFormModal({
       delete copy.tarjeta;
       return copy;
     });
-
-    const card = findCardByInput(val, catalogs.tarjetas);
-    if (card?.vehiculoId) {
-      const veh = catalogs.vehiculos.find((v) => v.id === card.vehiculoId);
-      if (veh) {
-        setMatriculaInput(veh.matricula);
-      }
-    } else if (!val.trim()) {
-      setMatriculaInput('');
-    }
-  };
-
-  const handleMatriculaInputChange = (val: string) => {
-    setMatriculaInput(val);
-    setChainError(null);
-    setErrors((prev) => {
-      const copy = { ...prev };
-      delete copy.matricula;
-      return copy;
-    });
   };
 
   const handleCargaChange = (val: string) => {
@@ -332,10 +280,6 @@ export function MovementFormModal({
       nextErrors.operacion = 'Llena solo Carga o solo Abastecimiento, no ambos a la vez.';
     } else if (cargaValue <= 0 && abastecimientoValue <= 0) {
       nextErrors.operacion = 'Ingresa un importe mayor que 0 en Carga o en Abastecimiento.';
-    }
-
-    if (matriculaInput.trim() && !matchedVehicle) {
-      nextErrors.matricula = `La matrícula "${matriculaInput.trim()}" no existe en Generales → Vehículos.`;
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -478,33 +422,22 @@ export function MovementFormModal({
               </div>
             </div>
 
-            {/* Matrícula */}
-            <div className="grid grid-cols-1 items-center gap-1.5 px-4 py-2.5 sm:grid-cols-[155px_1fr] sm:gap-3">
-              <label htmlFor="mov-matricula-input" className="text-xs font-semibold text-slate-700">
+            {/* Matrícula (auto) */}
+            <div className="grid grid-cols-1 items-center gap-1.5 bg-slate-50/70 px-4 py-2.5 sm:grid-cols-[155px_1fr] sm:gap-3">
+              <label htmlFor="mov-matricula-auto" className="text-xs font-semibold text-slate-600">
                 Matrícula
               </label>
-              <div>
-                <input
-                  id="mov-matricula-input"
-                  list="eaaam-matriculas-list"
-                  type="text"
-                  autoComplete="off"
-                  value={matriculaInput}
-                  onChange={(e) => handleMatriculaInputChange(e.target.value)}
-                  placeholder="Teclea la matrícula (ej. B-250905)"
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
-                />
-                <datalist id="eaaam-matriculas-list">
-                  {sortedVehicles.map((v) => (
-                    <option key={v.id} value={v.matricula}>
-                      {`${v.marca} ${v.modelo}`}
-                    </option>
-                  ))}
-                </datalist>
-                {errors.matricula && (
-                  <p className="mt-1 text-[11px] font-medium text-red-600">{errors.matricula}</p>
-                )}
-              </div>
+              <input
+                id="mov-matricula-auto"
+                type="text"
+                readOnly
+                tabIndex={-1}
+                value={matchedVehicle?.matricula ?? ''}
+                placeholder={
+                  matchedCard ? 'Sin vehículo asociado' : 'Automático según la tarjeta'
+                }
+                className="w-full cursor-not-allowed rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 font-mono text-xs font-medium uppercase text-slate-700"
+              />
             </div>
 
             {/* Combustible (auto) */}
