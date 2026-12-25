@@ -83,6 +83,12 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         stage: 'pendiente_bd',
       },
       {
+        id: 'resumen_tarjetas',
+        label: 'Resumen',
+        description: 'Movimiento mensual de combustible por tarjetas: Diésel, Gasolina Regular y Especial.',
+        stage: 'pendiente_bd',
+      },
+      {
         id: 'submayor_cuenta',
         label: 'Submayor de cuentas',
         description: 'Conciliación FINCIMEX: débitos, créditos, enganches POS y balance.',

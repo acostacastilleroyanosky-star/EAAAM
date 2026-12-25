@@ -52,11 +52,13 @@ import { FincimexFormModal } from './components/FincimexFormModal';
 import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
 import { MovementFormModal } from './components/MovementFormModal';
+import { ResumenTarjetasView } from './components/ResumenTarjetasView';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
 
 type CombustibleSubId =
   | 'movimientos'
   | 'submayor_tarjeta'
+  | 'resumen_tarjetas'
   | 'submayor_cuenta'
   | 'resumen'
   | 'modelo_5073';
@@ -64,6 +66,7 @@ type CombustibleSubId =
 const SUBTABS: { id: CombustibleSubId; label: string }[] = [
   { id: 'movimientos', label: 'Movimientos' },
   { id: 'submayor_tarjeta', label: 'Submayor de tarjetas' },
+  { id: 'resumen_tarjetas', label: 'Resumen' },
   { id: 'submayor_cuenta', label: 'Submayor de cuentas' },
   { id: 'resumen', label: 'Resumen de combustible' },
   { id: 'modelo_5073', label: '5073' },
@@ -1298,6 +1301,18 @@ export function CombustibleView({
             </div>
           )}
         </div>
+      )}
+
+      {/* ==========================================================
+          SECCIÓN 2B: RESUMEN POR TARJETAS (DIESEL / REGULAR / ESPECIAL)
+         ========================================================== */}
+      {currentSub === 'resumen_tarjetas' && (
+        <ResumenTarjetasView
+          catalogs={catalogs}
+          fuelMovements={fuelMovements}
+          availableYears={availableYears}
+          onNotify={onNotify}
+        />
       )}
 
       {/* ==========================================================

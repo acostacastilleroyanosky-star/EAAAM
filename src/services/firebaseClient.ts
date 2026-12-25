@@ -22,7 +22,10 @@ function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(
       app,
-      { ignoreUndefinedProperties: true },
+      {
+        ignoreUndefinedProperties: true,
+        experimentalAutoDetectLongPolling: true,
+      },
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
@@ -194,9 +197,24 @@ export async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    connectionCheckedForUid = null;
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      // Un primer intento puede fallar por red intermitente o negociación de transporte; reintentamos una vez.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        connectionCheckedForUid = null;
+        return;
+      }
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+        return;
+      } catch (retryError) {
+        connectionCheckedForUid = null;
+        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
+      return;
     }
+    connectionCheckedForUid = null;
   }
 }

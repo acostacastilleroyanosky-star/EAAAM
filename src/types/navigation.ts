@@ -21,6 +21,7 @@ export type SubmoduleId =
   | 'areas'
   | 'movimientos'
   | 'submayor_tarjeta'
+  | 'resumen_tarjetas'
   | 'submayor_cuenta'
   | 'resumen'
   | 'modelo_5073'
