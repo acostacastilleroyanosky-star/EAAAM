@@ -355,9 +355,10 @@ service cloud.firestore {
 
     function isValidFuelMovement(data) {
       return data.keys().hasAll(['id', 'fecha', 'createdAt', 'tarjetaId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'fecha', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
         isValidId(data.id) &&
         data.fecha is string && data.fecha.size() <= 20 &&
+        isOptString(data, 'hora', 10) &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         isValidId(data.tarjetaId) &&
         isOptString(data, 'vehiculoId', 128) &&
@@ -912,7 +913,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 

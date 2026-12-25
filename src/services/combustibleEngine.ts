@@ -75,6 +75,9 @@ export function sortMovementsChronologically(
   return [...movements].sort((a, b) => {
     const byDate = a.fecha.localeCompare(b.fecha);
     if (byDate !== 0) return byDate;
+    if (a.hora && b.hora && a.hora !== b.hora) {
+      return a.hora.localeCompare(b.hora);
+    }
     const byCreated = a.createdAt.localeCompare(b.createdAt);
     if (byCreated !== 0) return byCreated;
     return a.id.localeCompare(b.id);

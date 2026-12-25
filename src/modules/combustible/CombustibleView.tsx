@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDownCircle,
   ArrowUpCircle,
-  CreditCard,
   Download,
   FileSpreadsheet,
   Fuel,
@@ -12,7 +11,6 @@ import {
   Printer,
   Scale,
   Trash2,
-  Upload,
   Wallet,
 } from 'lucide-react';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
@@ -54,7 +52,6 @@ import { FincimexFormModal } from './components/FincimexFormModal';
 import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
 import { MovementFormModal } from './components/MovementFormModal';
-import { SubmayorCsvImportModal } from './components/SubmayorCsvImportModal';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
 
 type CombustibleSubId =
@@ -195,7 +192,6 @@ export function CombustibleView({
   const [movDetailRecord, setMovDetailRecord] = useState<ComputedCardMovement | null>(null);
   const [movDeleteTarget, setMovDeleteTarget] = useState<FuelMovementRecord | null>(null);
   const [movDeleteError, setMovDeleteError] = useState<string | null>(null);
-  const [csvImportOpen, setCsvImportOpen] = useState(false);
 
   const filteredMovements = useMemo(() => {
     return Array.from(computedMovementById.values())
@@ -210,6 +206,7 @@ export function CombustibleView({
       .sort((a, b) => {
         const d = b.fecha.localeCompare(a.fecha);
         if (d !== 0) return d;
+        if (a.hora && b.hora && a.hora !== b.hora) return b.hora.localeCompare(a.hora);
         return b.createdAt.localeCompare(a.createdAt);
       });
   }, [
@@ -221,31 +218,9 @@ export function CombustibleView({
     movFuelFilter,
   ]);
 
-  const movTotals = useMemo(() => {
-    const cargas = filteredMovements.filter((m) => m.tipoOperacion === 'Carga');
-    const consumos = filteredMovements.filter((m) => m.tipoOperacion === 'Consumo');
-    const totalGlobalCup = Array.from(currentBalancesMap.values()).reduce(
-      (acc, b) => acc + b.saldoCup,
-      0
-    );
-    const totalGlobalLitros = Array.from(currentBalancesMap.values()).reduce(
-      (acc, b) => acc + b.saldoLitros,
-      0
-    );
-
-    return {
-      cargasLitros: round2(cargas.reduce((a, m) => a + m.litros, 0)),
-      cargasCup: round2(cargas.reduce((a, m) => a + m.importeCup, 0)),
-      consumosLitros: round2(consumos.reduce((a, m) => a + m.litros, 0)),
-      consumosCup: round2(consumos.reduce((a, m) => a + m.importeCup, 0)),
-      totalOperaciones: filteredMovements.length,
-      totalGlobalCup: round2(totalGlobalCup),
-      totalGlobalLitros: round2(totalGlobalLitros),
-    };
-  }, [filteredMovements, currentBalancesMap]);
-
   const movementColumns: TableColumn[] = [
     { key: 'fecha', label: 'Fecha', mono: true, sortable: true, sortType: 'date' },
+    { key: 'hora', label: 'Hora', mono: true, sortable: true },
     { key: 'numeroComprobante', label: 'Comprobante', mono: true, sortable: true },
     { key: 'tarjetaNumero', label: 'Tarjeta', mono: true, sortable: true },
     { key: 'matricula', label: 'Vehículo', mono: true, sortable: true },
@@ -296,6 +271,7 @@ export function CombustibleView({
         return {
           id: m.id,
           fecha: m.fecha,
+          hora: m.hora || '—',
           numeroComprobante: m.numeroComprobante,
           tarjetaNumero: card?.numeroTarjeta ?? '—',
           matricula: vehicle?.matricula ?? 'Sin vehículo',
@@ -330,7 +306,9 @@ export function CombustibleView({
       return Array.from(map.values());
     });
     if (currentSub === 'submayor_tarjeta') {
-      setSubCardId(record.tarjetaId);
+      if (subCardId !== 'all') {
+        setSubCardId(record.tarjetaId);
+      }
       const recordYear = record.fecha.slice(0, 4);
       const recordMonth = record.fecha.slice(5, 7);
       if (subCardYear !== 'all' && recordYear && subCardYear !== recordYear) {
@@ -344,37 +322,6 @@ export function CombustibleView({
     onNotify(
       isEdit ? 'Movimiento actualizado' : 'Movimiento registrado',
       `${record.tipoOperacion} de ${formatNumber(record.litros)} L (${formatMoney(record.importeCup)}) aplicado correctamente.`,
-      'success'
-    );
-  };
-
-  const handleCsvImported = (
-    savedRecords: FuelMovementRecord[],
-    sourceFileName: string,
-    skippedCount: number
-  ) => {
-    setFuelMovements((prev) => {
-      const map = new Map(prev.map((m) => [m.id, m]));
-      for (const rec of savedRecords) {
-        map.set(rec.id, rec);
-      }
-      return Array.from(map.values());
-    });
-
-    if (savedRecords.length > 0 && currentSub === 'submayor_tarjeta') {
-      const first = savedRecords[0];
-      setSubCardId((curr) => curr || first.tarjetaId);
-      const year = first.fecha.slice(0, 4);
-      const month = first.fecha.slice(5, 7);
-      if (/^\d{4}$/.test(year)) setSubCardYear(year);
-      if (/^\d{2}$/.test(month)) setSubCardMonth(month);
-    }
-
-    onNotify(
-      'Importación completada',
-      `Se registraron ${savedRecords.length} movimiento${savedRecords.length === 1 ? '' : 's'} desde ${sourceFileName}${
-        skippedCount > 0 ? ` (${skippedCount} omitidos/duplicados)` : ''
-      }.`,
       'success'
     );
   };
@@ -436,27 +383,56 @@ export function CombustibleView({
   // ==========================================================
   // ESTADO SECCIÓN 2: SUBMAYOR DE TARJETAS
   // ==========================================================
-  const [subCardId, setSubCardId] = useState<string>(() => catalogs.tarjetas[0]?.id ?? '');
+  const [subCardId, setSubCardId] = useState<string>('all');
   const [subCardYear, setSubCardYear] = useState<string>(() => String(new Date().getFullYear()));
   const [subCardMonth, setSubCardMonth] = useState<string>(() =>
     String(new Date().getMonth() + 1).padStart(2, '0')
   );
 
-  const activeSubCard = useMemo(
-    () => cardById.get(subCardId) ?? catalogs.tarjetas[0],
-    [cardById, subCardId, catalogs.tarjetas]
+  const sortedSubCards = useMemo(
+    () =>
+      [...catalogs.tarjetas].sort((a, b) =>
+        a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es', { numeric: true })
+      ),
+    [catalogs.tarjetas]
   );
 
-  const cardSubmayor = useMemo(() => {
-    if (!activeSubCard) return null;
-    return computeCardSubmayorPeriod(
-      activeSubCard,
-      fuelById.get(activeSubCard.combustibleId),
-      fuelMovements,
-      subCardYear,
-      subCardMonth
-    );
-  }, [activeSubCard, fuelById, fuelMovements, subCardYear, subCardMonth]);
+  const activeSubCard = useMemo(
+    () => (subCardId === 'all' ? undefined : cardById.get(subCardId)),
+    [cardById, subCardId]
+  );
+
+  const submayorEntries = useMemo(() => {
+    if (subCardId !== 'all') {
+      const single = cardById.get(subCardId);
+      if (!single) return [];
+      return [
+        {
+          card: single,
+          submayor: computeCardSubmayorPeriod(
+            single,
+            fuelById.get(single.combustibleId),
+            fuelMovements,
+            subCardYear,
+            subCardMonth
+          ),
+        },
+      ];
+    }
+
+    return sortedSubCards
+      .map((card) => ({
+        card,
+        submayor: computeCardSubmayorPeriod(
+          card,
+          fuelById.get(card.combustibleId),
+          fuelMovements,
+          subCardYear,
+          subCardMonth
+        ),
+      }))
+      .filter((entry) => entry.submayor.movimientos.length > 0);
+  }, [subCardId, cardById, sortedSubCards, fuelById, fuelMovements, subCardYear, subCardMonth]);
 
   // ==========================================================
   // ESTADO SECCIÓN 3: SUBMAYOR DE CUENTAS FINCIMEX
@@ -834,46 +810,6 @@ export function CombustibleView({
          ========================================================== */}
       {currentSub === 'movimientos' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              title="Cargas (filtro actual)"
-              value={`${formatNumber(movTotals.cargasLitros)} L`}
-              meta={`Importe: ${formatMoney(movTotals.cargasCup)}`}
-              icon={ArrowUpCircle}
-            />
-            <KpiCard
-              title="Consumos (filtro actual)"
-              value={`${formatNumber(movTotals.consumosLitros)} L`}
-              meta={`Importe: ${formatMoney(movTotals.consumosCup)}`}
-              icon={ArrowDownCircle}
-            />
-            <KpiCard
-              title="Operaciones visibles"
-              value={String(movTotals.totalOperaciones)}
-              meta={`De ${fuelMovements.length} movimientos totales`}
-              icon={Fuel}
-            />
-            <KpiCard
-              title="Saldo disponible en tarjetas"
-              value={formatMoney(movTotals.totalGlobalCup)}
-              meta={`${formatNumber(movTotals.totalGlobalLitros)} L equivalentes`}
-              icon={Wallet}
-            />
-          </div>
-
-          {!readOnly && (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCsvImportOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B5CAD] hover:bg-blue-100"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                Importar CSV (Dic. 2026)
-              </button>
-            </div>
-          )}
-
           <DataTable<MovementTableRow>
             columns={movementColumns}
             rows={movementRows}
@@ -1016,24 +952,21 @@ export function CombustibleView({
                 </label>
                 <select
                   id="sub-card-select"
-                  value={activeSubCard?.id ?? ''}
+                  value={subCardId}
                   onChange={(e) => setSubCardId(e.target.value)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
                 >
-                  {catalogs.tarjetas.length === 0 ? (
-                    <option value="">Sin tarjetas registradas</option>
-                  ) : (
-                    catalogs.tarjetas.map((t) => {
-                      const veh = t.vehiculoId ? vehicleById.get(t.vehiculoId) : undefined;
-                      const fuel = fuelById.get(t.combustibleId);
-                      return (
-                        <option key={t.id} value={t.id}>
-                          {t.numeroTarjeta} · {fuel?.nombre ?? 'Comb.'} ·{' '}
-                          {veh ? veh.matricula : 'Sin vehículo'}
-                        </option>
-                      );
-                    })
-                  )}
+                  <option value="all">Todas (con movimiento en el período)</option>
+                  {sortedSubCards.map((t) => {
+                    const veh = t.vehiculoId ? vehicleById.get(t.vehiculoId) : undefined;
+                    const fuel = fuelById.get(t.combustibleId);
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {t.numeroTarjeta} · {fuel?.nombre ?? 'Comb.'} ·{' '}
+                        {veh ? veh.matricula : 'Sin vehículo'}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -1065,90 +998,45 @@ export function CombustibleView({
                   </option>
                 ))}
               </select>
+
+              {subCardId === 'all' && (
+                <span className="text-xs text-slate-500">
+                  {submayorEntries.length} {submayorEntries.length === 1 ? 'tarjeta' : 'tarjetas'} con movimiento
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={!activeSubCard || !cardSubmayor}
-                onClick={() => {
-                  if (!activeSubCard || !cardSubmayor) return;
-                  downloadCsv(
-                    `submayor_tarjeta_${activeSubCard.numeroTarjeta}.csv`,
-                    [
-                      'Fecha',
-                      'Comprobante',
-                      'Operación',
-                      'Saldo Inicial ($)',
-                      'Saldo Inicial (L)',
-                      'Carga ($)',
-                      'Carga (L)',
-                      'Consumo ($)',
-                      'Consumo (L)',
-                      'Saldo Final ($)',
-                      'Saldo Final (L)',
-                    ],
-                    cardSubmayor.movimientos.map((m) => [
-                      m.fecha,
-                      m.numeroComprobante,
-                      m.tipoOperacion,
-                      m.saldoInicialCup.toFixed(2),
-                      m.saldoInicialLitros.toFixed(2),
-                      m.cargaCup.toFixed(2),
-                      m.cargaLitros.toFixed(2),
-                      m.consumoCup.toFixed(2),
-                      m.consumoLitros.toFixed(2),
-                      m.saldoFinalCup.toFixed(2),
-                      m.saldoFinalLitros.toFixed(2),
-                    ])
-                  );
-                  onNotify('Submayor exportado', 'Se generó el archivo CSV del submayor.', 'success');
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                Exportar CSV
-              </button>
-              <button
-                type="button"
-                disabled={!activeSubCard || !cardSubmayor}
+                disabled={submayorEntries.length === 0}
                 onClick={() => window.print()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                Imprimir submayor
+                {subCardId === 'all' ? 'Imprimir / Exportar PDF' : 'Imprimir / PDF'}
               </button>
               {!readOnly && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCsvImportOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B5CAD] hover:bg-blue-100"
-                  >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    Importar CSV (Dic. 2026)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMovModalState({
-                        open: true,
-                        mode: 'create',
-                        record: null,
-                        defaultCardId: activeSubCard?.id,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Registrar operación
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMovModalState({
+                      open: true,
+                      mode: 'create',
+                      record: null,
+                      defaultCardId: activeSubCard?.id,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Registrar operación
+                </button>
               )}
             </div>
           </div>
 
-          {!activeSubCard || !cardSubmayor ? (
+          {catalogs.tarjetas.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <p className="text-sm font-semibold text-slate-800">
                 No hay tarjetas de combustible registradas
@@ -1157,268 +1045,256 @@ export function CombustibleView({
                 Registra primero un tipo de combustible y una tarjeta en el módulo Generales para consultar su submayor.
               </p>
             </div>
+          ) : submayorEntries.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-800">
+                Sin tarjetas con movimientos en el período seleccionado
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Selecciona otro mes o año, o elige una tarjeta específica para ver su situación de saldo mantenida.
+              </p>
+            </div>
           ) : (
-            <div className="print-area space-y-4">
-              {/* Resumen de saldos del período */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <KpiCard
-                  title="Saldo inicial del período"
-                  value={formatMoney(cardSubmayor.saldoInicialCup)}
-                  meta={`${formatNumber(cardSubmayor.saldoInicialLitros)} L`}
-                  icon={CreditCard}
-                />
-                <KpiCard
-                  title="Cargas del período"
-                  value={formatMoney(cardSubmayor.totalCargasCup)}
-                  meta={`${formatNumber(cardSubmayor.totalCargasLitros)} L incorporados`}
-                  icon={ArrowUpCircle}
-                />
-                <KpiCard
-                  title="Consumos del período"
-                  value={formatMoney(cardSubmayor.totalConsumosCup)}
-                  meta={`${formatNumber(cardSubmayor.totalConsumosLitros)} L consumidos`}
-                  icon={ArrowDownCircle}
-                />
-                <KpiCard
-                  title="Saldo final del período"
-                  value={formatMoney(cardSubmayor.saldoFinalCup)}
-                  meta={`${formatNumber(cardSubmayor.saldoFinalLitros)} L disponibles`}
-                  icon={Wallet}
-                />
-              </div>
-
-              {/* Documento contable del submayor */}
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
-                      </p>
-                      <h2 className="mt-0.5 font-display text-base font-bold text-slate-900">
-                        Submayor de Tarjeta de Combustible · {activeSubCard.numeroTarjeta}
-                      </h2>
+            <div className="print-area space-y-5">
+              {submayorEntries.map(({ card, submayor }) => (
+                <div
+                  key={card.id}
+                  className="submayor-print-sheet overflow-hidden rounded-xl border border-slate-200 bg-white"
+                >
+                  <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500">
+                          Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
+                        </p>
+                        <h2 className="mt-0.5 font-display text-base font-bold text-slate-900">
+                          Submayor de Tarjeta de Combustible · {card.numeroTarjeta}
+                        </h2>
+                      </div>
+                      <div className="text-right font-mono text-xs tabular-nums text-slate-700">
+                        <p>
+                          Período:{' '}
+                          {subCardYear === 'all'
+                            ? 'Histórico completo'
+                            : subCardMonth === 'all'
+                              ? `Año ${subCardYear}`
+                              : `${MONTHS_ES.find((m) => m.value === subCardMonth)?.label} ${subCardYear}`}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Estado de tarjeta: {card.estado}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right font-mono text-xs tabular-nums text-slate-700">
-                      <p>
-                        Período:{' '}
-                        {subCardYear === 'all'
-                          ? 'Histórico completo'
-                          : subCardMonth === 'all'
-                            ? `Año ${subCardYear}`
-                            : `${MONTHS_ES.find((m) => m.value === subCardMonth)?.label} ${subCardYear}`}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        Estado de tarjeta: {activeSubCard.estado}
-                      </p>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200/80 pt-2.5 text-xs text-slate-600">
+                      <span>
+                        <strong className="text-slate-800">Combustible:</strong>{' '}
+                        {fuelById.get(card.combustibleId)?.nombre ?? '—'}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span>
+                        <strong className="text-slate-800">Vehículo:</strong>{' '}
+                        {card.vehiculoId
+                          ? (() => {
+                              const v = vehicleById.get(card.vehiculoId);
+                              return v ? `${v.matricula} (${v.marca} ${v.modelo})` : '—';
+                            })()
+                          : 'Sin vehículo asociado'}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span>
+                        <strong className="text-slate-800">Vencimiento:</strong>{' '}
+                        <span className="font-mono">{card.fechaVencimiento}</span>
+                      </span>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200/80 pt-2.5 text-xs text-slate-600">
-                    <span>
-                      <strong className="text-slate-800">Combustible:</strong>{' '}
-                      {fuelById.get(activeSubCard.combustibleId)?.nombre ?? '—'}
-                    </span>
-                    <span className="text-slate-300">·</span>
-                    <span>
-                      <strong className="text-slate-800">Vehículo:</strong>{' '}
-                      {activeSubCard.vehiculoId
-                        ? (() => {
-                            const v = vehicleById.get(activeSubCard.vehiculoId);
-                            return v ? `${v.matricula} (${v.marca} ${v.modelo})` : '—';
-                          })()
-                        : 'Sin vehículo asociado'}
-                    </span>
-                    <span className="text-slate-300">·</span>
-                    <span>
-                      <strong className="text-slate-800">Vencimiento:</strong>{' '}
-                      <span className="font-mono">{activeSubCard.fechaVencimiento}</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
-                        <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
-                          Fecha
-                        </th>
-                        <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
-                          Comprobante
-                        </th>
-                        <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
-                          Operación
-                        </th>
-                        <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
-                          Saldo inicial
-                        </th>
-                        <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
-                          Carga
-                        </th>
-                        <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
-                          Consumo
-                        </th>
-                        <th colSpan={2} className="px-3 py-2 text-center">
-                          Saldo final
-                        </th>
-                        <th rowSpan={2} className="no-print border-l border-slate-200 px-3 py-2.5 text-center">
-                          Acciones
-                        </th>
-                      </tr>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                        <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                        <th className="px-3 py-1.5 text-right">L</th>
-                      </tr>
-                    </thead>
-
-                    <tbody className="divide-y divide-slate-100">
-                      {cardSubmayor.movimientos.length === 0 ? (
-                        <tr className="bg-slate-50/40">
-                          <td colSpan={3} className="border-r border-slate-100 px-4 py-4 text-slate-600">
-                            Sin movimientos en el período seleccionado. Situación de saldo mantenida:
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-800">
-                            {formatMoney(cardSubmayor.saldoInicialCup)}
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-600">
-                            {formatNumber(cardSubmayor.saldoInicialLitros)}
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
-                            0.00
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
-                            0.00
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
-                            0.00
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
-                            0.00
-                          </td>
-                          <td className="border-r border-slate-100 px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
-                            {formatMoney(cardSubmayor.saldoFinalCup)}
-                          </td>
-                          <td className="px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
-                            {formatNumber(cardSubmayor.saldoFinalLitros)}
-                          </td>
-                          <td className="no-print border-l border-slate-100" />
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
+                            Fecha
+                          </th>
+                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
+                            Comprobante
+                          </th>
+                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
+                            Operación
+                          </th>
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                            Saldo inicial
+                          </th>
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                            Carga
+                          </th>
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                            Consumo
+                          </th>
+                          <th colSpan={2} className="px-3 py-2 text-center">
+                            Saldo final
+                          </th>
+                          <th rowSpan={2} className="no-print border-l border-slate-200 px-3 py-2.5 text-center">
+                            Acciones
+                          </th>
                         </tr>
-                      ) : (
-                        cardSubmayor.movimientos.map((m) => (
-                          <tr key={m.id} className="hover:bg-slate-50">
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono tabular-nums text-slate-700">
-                              {m.fecha}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono font-medium text-slate-900">
-                              {m.numeroComprobante}
-                            </td>
-                            <td
-                              className={`border-r border-slate-100 px-3 py-2.5 text-center font-semibold ${
-                                m.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
-                              }`}
-                            >
-                              {m.tipoOperacion}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
-                              {formatNumber(m.saldoInicialCup)}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-500">
-                              {formatNumber(m.saldoInicialLitros)}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
-                              {m.cargaCup > 0 ? formatNumber(m.cargaCup) : '—'}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
-                              {m.cargaLitros > 0 ? formatNumber(m.cargaLitros) : '—'}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
-                              {m.consumoCup > 0 ? formatNumber(m.consumoCup) : '—'}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
-                              {m.consumoLitros > 0 ? formatNumber(m.consumoLitros) : '—'}
-                            </td>
-                            <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                              {formatNumber(m.saldoFinalCup)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                              {formatNumber(m.saldoFinalLitros)}
-                            </td>
-                            <td className="no-print border-l border-slate-100 px-3 py-2 text-center whitespace-nowrap">
-                              {readOnly ? (
-                                <span className="text-[11px] text-slate-400">Lectura</span>
-                              ) : (
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
-                                      setMovModalState({ open: true, mode: 'edit', record: raw });
-                                    }}
-                                    title="Editar operación"
-                                    aria-label="Editar operación"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRequestDeleteMovement(m.id)}
-                                    title="Eliminar operación"
-                                    aria-label="Eliminar operación"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </button>
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
+                          <th className="px-3 py-1.5 text-right">L</th>
+                        </tr>
+                      </thead>
 
-                    <tfoot>
-                      <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
-                        <td colSpan={3} className="border-r border-slate-200 px-3 py-2.5 text-right">
-                          Totales y cierre del período
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
-                          {formatNumber(cardSubmayor.saldoInicialCup)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
-                          {formatNumber(cardSubmayor.saldoInicialLitros)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
-                          {formatNumber(cardSubmayor.totalCargasCup)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
-                          {formatNumber(cardSubmayor.totalCargasLitros)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
-                          {formatNumber(cardSubmayor.totalConsumosCup)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
-                          {formatNumber(cardSubmayor.totalConsumosLitros)}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
-                          {formatNumber(cardSubmayor.saldoFinalCup)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          {formatNumber(cardSubmayor.saldoFinalLitros)}
-                        </td>
-                        <td className="no-print border-l border-slate-200" />
-                      </tr>
-                    </tfoot>
-                  </table>
+                      <tbody className="divide-y divide-slate-100">
+                        {submayor.movimientos.length === 0 ? (
+                          <tr className="bg-slate-50/40">
+                            <td colSpan={3} className="border-r border-slate-100 px-4 py-4 text-slate-600">
+                              Sin movimientos en el período seleccionado. Situación de saldo mantenida:
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-800">
+                              {formatMoney(submayor.saldoInicialCup)}
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-600">
+                              {formatNumber(submayor.saldoInicialLitros)}
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                              0.00
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                              0.00
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                              0.00
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                              0.00
+                            </td>
+                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
+                              {formatMoney(submayor.saldoFinalCup)}
+                            </td>
+                            <td className="px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
+                              {formatNumber(submayor.saldoFinalLitros)}
+                            </td>
+                            <td className="no-print border-l border-slate-100" />
+                          </tr>
+                        ) : (
+                          submayor.movimientos.map((m) => (
+                            <tr key={m.id} className="hover:bg-slate-50">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono tabular-nums text-slate-700">
+                                <div>{m.fecha}</div>
+                                {m.hora && (
+                                  <div className="text-[10px] text-slate-400">{m.hora}</div>
+                                )}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono font-medium text-slate-900">
+                                {m.numeroComprobante}
+                              </td>
+                              <td
+                                className={`border-r border-slate-100 px-3 py-2.5 text-center font-semibold ${
+                                  m.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
+                                }`}
+                              >
+                                {m.tipoOperacion}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                                {formatNumber(m.saldoInicialCup)}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-500">
+                                {formatNumber(m.saldoInicialLitros)}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                                {m.cargaCup > 0 ? formatNumber(m.cargaCup) : '—'}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                                {m.cargaLitros > 0 ? formatNumber(m.cargaLitros) : '—'}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                                {m.consumoCup > 0 ? formatNumber(m.consumoCup) : '—'}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                                {m.consumoLitros > 0 ? formatNumber(m.consumoLitros) : '—'}
+                              </td>
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                                {formatNumber(m.saldoFinalCup)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                                {formatNumber(m.saldoFinalLitros)}
+                              </td>
+                              <td className="no-print border-l border-slate-100 px-3 py-2 text-center whitespace-nowrap">
+                                {readOnly ? (
+                                  <span className="text-[11px] text-slate-400">Lectura</span>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
+                                        setMovModalState({ open: true, mode: 'edit', record: raw });
+                                      }}
+                                      title="Editar operación"
+                                      aria-label="Editar operación"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRequestDeleteMovement(m.id)}
+                                      title="Eliminar operación"
+                                      aria-label="Eliminar operación"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
+                          <td colSpan={3} className="border-r border-slate-200 px-3 py-2.5 text-right">
+                            Totales y cierre del período
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
+                            {formatNumber(submayor.saldoInicialCup)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                            {formatNumber(submayor.saldoInicialLitros)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            {formatNumber(submayor.totalCargasCup)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            {formatNumber(submayor.totalCargasLitros)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                            {formatNumber(submayor.totalConsumosCup)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                            {formatNumber(submayor.totalConsumosLitros)}
+                          </td>
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
+                            {formatNumber(submayor.saldoFinalCup)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            {formatNumber(submayor.saldoFinalLitros)}
+                          </td>
+                          <td className="no-print border-l border-slate-200" />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
           )}
         </div>
@@ -2103,16 +1979,6 @@ export function CombustibleView({
           </div>
         )}
       </Modal>
-
-      <SubmayorCsvImportModal
-        open={csvImportOpen}
-        readOnly={readOnly}
-        catalogs={catalogs}
-        existingMovements={fuelMovements}
-        onClose={() => setCsvImportOpen(false)}
-        onImported={handleCsvImported}
-        onNotify={onNotify}
-      />
     </div>
   );
 }

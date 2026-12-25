@@ -122,4 +122,31 @@
   .print-area table {
     font-size: 8px !important;
   }
+
+  .submayor-print-sheet {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    break-after: page;
+    page-break-after: always;
+    margin-bottom: 0 !important;
+  }
+
+  .submayor-print-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .submayor-print-sheet thead {
+    display: table-header-group;
+  }
+
+  .submayor-print-sheet tfoot {
+    display: table-row-group;
+  }
+
+  .submayor-print-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

@@ -269,6 +269,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "tarjetaId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "vehiculoId": { "type": "string", "maxLength": 128 },

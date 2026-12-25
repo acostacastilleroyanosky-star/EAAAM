@@ -3,6 +3,7 @@ export type FuelOperationType = 'Carga' | 'Consumo';
 export interface FuelMovementRecord {
   id: string;
   fecha: string; // YYYY-MM-DD
+  hora?: string; // HH:mm opcional del comprobante
   createdAt: string; // ISO timestamp para orden cronológico exacto en un mismo día
   tarjetaId: string;
   vehiculoId: string | null;

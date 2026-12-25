@@ -40,7 +40,7 @@ export function MovementDetailModal({
     <Modal
       open={open}
       title={`Movimiento · ${movement.numeroComprobante}`}
-      subtitle={`${movement.tipoOperacion} registrado el ${movement.fecha}`}
+      subtitle={`${movement.tipoOperacion} registrado el ${movement.fecha}${movement.hora ? ` · ${movement.hora}` : ''}`}
       onClose={onClose}
       maxWidthClass="max-w-xl"
       footer={
@@ -76,9 +76,10 @@ export function MovementDetailModal({
             </dd>
           </div>
           <div>
-            <dt className="text-[11px] font-medium text-slate-500">Fecha y comprobante</dt>
+            <dt className="text-[11px] font-medium text-slate-500">Fecha, hora y comprobante</dt>
             <dd className="mt-1 font-mono text-xs font-medium tabular-nums text-slate-900">
-              {movement.fecha} · {movement.numeroComprobante}
+              {movement.fecha}
+              {movement.hora ? ` ${movement.hora}` : ''} · {movement.numeroComprobante}
             </dd>
           </div>
           <div>

@@ -141,6 +141,7 @@ export async function fetchCombustibleDb(): Promise<{
     fetchList(COL.movCombustible, (id, r): FuelMovementRecord => ({
       id: String(r.id ?? id),
       fecha: String(r.fecha ?? ''),
+      hora: r.hora ? String(r.hora) : '',
       createdAt: String(r.createdAt ?? ''),
       tarjetaId: String(r.tarjetaId ?? ''),
       vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
@@ -171,7 +172,9 @@ export async function fetchCombustibleDb(): Promise<{
 
   fuelMovements.sort((a, b) => {
     const d = a.fecha.localeCompare(b.fecha);
-    return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+    if (d !== 0) return d;
+    if (a.hora && b.hora && a.hora !== b.hora) return a.hora.localeCompare(b.hora);
+    return a.createdAt.localeCompare(b.createdAt);
   });
   fincimexMovements.sort((a, b) => {
     const d = a.fecha.localeCompare(b.fecha);
@@ -186,6 +189,7 @@ function buildFuelMovementDoc(record: FuelMovementRecord): FuelMovementRecord {
   return {
     id,
     fecha: clampStr(record.fecha, 20),
+    hora: clampStr(record.hora ?? '', 10),
     createdAt: clampStr(record.createdAt, 64),
     tarjetaId: sanitizeDocId(record.tarjetaId),
     vehiculoId: record.vehiculoId ? sanitizeDocId(record.vehiculoId) : null,
@@ -1127,6 +1131,7 @@ export function subscribeCombustibleDb(
           return {
             id: String(r.id ?? d.id),
             fecha: String(r.fecha ?? ''),
+            hora: r.hora ? String(r.hora) : '',
             createdAt: String(r.createdAt ?? ''),
             tarjetaId: String(r.tarjetaId ?? ''),
             vehiculoId: r.vehiculoId ? String(r.vehiculoId) : null,
@@ -1142,7 +1147,9 @@ export function subscribeCombustibleDb(
         })
         .sort((a, b) => {
           const d = a.fecha.localeCompare(b.fecha);
-          return d !== 0 ? d : a.createdAt.localeCompare(b.createdAt);
+          if (d !== 0) return d;
+          if (a.hora && b.hora && a.hora !== b.hora) return a.hora.localeCompare(b.hora);
+          return a.createdAt.localeCompare(b.createdAt);
         });
       onFuelMovements(list);
     },
