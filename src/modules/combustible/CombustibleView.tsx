@@ -5,7 +5,6 @@ import {
   ArrowUpCircle,
   Download,
   FileSpreadsheet,
-  Fuel,
   Pencil,
   Plus,
   Printer,
@@ -43,11 +42,6 @@ import type {
 } from '../../types/combustible';
 import { formatChoferLabel } from '../../types/generales';
 import type { SubmoduleId } from '../../types/navigation';
-import {
-  EntityDistributionCard,
-  FuelDistributionChart,
-  MonthlyBehaviorChart,
-} from './components/CombustibleCharts';
 import { FincimexFormModal } from './components/FincimexFormModal';
 import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
@@ -60,7 +54,6 @@ type CombustibleSubId =
   | 'submayor_tarjeta'
   | 'resumen_tarjetas'
   | 'submayor_cuenta'
-  | 'resumen'
   | 'modelo_5073';
 
 const SUBTABS: { id: CombustibleSubId; label: string }[] = [
@@ -68,7 +61,6 @@ const SUBTABS: { id: CombustibleSubId; label: string }[] = [
   { id: 'submayor_tarjeta', label: 'Submayor de tarjetas' },
   { id: 'resumen_tarjetas', label: 'Resumen' },
   { id: 'submayor_cuenta', label: 'Submayor de cuentas' },
-  { id: 'resumen', label: 'Resumen de combustible' },
   { id: 'modelo_5073', label: '5073' },
 ];
 
@@ -567,185 +559,6 @@ export function CombustibleView({
     setFinDeleteTarget(null);
     onNotify('Registro de cuenta eliminado', 'Los saldos de la cuenta fueron recalculados.', 'info');
   };
-
-  // ==========================================================
-  // ESTADO SECCIÓN 4: RESUMEN DE COMBUSTIBLE
-  // ==========================================================
-  const [resYear, setResYear] = useState<string>(() => String(new Date().getFullYear()));
-  const [resMonth, setResMonth] = useState<string>(() =>
-    String(new Date().getMonth() + 1).padStart(2, '0')
-  );
-  const [resFuelId, setResFuelId] = useState<string>('todos');
-
-  const resumenData = useMemo(() => {
-    const movs = fuelMovements.filter((m) => {
-      if (resFuelId !== 'todos' && m.combustibleId !== resFuelId) return false;
-      if (resYear !== 'all' && !m.fecha.startsWith(resYear)) return false;
-      if (resYear !== 'all' && resMonth !== 'all' && m.fecha.slice(5, 7) !== resMonth) {
-        return false;
-      }
-      return true;
-    });
-
-    const filteredCards = catalogs.tarjetas.filter(
-      (t) => resFuelId === 'todos' || t.combustibleId === resFuelId
-    );
-
-    const totalLitrosCargados = round2(
-      movs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
-    );
-    const totalLitrosConsumidos = round2(
-      movs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
-    );
-    const totalCargasCup = round2(
-      movs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.importeCup, 0)
-    );
-    const totalConsumosCup = round2(
-      movs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.importeCup, 0)
-    );
-    const saldoDisponibleCup = round2(
-      filteredCards.reduce(
-        (acc, t) => acc + (currentBalancesMap.get(t.id)?.saldoCup ?? t.saldoInicial),
-        0
-      )
-    );
-    const saldoDisponibleLitros = round2(
-      filteredCards.reduce(
-        (acc, t) => acc + (currentBalancesMap.get(t.id)?.saldoLitros ?? 0),
-        0
-      )
-    );
-
-    // Serie mensual
-    const monthMap = new Map<
-      string,
-      {
-        monthKey: string;
-        label: string;
-        cargasLitros: number;
-        consumosLitros: number;
-        cargasCup: number;
-        consumosCup: number;
-      }
-    >();
-    for (const m of movs) {
-      const monthKey = m.fecha.slice(0, 7);
-      const monthNum = m.fecha.slice(5, 7);
-      const monthName = MONTHS_ES.find((mo) => mo.value === monthNum)?.label.slice(0, 3) ?? monthNum;
-      const existing = monthMap.get(monthKey) ?? {
-        monthKey,
-        label: `${monthName} ${m.fecha.slice(2, 4)}`,
-        cargasLitros: 0,
-        consumosLitros: 0,
-        cargasCup: 0,
-        consumosCup: 0,
-      };
-      if (m.tipoOperacion === 'Carga') {
-        existing.cargasLitros = round2(existing.cargasLitros + m.litros);
-        existing.cargasCup = round2(existing.cargasCup + m.importeCup);
-      } else {
-        existing.consumosLitros = round2(existing.consumosLitros + m.litros);
-        existing.consumosCup = round2(existing.consumosCup + m.importeCup);
-      }
-      monthMap.set(monthKey, existing);
-    }
-    const monthlySeries = Array.from(monthMap.values()).sort((a, b) =>
-      a.monthKey.localeCompare(b.monthKey)
-    );
-
-    // Por combustible
-    const fuelBreakdown = catalogs.combustible
-      .filter((c) => resFuelId === 'todos' || c.id === resFuelId)
-      .map((c) => {
-        const fMovs = movs.filter((m) => m.combustibleId === c.id);
-        const fCards = catalogs.tarjetas.filter((t) => t.combustibleId === c.id);
-        const dispCup = round2(
-          fCards.reduce((a, t) => a + (currentBalancesMap.get(t.id)?.saldoCup ?? t.saldoInicial), 0)
-        );
-        const dispLitros = round2(
-          fCards.reduce((a, t) => a + (currentBalancesMap.get(t.id)?.saldoLitros ?? 0), 0)
-        );
-        return {
-          id: c.id,
-          nombre: c.nombre,
-          cargasLitros: round2(
-            fMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
-          ),
-          consumosLitros: round2(
-            fMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
-          ),
-          importeCup: round2(fMovs.reduce((a, m) => a + m.importeCup, 0)),
-          saldoDisponibleCup: dispCup,
-          saldoDisponibleLitros: dispLitros,
-        };
-      });
-
-    // Por vehículo
-    const vehicleBreakdown = catalogs.vehiculos
-      .map((v) => {
-        const vMovs = movs.filter((m) => m.vehiculoId === v.id);
-        return {
-          id: v.id,
-          title: v.matricula,
-          subtitle: `${v.marca} ${v.modelo} · ${v.area}`,
-          litrosCargados: round2(
-            vMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
-          ),
-          litrosConsumidos: round2(
-            vMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
-          ),
-          importeCup: round2(vMovs.reduce((a, m) => a + m.importeCup, 0)),
-        };
-      })
-      .filter((v) => v.litrosCargados > 0 || v.litrosConsumidos > 0)
-      .sort((a, b) => b.litrosConsumidos - a.litrosConsumidos);
-
-    // Por tarjeta
-    const cardBreakdown = filteredCards.map((t) => {
-      const tMovs = movs.filter((m) => m.tarjetaId === t.id);
-      const vehicle = t.vehiculoId ? vehicleById.get(t.vehiculoId) : undefined;
-      const fuel = fuelById.get(t.combustibleId);
-      const bal = currentBalancesMap.get(t.id);
-      return {
-        id: t.id,
-        title: t.numeroTarjeta,
-        subtitle: `${fuel?.nombre ?? 'Combustible'} · ${vehicle?.matricula ?? 'Sin vehículo'}`,
-        litrosCargados: round2(
-          tMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
-        ),
-        litrosConsumidos: round2(
-          tMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
-        ),
-        importeCup: round2(tMovs.reduce((a, m) => a + m.importeCup, 0)),
-        saldoCup: bal?.saldoCup ?? t.saldoInicial,
-      };
-    });
-
-    return {
-      totalLitrosCargados,
-      totalLitrosConsumidos,
-      totalCargasCup,
-      totalConsumosCup,
-      saldoDisponibleCup,
-      saldoDisponibleLitros,
-      monthlySeries,
-      fuelBreakdown,
-      vehicleBreakdown,
-      cardBreakdown,
-      movementsCount: movs.length,
-    };
-  }, [
-    fuelMovements,
-    catalogs.tarjetas,
-    catalogs.combustible,
-    catalogs.vehiculos,
-    resYear,
-    resMonth,
-    resFuelId,
-    currentBalancesMap,
-    vehicleById,
-    fuelById,
-  ]);
 
   return (
     <div className="space-y-5">
@@ -1743,115 +1556,7 @@ export function CombustibleView({
       )}
 
       {/* ==========================================================
-          SECCIÓN 4: RESUMEN DE COMBUSTIBLE
-         ========================================================== */}
-      {currentSub === 'resumen' && (
-        <div className="space-y-4">
-          {/* Filtros de período y combustible */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                aria-label="Año resumen"
-                value={resYear}
-                onChange={(e) => setResYear(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-              >
-                <option value="all">Todos los años</option>
-                {availableYears.map((y) => (
-                  <option key={y} value={y}>
-                    Año {y}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Mes resumen"
-                value={resMonth}
-                onChange={(e) => setResMonth(e.target.value)}
-                disabled={resYear === 'all'}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
-              >
-                <option value="all">Todos los meses</option>
-                {MONTHS_ES.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Combustible resumen"
-                value={resFuelId}
-                onChange={(e) => setResFuelId(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-              >
-                <option value="todos">Todos los combustibles</option>
-                {catalogs.combustible.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <span className="font-mono text-xs tabular-nums text-slate-600">
-              {resumenData.movementsCount} movimientos incluidos en el cálculo
-            </span>
-          </div>
-
-          {/* KPIs consolidados */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              title="Total litros cargados"
-              value={`${formatNumber(resumenData.totalLitrosCargados)} L`}
-              meta={`Importe: ${formatMoney(resumenData.totalCargasCup)}`}
-              icon={ArrowUpCircle}
-            />
-            <KpiCard
-              title="Total litros consumidos"
-              value={`${formatNumber(resumenData.totalLitrosConsumidos)} L`}
-              meta={`Importe: ${formatMoney(resumenData.totalConsumosCup)}`}
-              icon={ArrowDownCircle}
-            />
-            <KpiCard
-              title="Saldo disponible en tarjetas"
-              value={formatMoney(resumenData.saldoDisponibleCup)}
-              meta={`${formatNumber(resumenData.saldoDisponibleLitros)} L disponibles`}
-              icon={Wallet}
-            />
-            <KpiCard
-              title="Total importes en CUP"
-              value={formatMoney(round2(resumenData.totalCargasCup + resumenData.totalConsumosCup))}
-              meta={`Cargas + consumos del período`}
-              icon={Fuel}
-            />
-          </div>
-
-          {/* Gráficos principales */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <MonthlyBehaviorChart data={resumenData.monthlySeries} />
-            <FuelDistributionChart items={resumenData.fuelBreakdown} />
-          </div>
-
-          {/* Distribuciones por vehículo y por tarjeta */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <EntityDistributionCard
-              title="Distribución por vehículos"
-              subtitle="Litros operados e importes según vehículo vinculado en los movimientos"
-              items={resumenData.vehicleBreakdown}
-            />
-            <EntityDistributionCard
-              title="Distribución por tarjetas"
-              subtitle="Cargas, consumos y saldo vigente de cada tarjeta de combustible"
-              items={resumenData.cardBreakdown}
-              showBalance
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          SECCIÓN 5: MODELO 5073-09 (ONEI)
+          SECCIÓN 4: MODELO 5073-09 (ONEI)
          ========================================================== */}
       {currentSub === 'modelo_5073' && (
         <Modelo5073View

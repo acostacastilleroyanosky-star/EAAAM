@@ -23,7 +23,6 @@ export type SubmoduleId =
   | 'submayor_tarjeta'
   | 'resumen_tarjetas'
   | 'submayor_cuenta'
-  | 'resumen'
   | 'modelo_5073'
   | 'dist_panel'
   | 'dist_planes'

@@ -9,6 +9,7 @@ import type {
 } from '../../../types/generales';
 import { escapeCsvCell } from '../../../utils/exportSanitize';
 import { formatNumber } from '../../../utils/numberFormat';
+import { EntityDistributionCard } from './CombustibleCharts';
 
 const MONTHS_ES = [
   { value: '01', label: 'Enero' },
@@ -48,7 +49,7 @@ interface ResumenRow {
 
 interface ResumenSection {
   fuel: CombustibleRecord;
-  rows: ResumenRow[];
+  visibleRows: ResumenRow[];
   totals: {
     inicialCup: number;
     inicialLitros: number;
@@ -98,7 +99,7 @@ function downloadResumenCsv(filename: string, sections: ResumenSection[], period
       'Existencia Final (Importe)',
       'Existencia Final (Litros)',
     ]);
-    for (const row of section.rows) {
+    for (const row of section.visibleRows) {
       lines.push([
         row.card.numeroTarjeta,
         row.matriculaLabel,
@@ -172,56 +173,86 @@ export function ResumenTarjetasView({
 
       if (cardsOfFuel.length === 0) continue;
 
-      const rows: ResumenRow[] = cardsOfFuel
-        .map((card) => {
-          const period = computeCardSubmayorPeriod(
-            card,
-            fuel,
-            fuelMovements,
-            selectedYear,
-            selectedMonth
-          );
-          const vehicle = card.vehiculoId ? vehicleById.get(card.vehiculoId) : undefined;
-          const matriculaLabel = vehicle
-            ? vehicle.matricula
-            : card.estado === 'Reserva'
-              ? 'Reserva'
-              : '—';
+      const allRows: ResumenRow[] = cardsOfFuel.map((card) => {
+        const period = computeCardSubmayorPeriod(
+          card,
+          fuel,
+          fuelMovements,
+          selectedYear,
+          selectedMonth
+        );
+        const vehicle = card.vehiculoId ? vehicleById.get(card.vehiculoId) : undefined;
+        const matriculaLabel = vehicle
+          ? vehicle.matricula
+          : card.estado === 'Reserva'
+            ? 'Reserva'
+            : '—';
 
-          return {
-            card,
-            matriculaLabel,
-            inicialCup: period.saldoInicialCup,
-            inicialLitros: period.saldoInicialLitros,
-            cargasCup: period.totalCargasCup,
-            cargasLitros: period.totalCargasLitros,
-            consumosCup: period.totalConsumosCup,
-            consumosLitros: period.totalConsumosLitros,
-            finalCup: period.saldoFinalCup,
-            finalLitros: period.saldoFinalLitros,
-            hasMovement: period.movimientos.length > 0,
-          };
-        })
-        .filter((r) => !onlyWithMovement || r.hasMovement);
+        return {
+          card,
+          matriculaLabel,
+          inicialCup: period.saldoInicialCup,
+          inicialLitros: period.saldoInicialLitros,
+          cargasCup: period.totalCargasCup,
+          cargasLitros: period.totalCargasLitros,
+          consumosCup: period.totalConsumosCup,
+          consumosLitros: period.totalConsumosLitros,
+          finalCup: period.saldoFinalCup,
+          finalLitros: period.saldoFinalLitros,
+          hasMovement: period.movimientos.length > 0,
+        };
+      });
 
-      if (onlyWithMovement && rows.length === 0) continue;
+      const visibleRows = onlyWithMovement
+        ? allRows.filter((r) => r.hasMovement)
+        : allRows;
 
+      // Los totales siempre incluyen todas las tarjetas de ese combustible, incluso las ocultas por el filtro
       const totals = {
-        inicialCup: round2(rows.reduce((acc, r) => acc + r.inicialCup, 0)),
-        inicialLitros: round2(rows.reduce((acc, r) => acc + r.inicialLitros, 0)),
-        cargasCup: round2(rows.reduce((acc, r) => acc + r.cargasCup, 0)),
-        cargasLitros: round2(rows.reduce((acc, r) => acc + r.cargasLitros, 0)),
-        consumosCup: round2(rows.reduce((acc, r) => acc + r.consumosCup, 0)),
-        consumosLitros: round2(rows.reduce((acc, r) => acc + r.consumosLitros, 0)),
-        finalCup: round2(rows.reduce((acc, r) => acc + r.finalCup, 0)),
-        finalLitros: round2(rows.reduce((acc, r) => acc + r.finalLitros, 0)),
+        inicialCup: round2(allRows.reduce((acc, r) => acc + r.inicialCup, 0)),
+        inicialLitros: round2(allRows.reduce((acc, r) => acc + r.inicialLitros, 0)),
+        cargasCup: round2(allRows.reduce((acc, r) => acc + r.cargasCup, 0)),
+        cargasLitros: round2(allRows.reduce((acc, r) => acc + r.cargasLitros, 0)),
+        consumosCup: round2(allRows.reduce((acc, r) => acc + r.consumosCup, 0)),
+        consumosLitros: round2(allRows.reduce((acc, r) => acc + r.consumosLitros, 0)),
+        finalCup: round2(allRows.reduce((acc, r) => acc + r.finalCup, 0)),
+        finalLitros: round2(allRows.reduce((acc, r) => acc + r.finalLitros, 0)),
       };
 
-      result.push({ fuel, rows, totals });
+      result.push({ fuel, visibleRows, totals });
     }
 
     return result;
   }, [catalogs.combustible, catalogs.tarjetas, fuelMovements, selectedYear, selectedMonth, onlyWithMovement, vehicleById]);
+
+  const vehicleBreakdown = useMemo(() => {
+    const movs = fuelMovements.filter((m) => {
+      if (selectedYear !== 'all' && !m.fecha.startsWith(selectedYear)) return false;
+      if (selectedYear !== 'all' && selectedMonth !== 'all' && m.fecha.slice(5, 7) !== selectedMonth) {
+        return false;
+      }
+      return true;
+    });
+
+    return catalogs.vehiculos
+      .map((v) => {
+        const vMovs = movs.filter((m) => m.vehiculoId === v.id);
+        return {
+          id: v.id,
+          title: v.matricula,
+          subtitle: `${v.marca} ${v.modelo} · ${v.area}`,
+          litrosCargados: round2(
+            vMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
+          ),
+          litrosConsumidos: round2(
+            vMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
+          ),
+          importeCup: round2(vMovs.reduce((a, m) => a + m.importeCup, 0)),
+        };
+      })
+      .filter((v) => v.litrosCargados > 0 || v.litrosConsumidos > 0)
+      .sort((a, b) => b.litrosConsumidos - a.litrosConsumidos);
+  }, [catalogs.vehiculos, fuelMovements, selectedYear, selectedMonth]);
 
   const monthLabel =
     selectedYear === 'all'
@@ -313,14 +344,10 @@ export function ResumenTarjetasView({
       {sections.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <p className="text-sm font-semibold text-slate-800">
-            {onlyWithMovement
-              ? 'Sin tarjetas con movimientos en el período seleccionado'
-              : 'No hay tarjetas de combustible registradas'}
+            No hay tarjetas de combustible registradas
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {onlyWithMovement
-              ? 'Desmarca "Solo tarjetas con movimiento" o selecciona otro período.'
-              : 'Registra primero combustibles y tarjetas en el módulo Generales.'}
+            Registra primero combustibles y tarjetas en el módulo Generales.
           </p>
         </div>
       ) : (
@@ -397,75 +424,86 @@ export function ResumenTarjetasView({
                       </tr>
 
                       <tr className="border-b border-slate-300 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                        <th className="border-r border-slate-200 px-2.5 py-1 text-right">Importe</th>
-                        <th className="border-r border-slate-300 px-2.5 py-1 text-right">Litros</th>
-                        <th className="border-r border-slate-200 px-2.5 py-1 text-right">Importe</th>
-                        <th className="border-r border-slate-300 px-2.5 py-1 text-right">Litros</th>
-                        <th className="border-r border-slate-200 px-2.5 py-1 text-right">Importe</th>
-                        <th className="border-r border-slate-300 px-2.5 py-1 text-right">Litros</th>
-                        <th className="border-r border-slate-200 px-2.5 py-1 text-right">Importe</th>
-                        <th className="px-2.5 py-1 text-right">Litros</th>
+                        <th className="border-r border-slate-200 px-2.5 py-1 text-center">Importe</th>
+                        <th className="border-r border-slate-300 px-2.5 py-1 text-center">Litros</th>
+                        <th className="border-r border-slate-200 px-2.5 py-1 text-center">Importe</th>
+                        <th className="border-r border-slate-300 px-2.5 py-1 text-center">Litros</th>
+                        <th className="border-r border-slate-200 px-2.5 py-1 text-center">Importe</th>
+                        <th className="border-r border-slate-300 px-2.5 py-1 text-center">Litros</th>
+                        <th className="border-r border-slate-200 px-2.5 py-1 text-center">Importe</th>
+                        <th className="px-2.5 py-1 text-center">Litros</th>
                       </tr>
                     </thead>
 
                     <tbody className="divide-y divide-slate-200">
-                      {section.rows.map((row) => (
-                        <tr
-                          key={row.card.id}
-                          className={
-                            row.hasMovement
-                              ? 'bg-white hover:bg-blue-50/40'
-                              : 'bg-slate-50/50 text-slate-600 hover:bg-slate-50'
-                          }
-                        >
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono font-semibold text-slate-900">
-                            {row.card.numeroTarjeta}
-                          </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono text-[11px] text-slate-700">
-                            {row.matriculaLabel}
-                          </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums">
-                            {formatNumber(row.inicialCup)}
-                          </td>
-                          <td className="border-r border-slate-300 px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-600">
-                            {formatNumber(row.inicialLitros)}
-                          </td>
+                      {section.visibleRows.length === 0 ? (
+                        <tr>
                           <td
-                            className={`border-r border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums ${
-                              row.cargasCup > 0 ? 'font-medium text-emerald-700' : 'text-slate-400'
-                            }`}
+                            colSpan={10}
+                            className="bg-slate-50/40 px-3 py-4 text-center text-xs text-slate-500"
                           >
-                            {formatNumber(row.cargasCup)}
-                          </td>
-                          <td
-                            className={`border-r border-slate-300 px-2.5 py-1.5 text-right font-mono tabular-nums ${
-                              row.cargasLitros > 0 ? 'font-medium text-emerald-700' : 'text-slate-400'
-                            }`}
-                          >
-                            {formatNumber(row.cargasLitros)}
-                          </td>
-                          <td
-                            className={`border-r border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums ${
-                              row.consumosCup > 0 ? 'font-medium text-amber-700' : 'text-slate-400'
-                            }`}
-                          >
-                            {formatNumber(row.consumosCup)}
-                          </td>
-                          <td
-                            className={`border-r border-slate-300 px-2.5 py-1.5 text-right font-mono tabular-nums ${
-                              row.consumosLitros > 0 ? 'font-medium text-amber-700' : 'text-slate-400'
-                            }`}
-                          >
-                            {formatNumber(row.consumosLitros)}
-                          </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                            {formatNumber(row.finalCup)}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                            {formatNumber(row.finalLitros)}
+                            Sin tarjetas con movimiento en este período (los totales incluyen todas las tarjetas).
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        section.visibleRows.map((row) => (
+                          <tr
+                            key={row.card.id}
+                            className={
+                              row.hasMovement
+                                ? 'bg-white hover:bg-blue-50/40'
+                                : 'bg-slate-50/50 text-slate-600 hover:bg-slate-50'
+                            }
+                          >
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono font-semibold text-slate-900">
+                              {row.card.numeroTarjeta}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono text-[11px] text-slate-700">
+                              {row.matriculaLabel}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono tabular-nums">
+                              {formatNumber(row.inicialCup)}
+                            </td>
+                            <td className="border-r border-slate-300 px-2.5 py-1.5 text-center font-mono tabular-nums text-slate-600">
+                              {formatNumber(row.inicialLitros)}
+                            </td>
+                            <td
+                              className={`border-r border-slate-200 px-2.5 py-1.5 text-center font-mono tabular-nums ${
+                                row.cargasCup > 0 ? 'font-medium text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {formatNumber(row.cargasCup)}
+                            </td>
+                            <td
+                              className={`border-r border-slate-300 px-2.5 py-1.5 text-center font-mono tabular-nums ${
+                                row.cargasLitros > 0 ? 'font-medium text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {formatNumber(row.cargasLitros)}
+                            </td>
+                            <td
+                              className={`border-r border-slate-200 px-2.5 py-1.5 text-center font-mono tabular-nums ${
+                                row.consumosCup > 0 ? 'font-medium text-amber-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {formatNumber(row.consumosCup)}
+                            </td>
+                            <td
+                              className={`border-r border-slate-300 px-2.5 py-1.5 text-center font-mono tabular-nums ${
+                                row.consumosLitros > 0 ? 'font-medium text-amber-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {formatNumber(row.consumosLitros)}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
+                              {formatNumber(row.finalCup)}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
+                              {formatNumber(row.finalLitros)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
 
                     <tfoot>
@@ -476,28 +514,28 @@ export function ResumenTarjetasView({
                         >
                           Total
                         </td>
-                        <td className="border-r border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums">
+                        <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono tabular-nums">
                           {formatNumber(section.totals.inicialCup)}
                         </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                        <td className="border-r border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
                           {formatNumber(section.totals.inicialLitros)}
                         </td>
-                        <td className="border-r border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums text-emerald-800">
+                        <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono tabular-nums text-emerald-800">
                           {formatNumber(section.totals.cargasCup)}
                         </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums text-emerald-800">
+                        <td className="border-r border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums text-emerald-800">
                           {formatNumber(section.totals.cargasLitros)}
                         </td>
-                        <td className="border-r border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums text-amber-800">
+                        <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono tabular-nums text-amber-800">
                           {formatNumber(section.totals.consumosCup)}
                         </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums text-amber-800">
+                        <td className="border-r border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums text-amber-800">
                           {formatNumber(section.totals.consumosLitros)}
                         </td>
-                        <td className="border-r border-slate-200 px-2.5 py-2 text-right font-mono tabular-nums text-[#083D6D]">
+                        <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono tabular-nums text-[#083D6D]">
                           {formatNumber(section.totals.finalCup)}
                         </td>
-                        <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[#083D6D]">
+                        <td className="px-2.5 py-2 text-center font-mono tabular-nums text-[#083D6D]">
                           {formatNumber(section.totals.finalLitros)}
                         </td>
                       </tr>
@@ -509,6 +547,13 @@ export function ResumenTarjetasView({
           </div>
         </div>
       )}
+
+      {/* Distribución por vehículos */}
+      <EntityDistributionCard
+        title="Distribución por vehículos"
+        subtitle="Litros operados e importes según vehículo vinculado en los movimientos"
+        items={vehicleBreakdown}
+      />
     </div>
   );
 }
