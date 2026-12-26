@@ -214,33 +214,32 @@ export function CombustibleView({
   ]);
 
   const movementColumns: TableColumn[] = [
+    { key: 'tarjetaNumero', label: 'Tarjeta', mono: true, sortable: true },
+    { key: 'matricula', label: 'Matrícula', mono: true, sortable: true },
+    { key: 'combustibleNombre', label: 'Combustible', sortable: true },
+    { key: 'choferNombre', label: 'Responsable', sortable: true },
     { key: 'fecha', label: 'Fecha', mono: true, sortable: true, sortType: 'date' },
     { key: 'hora', label: 'Hora', mono: true, sortable: true },
-    { key: 'numeroComprobante', label: 'Comprobante', mono: true, sortable: true },
-    { key: 'tarjetaNumero', label: 'Tarjeta', mono: true, sortable: true },
-    { key: 'matricula', label: 'Vehículo', mono: true, sortable: true },
-    { key: 'choferNombre', label: 'Chofer', sortable: true },
-    { key: 'combustibleNombre', label: 'Combustible', sortable: true },
-    { key: 'tipoOperacion', label: 'Operación', sortable: true },
+    { key: 'numeroComprobante', label: 'No. Comp.', mono: true, sortable: true },
     {
-      key: 'litros',
-      label: 'Litros (L)',
+      key: 'saldoInicialCup',
+      label: 'Saldo inicial',
       align: 'right',
       mono: true,
       sortable: true,
       sortType: 'number',
     },
     {
-      key: 'precioAplicado',
-      label: 'Precio ($/L)',
+      key: 'cargaCup',
+      label: 'Carga',
       align: 'right',
       mono: true,
       sortable: true,
       sortType: 'number',
     },
     {
-      key: 'importeCup',
-      label: 'Importe (CUP)',
+      key: 'consumoCup',
+      label: 'Consumo',
       align: 'right',
       mono: true,
       sortable: true,
@@ -248,12 +247,14 @@ export function CombustibleView({
     },
     {
       key: 'saldoFinalCup',
-      label: 'Saldo tarjeta ($)',
+      label: 'Existencia final',
       align: 'right',
       mono: true,
       sortable: true,
       sortType: 'number',
     },
+    { key: 'fechaCaducidad', label: 'Caducidad TM', mono: true, sortable: true, sortType: 'date' },
+    { key: 'observaciones', label: 'Observaciones', sortable: true },
   ];
 
   const movementRows: MovementTableRow[] = useMemo(
@@ -265,18 +266,19 @@ export function CombustibleView({
         const fuel = fuelById.get(m.combustibleId);
         return {
           id: m.id,
+          tarjetaNumero: card?.numeroTarjeta ?? '—',
+          matricula: vehicle?.matricula ?? 'Sin vehículo',
+          combustibleNombre: fuel?.nombre ?? '—',
+          choferNombre: driverLabel,
           fecha: m.fecha,
           hora: m.hora || '—',
           numeroComprobante: m.numeroComprobante,
-          tarjetaNumero: card?.numeroTarjeta ?? '—',
-          matricula: vehicle?.matricula ?? 'Sin vehículo',
-          choferNombre: driverLabel,
-          combustibleNombre: fuel?.nombre ?? '—',
-          tipoOperacion: m.tipoOperacion,
-          litros: m.litros,
-          precioAplicado: m.precioAplicado,
-          importeCup: m.importeCup,
+          saldoInicialCup: m.saldoInicialCup,
+          cargaCup: m.cargaCup,
+          consumoCup: m.consumoCup,
           saldoFinalCup: m.saldoFinalCup,
+          fechaCaducidad: card?.fechaVencimiento ?? '—',
+          observaciones: m.observaciones || '—',
         };
       }),
     [filteredMovements, cardById, vehicleById, driverById, fuelById]
@@ -632,10 +634,7 @@ export function CombustibleView({
             rowKey={(r) => r.id}
             sortable
             pageSize={30}
-            searchPlaceholder="Buscar por comprobante, tarjeta, matrícula, chofer..."
-            filterLabel="Operación"
-            filterKey="tipoOperacion"
-            filterOptions={['Carga', 'Consumo']}
+            searchPlaceholder="Buscar por tarjeta, matrícula, responsable, No. Comp., observaciones..."
             primaryActionLabel="Nuevo movimiento"
             hasExternalFilterActive={hasMovExternalFilters}
             onResetExternalFilters={resetMovExternalFilters}
@@ -732,22 +731,40 @@ export function CombustibleView({
               </div>
             }
             renderCell={(colKey, value) => {
-              if (colKey === 'tipoOperacion') {
+              if (colKey === 'saldoInicialCup') {
                 return (
-                  <span
-                    className={`font-semibold ${
-                      value === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
-                    }`}
-                  >
-                    {value}
+                  <span className="text-slate-600">{formatMoney(Number(value ?? 0))}</span>
+                );
+              }
+              if (colKey === 'cargaCup') {
+                const n = Number(value ?? 0);
+                return n > 0 ? (
+                  <span className="font-semibold text-emerald-700">{formatMoney(n)}</span>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                );
+              }
+              if (colKey === 'consumoCup') {
+                const n = Number(value ?? 0);
+                return n > 0 ? (
+                  <span className="font-semibold text-amber-700">{formatMoney(n)}</span>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                );
+              }
+              if (colKey === 'saldoFinalCup') {
+                return (
+                  <span className="font-semibold text-slate-900">
+                    {formatMoney(Number(value ?? 0))}
                   </span>
                 );
               }
-              if (colKey === 'litros') {
-                return `${formatNumber(Number(value ?? 0))} L`;
-              }
-              if (colKey === 'precioAplicado' || colKey === 'importeCup' || colKey === 'saldoFinalCup') {
-                return formatMoney(Number(value ?? 0));
+              if (colKey === 'observaciones') {
+                return (
+                  <span className="block max-w-[200px] truncate text-slate-600" title={String(value ?? '')}>
+                    {value || '—'}
+                  </span>
+                );
               }
               return value ?? '—';
             }}
@@ -935,9 +952,6 @@ export function CombustibleView({
                           <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
                             Comprobante
                           </th>
-                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
-                            Operación
-                          </th>
                           <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
                             Saldo inicial
                           </th>
@@ -969,7 +983,7 @@ export function CombustibleView({
                       <tbody className="divide-y divide-slate-100">
                         {submayor.movimientos.length === 0 ? (
                           <tr className="bg-slate-50/40">
-                            <td colSpan={3} className="border-r border-slate-100 px-4 py-4 text-slate-600">
+                            <td colSpan={2} className="border-r border-slate-100 px-4 py-4 text-slate-600">
                               Sin movimientos en el período seleccionado. Situación de saldo mantenida:
                             </td>
                             <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-800">
@@ -1009,13 +1023,6 @@ export function CombustibleView({
                               </td>
                               <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono font-medium text-slate-900">
                                 {m.numeroComprobante}
-                              </td>
-                              <td
-                                className={`border-r border-slate-100 px-3 py-2.5 text-center font-semibold ${
-                                  m.tipoOperacion === 'Carga' ? 'text-emerald-700' : 'text-[#0B5CAD]'
-                                }`}
-                              >
-                                {m.tipoOperacion}
                               </td>
                               <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
                                 {formatNumber(m.saldoInicialCup)}
@@ -1077,7 +1084,7 @@ export function CombustibleView({
 
                       <tfoot>
                         <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
-                          <td colSpan={3} className="border-r border-slate-200 px-3 py-2.5 text-right">
+                          <td colSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-right">
                             Totales y cierre del período
                           </td>
                           <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">

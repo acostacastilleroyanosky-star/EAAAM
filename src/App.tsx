@@ -624,7 +624,7 @@ export default function App() {
       <div className="min-h-screen w-full">
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-        <div className="flex h-screen w-full overflow-hidden bg-[#F4F8FC]">
+        <div className="print-shell flex h-screen w-full overflow-hidden bg-[#F4F8FC]">
           <Sidebar
             activeModule={effectiveRoute.moduleId}
             activeSubmodule={effectiveRoute.submoduleId}
@@ -638,7 +638,7 @@ export default function App() {
             onSignOut={() => void handleSignOut()}
           />
 
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="print-shell-inner flex min-w-0 flex-1 flex-col overflow-hidden">
             <Header
               activeModule={effectiveRoute.moduleId}
               activeSubmodule={effectiveRoute.submoduleId}
@@ -652,7 +652,7 @@ export default function App() {
               onSignOut={() => void handleSignOut()}
             />
 
-            <main className="workspace-scroll flex-1 overflow-y-auto p-4 lg:p-6">
+            <main className="print-main workspace-scroll flex-1 overflow-y-auto p-4 lg:p-6">
               <div className="mx-auto max-w-[1400px]">
                 {isCurrentModuleReadOnly && (
                   <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900">

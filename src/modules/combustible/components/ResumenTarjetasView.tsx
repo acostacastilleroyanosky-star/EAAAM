@@ -341,34 +341,39 @@ export function ResumenTarjetasView({
         </div>
       </div>
 
-      {sections.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <p className="text-sm font-semibold text-slate-800">
-            No hay tarjetas de combustible registradas
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Registra primero combustibles y tarjetas en el módulo Generales.
-          </p>
-        </div>
-      ) : (
-        <div className="print-area space-y-5">
-          {/* Encabezado institucional del modelo */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#0B4F8A] px-5 py-3 text-white">
-              <div className="text-center sm:text-left">
-                <h2 className="font-display text-sm font-bold tracking-wide uppercase">
-                  Empresa de Acueducto y Alcantarillado Aguas Mariel
-                </h2>
-                <p className="text-[11px] text-blue-100">
-                  Resumen de movimiento de combustible por tarjetas magnéticas
-                </p>
+      <div className="print-area space-y-6">
+        {sections.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <p className="text-sm font-semibold text-slate-800">
+              No hay tarjetas de combustible registradas
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Registra primero combustibles y tarjetas en el módulo Generales.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Encabezado institucional del modelo */}
+            <div className="resumen-print-header overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B4F8A] px-5 py-3 text-white">
+                <div className="text-center sm:text-left">
+                  <h2 className="font-display text-sm font-bold tracking-wide uppercase">
+                    Empresa de Acueducto y Alcantarillado Aguas Mariel
+                  </h2>
+                  <p className="text-[11px] text-blue-100">
+                    Resumen de movimiento de combustible por tarjetas magnéticas
+                  </p>
+                </div>
+                <div className="font-mono text-sm font-bold tabular-nums">{yearDisplay}</div>
               </div>
-              <div className="font-mono text-sm font-bold tabular-nums">{yearDisplay}</div>
             </div>
 
-            <div className="divide-y divide-slate-300">
-              {sections.map((section) => (
-                <div key={section.fuel.id} className="overflow-x-auto">
+            {sections.map((section) => (
+              <div
+                key={section.fuel.id}
+                className="resumen-table-card overflow-hidden rounded-xl border border-slate-300 bg-white"
+              >
+                <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
                     <thead>
                       {/* Fila título similar al Excel: Mes | MOVIMIENTO DE COMBUSTIBLE POR TARJETAS | Combustible */}
@@ -542,18 +547,20 @@ export function ResumenTarjetasView({
                     </tfoot>
                   </table>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+              </div>
+            ))}
+          </>
+        )}
 
-      {/* Distribución por vehículos */}
-      <EntityDistributionCard
-        title="Distribución por vehículos"
-        subtitle="Litros operados e importes según vehículo vinculado en los movimientos"
-        items={vehicleBreakdown}
-      />
+        {/* Distribución por vehículos */}
+        <div className="resumen-distribution-card">
+          <EntityDistributionCard
+            title="Distribución por vehículos"
+            subtitle="Litros operados e importes según vehículo vinculado en los movimientos"
+            items={vehicleBreakdown}
+          />
+        </div>
+      </div>
     </div>
   );
 }

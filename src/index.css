@@ -93,25 +93,45 @@
     margin: 10mm;
   }
 
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
   aside,
   header,
   .no-print {
     display: none !important;
   }
 
+  .print-shell,
+  .print-shell-inner,
+  .print-main,
   main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
     padding: 0 !important;
+    background: #ffffff !important;
   }
 
-  body,
+  .print-area,
+  .print-area .workspace-scroll,
+  .print-area .overflow-x-auto,
+  .print-area .overflow-hidden {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
   .print-area {
     background: #ffffff !important;
     border: none !important;
-  }
-
-  .print-area .workspace-scroll {
-    overflow: visible !important;
   }
 
   .print-area * {
@@ -121,6 +141,55 @@
 
   .print-area table {
     font-size: 8px !important;
+  }
+
+  .resumen-print-header {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    margin-bottom: 14px !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .resumen-table-card {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    margin-bottom: 18px !important;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .resumen-table-card:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .resumen-table-card thead {
+    display: table-header-group;
+  }
+
+  .resumen-table-card tfoot {
+    display: table-row-group;
+  }
+
+  .resumen-table-card tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .resumen-distribution-card {
+    margin-top: 18px !important;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .resumen-distribution-card thead {
+    display: table-header-group;
+  }
+
+  .resumen-distribution-card tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .submayor-print-sheet {
