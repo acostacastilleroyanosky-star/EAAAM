@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, History, Loader2, Pencil, Save, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Calendar, History, Loader2, Pencil, Save, Trash2, X } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   buildAcumuladoAnteriorKey,
@@ -57,6 +57,7 @@ interface Modelo5073HistoricoModalProps {
   };
   savingMesAnterior: boolean;
   savingAnioAnterior: boolean;
+  movingAcumulado: boolean;
   clearingPeriodKey: string | null;
   onClose: () => void;
   onSaveMesAnterior: (
@@ -78,6 +79,13 @@ interface Modelo5073HistoricoModalProps {
       values: Modelo5073MonthValues;
     }[]
   ) => Promise<void>;
+  onMoveAcumuladoMonth: (input: {
+    fromYear: number;
+    fromMonthKey: Modelo5073MonthKey;
+    toYear: number;
+    toMonthKey: Modelo5073MonthKey;
+    deleteSource: boolean;
+  }) => Promise<boolean>;
 }
 
 function formatNumInput(value: number | null | undefined): string {
@@ -143,14 +151,22 @@ export function Modelo5073HistoricoModal({
   resolveAutoStatusForTarget,
   savingMesAnterior,
   savingAnioAnterior,
+  movingAcumulado,
   clearingPeriodKey,
   onClose,
   onSaveMesAnterior,
   onClearMesAnterior,
   onSaveAnioAnterior,
+  onMoveAcumuladoMonth,
 }: Modelo5073HistoricoModalProps) {
   const [activeTab, setActiveTab] = useState<HistoricoTab>('mes_anterior');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [movePanelOpen, setMovePanelOpen] = useState(false);
+  const [moveFromYear, setMoveFromYear] = useState<number>(selectedYear - 1);
+  const [moveFromMonthKey, setMoveFromMonthKey] = useState<Modelo5073MonthKey>('m01');
+  const [moveToYear, setMoveToYear] = useState<number>(selectedYear);
+  const [moveToMonthKey, setMoveToMonthKey] = useState<Modelo5073MonthKey>('m01');
+  const [moveDeleteSource, setMoveDeleteSource] = useState(true);
 
   // Selector genérico del mes de cierre cuyos saldos finales se registran
   const defaultClosing = useMemo(
@@ -752,14 +768,14 @@ export function Modelo5073HistoricoModal({
             onSubmit={(e) => void handleSubmitAnioAnterior(e)}
             className="space-y-3"
           >
-            <div className="flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-3.5 py-2.5 text-xs text-[#0B4F8A] sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-3.5 py-2.5 text-xs text-[#0B4F8A] lg:flex-row lg:items-center lg:justify-between">
               <p>
                 Selecciona cualquier año y registra el <strong>Consumo Acumulado</strong> de cada
                 mes. Al consultar el Modelo 5073 en <strong>{refYear + 1}</strong>, la{' '}
                 <strong>Columna 15 (Año Anterior)</strong> mostrará automáticamente el valor del
                 mes correspondiente.
               </p>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <label
                   htmlFor="m5073-ref-year"
                   className="whitespace-nowrap text-xs font-semibold text-[#0B4F8A]"
@@ -778,8 +794,157 @@ export function Modelo5073HistoricoModal({
                     </option>
                   ))}
                 </select>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const opening = !movePanelOpen;
+                      setMovePanelOpen(opening);
+                      if (opening) {
+                        setMoveFromYear(refYear);
+                        setMoveToYear(refYear + 1);
+                        setMoveFromMonthKey('m01');
+                        setMoveToMonthKey('m01');
+                        setMoveDeleteSource(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0B4F8A] hover:bg-blue-50"
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Mover / copiar mes
+                  </button>
+                )}
               </div>
             </div>
+
+            {movePanelOpen && !readOnly && (() => {
+              const sourceCount = MODELO_5073_ACUMULADO_ANTERIOR_FILAS.reduce((acc, rowMeta) => {
+                const rec = acumuladoByKey.get(
+                  buildAcumuladoAnteriorKey(moveFromYear, rowMeta.fila)
+                );
+                return acc + (typeof rec?.[moveFromMonthKey] === 'number' ? 1 : 0);
+              }, 0);
+              const samePeriod =
+                moveFromYear === moveToYear && moveFromMonthKey === moveToMonthKey;
+              return (
+                <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-900">
+                      Mover o copiar un mes completo entre años
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMovePanelOpen(false)}
+                      aria-label="Cerrar panel de mover mes"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-amber-700 hover:bg-amber-100"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-700">Origen:</span>
+                      <select
+                        aria-label="Mes de origen"
+                        value={moveFromMonthKey}
+                        onChange={(e) => setMoveFromMonthKey(e.target.value as Modelo5073MonthKey)}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-slate-900"
+                      >
+                        {MODELO_5073_MONTH_KEYS.map((mk) => (
+                          <option key={mk} value={mk}>
+                            {SHORT_MONTH_LABELS[mk]}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Año de origen"
+                        value={moveFromYear}
+                        onChange={(e) => setMoveFromYear(Number(e.target.value))}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-mono text-xs font-medium text-slate-900"
+                      >
+                        {yearOptions.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                      <span
+                        className={`text-[10.5px] font-semibold ${
+                          sourceCount > 0 ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        ({sourceCount > 0 ? `${sourceCount} filas con datos` : 'sin datos'})
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-700">Destino:</span>
+                      <select
+                        aria-label="Mes de destino"
+                        value={moveToMonthKey}
+                        onChange={(e) => setMoveToMonthKey(e.target.value as Modelo5073MonthKey)}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-slate-900"
+                      >
+                        {MODELO_5073_MONTH_KEYS.map((mk) => (
+                          <option key={mk} value={mk}>
+                            {SHORT_MONTH_LABELS[mk]}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Año de destino"
+                        value={moveToYear}
+                        onChange={(e) => setMoveToYear(Number(e.target.value))}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-mono text-xs font-medium text-slate-900"
+                      >
+                        {yearOptions.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={moveDeleteSource}
+                        onChange={(e) => setMoveDeleteSource(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                      />
+                      Borrar del origen después de mover
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={movingAcumulado || sourceCount === 0 || samePeriod}
+                      onClick={async () => {
+                        const ok = await onMoveAcumuladoMonth({
+                          fromYear: moveFromYear,
+                          fromMonthKey: moveFromMonthKey,
+                          toYear: moveToYear,
+                          toMonthKey: moveToMonthKey,
+                          deleteSource: moveDeleteSource,
+                        });
+                        if (ok) {
+                          setRefYear(moveToYear);
+                          setMovePanelOpen(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
+                    >
+                      {movingAcumulado ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {moveDeleteSource ? 'Mover valores' : 'Copiar valores'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="workspace-scroll overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full border-collapse text-[11px]">

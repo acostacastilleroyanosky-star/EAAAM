@@ -14,6 +14,7 @@ import {
   buildAcumuladoAnteriorKey,
   buildPeriodKey,
   deleteModelo5073ConfigVersionDb,
+  moveOrCopyModelo5073AcumuladoMonthDb,
   resolveModelo5073ConfigForPeriod,
   saveModelo5073AcumuladoAnteriorBatchDb,
   saveModelo5073ConfigVersionDb,
@@ -308,6 +309,7 @@ export function Modelo5073View({
   const [savingEntrega, setSavingEntrega] = useState(false);
   const [savingSaldos, setSavingSaldos] = useState(false);
   const [savingAnioAnterior, setSavingAnioAnterior] = useState(false);
+  const [movingAcumulado, setMovingAcumulado] = useState(false);
   const [clearingPeriodKey, setClearingPeriodKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -731,6 +733,53 @@ export function Modelo5073View({
       );
     } finally {
       setClearingPeriodKey(null);
+    }
+  };
+
+  const handleMoveAcumuladoMonth = async (input: {
+    fromYear: number;
+    fromMonthKey: Modelo5073MonthKey;
+    toYear: number;
+    toMonthKey: Modelo5073MonthKey;
+    deleteSource: boolean;
+  }): Promise<boolean> => {
+    if (readOnly) return false;
+    setMovingAcumulado(true);
+    try {
+      const movedCount = await moveOrCopyModelo5073AcumuladoMonthDb({
+        ...input,
+        records: acumuladoAnterior,
+        updatedBy: currentUserLabel,
+      });
+      if (movedCount === 0) {
+        onNotify(
+          'Sin valores para trasladar',
+          'El mes de origen seleccionado no tiene valores guardados.',
+          'warning'
+        );
+        return false;
+      }
+      const fromLabel =
+        MODELO_5073_MONTHS.find((m) => m.value === input.fromMonthKey.slice(1))?.label ??
+        input.fromMonthKey;
+      const toLabel =
+        MODELO_5073_MONTHS.find((m) => m.value === input.toMonthKey.slice(1))?.label ??
+        input.toMonthKey;
+      onNotify(
+        input.deleteSource ? 'Valores movidos correctamente' : 'Valores copiados correctamente',
+        `${movedCount} ${movedCount === 1 ? 'fila' : 'filas'} ${input.deleteSource ? 'movidas' : 'copiadas'} de ${fromLabel} ${input.fromYear} a ${toLabel} ${input.toYear}.`,
+        'success'
+      );
+      return true;
+    } catch (err) {
+      onNotify(
+        'Error al mover valores',
+        formatReadableFirebaseError(err, 'No se pudieron trasladar los valores en Firebase.'),
+        'error'
+      );
+      return false;
+    } finally {
+      setMovingAcumulado(false);
     }
   };
 
@@ -1426,11 +1475,13 @@ export function Modelo5073View({
         resolveAutoStatusForTarget={resolveAutoStatusForTarget}
         savingMesAnterior={savingSaldos}
         savingAnioAnterior={savingAnioAnterior}
+        movingAcumulado={movingAcumulado}
         clearingPeriodKey={clearingPeriodKey}
         onClose={() => setHistoricoModalOpen(false)}
         onSaveMesAnterior={handleSaveMesAnterior}
         onClearMesAnterior={handleClearMesAnterior}
         onSaveAnioAnterior={handleSaveAnioAnterior}
+        onMoveAcumuladoMonth={handleMoveAcumuladoMonth}
       />
     </div>
   );

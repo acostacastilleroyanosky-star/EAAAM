@@ -421,3 +421,86 @@ export async function saveModelo5073AcumuladoAnteriorBatchDb(
     handleFirestoreError(error, OperationType.WRITE, COL_ACUMULADO_ANTERIOR);
   }
 }
+
+export async function moveOrCopyModelo5073AcumuladoMonthDb(input: {
+  fromYear: number;
+  fromMonthKey: Modelo5073MonthKey;
+  toYear: number;
+  toMonthKey: Modelo5073MonthKey;
+  deleteSource: boolean;
+  records: readonly Modelo5073AcumuladoAnteriorRecord[];
+  updatedBy: string;
+}): Promise<number> {
+  const fromYear = Math.min(2100, Math.max(2000, Math.trunc(input.fromYear)));
+  const toYear = Math.min(2100, Math.max(2000, Math.trunc(input.toYear)));
+  if (fromYear === toYear && input.fromMonthKey === input.toMonthKey) {
+    throw new Error('El mes de origen y destino deben ser diferentes.');
+  }
+
+  const byKey = new Map(input.records.map((r) => [r.id, r]));
+  const nowIso = new Date().toISOString();
+  const safeUser = clampStr(input.updatedBy || 'Usuario EAAAM', 150);
+  const batch = writeBatch(db);
+  let movedCount = 0;
+
+  for (const rowMeta of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+    const srcId = sanitizeDocId(buildAcumuladoAnteriorKey(fromYear, rowMeta.fila));
+    const srcRec = byKey.get(srcId);
+    const val = srcRec?.[input.fromMonthKey] ?? null;
+    if (srcRec === undefined || val === null) continue;
+
+    movedCount += 1;
+
+    const dstId = sanitizeDocId(buildAcumuladoAnteriorKey(toYear, rowMeta.fila));
+    const dstExisting = byKey.get(dstId);
+    const dstMonths = {} as Modelo5073MonthValues;
+    for (const mk of MODELO_5073_MONTH_KEYS) {
+      dstMonths[mk] = dstExisting?.[mk] ?? null;
+    }
+    dstMonths[input.toMonthKey] = normalizeOptSaldo(val, `fila ${rowMeta.fila} (${input.toMonthKey})`);
+
+    const dstPayload: Modelo5073AcumuladoAnteriorRecord = {
+      id: dstId,
+      year: toYear,
+      fila: rowMeta.fila,
+      ...dstMonths,
+      updatedAt: nowIso,
+      updatedBy: safeUser,
+    };
+    batch.set(doc(db, COL_ACUMULADO_ANTERIOR, dstId), dstPayload);
+
+    if (input.deleteSource) {
+      const updatedSrcMonths = {} as Modelo5073MonthValues;
+      let anyRemaining = false;
+      for (const mk of MODELO_5073_MONTH_KEYS) {
+        const nextVal = mk === input.fromMonthKey ? null : (srcRec[mk] ?? null);
+        updatedSrcMonths[mk] = nextVal;
+        if (nextVal !== null) anyRemaining = true;
+      }
+
+      if (!anyRemaining) {
+        batch.delete(doc(db, COL_ACUMULADO_ANTERIOR, srcId));
+      } else {
+        const srcPayload: Modelo5073AcumuladoAnteriorRecord = {
+          id: srcId,
+          year: fromYear,
+          fila: rowMeta.fila,
+          ...updatedSrcMonths,
+          updatedAt: nowIso,
+          updatedBy: safeUser,
+        };
+        batch.set(doc(db, COL_ACUMULADO_ANTERIOR, srcId), srcPayload);
+      }
+    }
+  }
+
+  if (movedCount === 0) return 0;
+
+  try {
+    await batch.commit();
+    return movedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, COL_ACUMULADO_ANTERIOR);
+  }
+}
+
