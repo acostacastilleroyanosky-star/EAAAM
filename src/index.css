@@ -31,6 +31,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Alineación horizontal y vertical centrada en todas las tablas */
+table th,
+table td {
+  text-align: center !important;
+  vertical-align: middle !important;
+}
+
 /* 10K Executive Glassmorphism & Animations */
 .glass-panel {
   background: rgba(255, 255, 255, 0.85);

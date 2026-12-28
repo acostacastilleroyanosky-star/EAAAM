@@ -157,6 +157,11 @@ export function ResumenTarjetasView({
     [catalogs.vehiculos]
   );
 
+  const cardById = useMemo(
+    () => new Map(catalogs.tarjetas.map((t) => [t.id, t])),
+    [catalogs.tarjetas]
+  );
+
   const sections = useMemo<ResumenSection[]>(() => {
     const sortedFuels = [...catalogs.combustible].sort((a, b) => {
       const rankDiff = getFuelSortRank(a.nombre) - getFuelSortRank(b.nombre);
@@ -234,25 +239,43 @@ export function ResumenTarjetasView({
       return true;
     });
 
+    // Agrupar siempre según el vehículo actualmente asignado a cada tarjeta
+    // para coincidir exactamente con las tablas "Movimiento de combustible por tarjetas"
     return catalogs.vehiculos
       .map((v) => {
-        const vMovs = movs.filter((m) => m.vehiculoId === v.id);
+        const assignedCardNumbers = catalogs.tarjetas
+          .filter((t) => t.vehiculoId === v.id)
+          .sort((a, b) => a.numeroTarjeta.localeCompare(b.numeroTarjeta, 'es', { numeric: true }))
+          .map((t) => t.numeroTarjeta);
+
+        const vMovs = movs.filter((m) => {
+          const card = cardById.get(m.tarjetaId);
+          const effectiveVehiculoId = card ? card.vehiculoId : m.vehiculoId;
+          return effectiveVehiculoId === v.id;
+        });
+
+        const baseSubtitle = `${v.marca} ${v.modelo} · ${v.area}`;
+        const subtitle =
+          assignedCardNumbers.length > 0
+            ? `Tarj. ${assignedCardNumbers.join(', ')} · ${baseSubtitle}`
+            : baseSubtitle;
+
         return {
           id: v.id,
           title: v.matricula,
-          subtitle: `${v.marca} ${v.modelo} · ${v.area}`,
+          subtitle,
           litrosCargados: round2(
-            vMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + m.litros, 0)
+            vMovs.filter((m) => m.tipoOperacion === 'Carga').reduce((a, m) => a + round2(m.litros), 0)
           ),
           litrosConsumidos: round2(
-            vMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + m.litros, 0)
+            vMovs.filter((m) => m.tipoOperacion === 'Consumo').reduce((a, m) => a + round2(m.litros), 0)
           ),
-          importeCup: round2(vMovs.reduce((a, m) => a + m.importeCup, 0)),
+          importeCup: round2(vMovs.reduce((a, m) => a + round2(m.importeCup), 0)),
         };
       })
       .filter((v) => v.litrosCargados > 0 || v.litrosConsumidos > 0)
       .sort((a, b) => b.litrosConsumidos - a.litrosConsumidos);
-  }, [catalogs.vehiculos, fuelMovements, selectedYear, selectedMonth]);
+  }, [catalogs.vehiculos, catalogs.tarjetas, cardById, fuelMovements, selectedYear, selectedMonth]);
 
   const monthLabel =
     selectedYear === 'all'
@@ -380,7 +403,7 @@ export function ResumenTarjetasView({
                       <tr className="border-b border-slate-300 bg-[#EAF3FC] text-[#083D6D]">
                         <th
                           colSpan={2}
-                          className="border-r border-slate-300 px-3 py-2 text-left text-[11px] font-semibold"
+                          className="border-r border-slate-300 px-3 py-2 text-center align-middle text-[11px] font-semibold"
                         >
                           Mes: <span className="font-bold text-slate-900">{monthLabel}</span>
                         </th>

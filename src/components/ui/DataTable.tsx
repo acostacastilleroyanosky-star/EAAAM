@@ -288,7 +288,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
 
       {/* Tabla */}
       <div className="workspace-scroll overflow-x-auto">
-        <table className={`w-full border-collapse text-left ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        <table className={`w-full border-collapse text-center ${compact ? 'text-[11px]' : 'text-xs'}`}>
           <thead>
             <tr
               className={`border-b border-slate-200 bg-slate-50/80 font-semibold text-slate-600 ${
@@ -303,21 +303,13 @@ export function DataTable<T extends TableRowData = TableRowData>({
                   <th
                     key={col.key}
                     scope="col"
-                    className={`${compact ? 'px-1.5 py-2' : 'px-4 py-3'} whitespace-nowrap ${
-                      col.align === 'right'
-                        ? 'text-right'
-                        : col.align === 'center'
-                          ? 'text-center'
-                          : 'text-left'
-                    }`}
+                    className={`${compact ? 'px-1.5 py-2' : 'px-4 py-3'} text-center align-middle whitespace-nowrap`}
                   >
                     {isColSortable ? (
                       <button
                         type="button"
                         onClick={() => handleToggleSort(col)}
-                        className={`inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#0B5CAD] ${
-                          col.align === 'right' ? 'flex-row-reverse' : ''
-                        }`}
+                        className="inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#0B5CAD]"
                       >
                         <span>{col.label}</span>
                         {isSorted ? (
@@ -338,7 +330,7 @@ export function DataTable<T extends TableRowData = TableRowData>({
               })}
               <th
                 scope="col"
-                className={`${compact ? 'w-[72px] px-1 py-2' : 'w-28 px-4 py-3'} text-center whitespace-nowrap`}
+                className={`${compact ? 'w-[72px] px-1 py-2' : 'w-28 px-4 py-3'} text-center align-middle whitespace-nowrap`}
               >
                 Acciones
               </th>
@@ -350,18 +342,18 @@ export function DataTable<T extends TableRowData = TableRowData>({
               Array.from({ length: 4 }).map((_, idx) => (
                 <tr key={idx}>
                   {columns.map((col) => (
-                    <td key={col.key} className={compact ? 'px-1.5 py-2' : 'px-4 py-3'}>
-                      <div className="h-3.5 w-24 animate-pulse rounded bg-slate-200" />
+                    <td key={col.key} className={`${compact ? 'px-1.5 py-2' : 'px-4 py-3'} text-center align-middle`}>
+                      <div className="mx-auto h-3.5 w-24 animate-pulse rounded bg-slate-200" />
                     </td>
                   ))}
-                  <td className={compact ? 'px-1 py-2' : 'px-4 py-3'}>
+                  <td className={`${compact ? 'px-1 py-2' : 'px-4 py-3'} text-center align-middle`}>
                     <div className="mx-auto h-3.5 w-16 animate-pulse rounded bg-slate-200" />
                   </td>
                 </tr>
               ))
             ) : paginatedRows.length === 0 ? (
               <tr>
-                <td colSpan={columns.length + 1} className="px-6 py-12 text-center">
+                <td colSpan={columns.length + 1} className="px-6 py-12 text-center align-middle">
                   <div className="mx-auto flex max-w-md flex-col items-center">
                     <div className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400">
                       <Inbox className="h-5 w-5" aria-hidden="true" />
@@ -414,19 +406,15 @@ export function DataTable<T extends TableRowData = TableRowData>({
                       return (
                         <td
                           key={col.key}
-                          className={`${compact ? 'px-1.5 py-1.5' : 'px-4 py-2.5'} whitespace-nowrap text-slate-700 ${
-                            col.align === 'right'
-                              ? 'text-right'
-                              : col.align === 'center'
-                                ? 'text-center'
-                                : 'text-left'
-                          } ${col.mono ? 'font-mono tabular-nums' : ''}`}
+                          className={`${compact ? 'px-1.5 py-1.5' : 'px-4 py-2.5'} text-center align-middle whitespace-nowrap text-slate-700 ${
+                            col.mono ? 'font-mono tabular-nums' : ''
+                          }`}
                         >
                           {rendered}
                         </td>
                       );
                     })}
-                    <td className={`${compact ? 'px-1 py-1' : 'px-4 py-2'} text-center whitespace-nowrap`}>
+                    <td className={`${compact ? 'px-1 py-1' : 'px-4 py-2'} text-center align-middle whitespace-nowrap`}>
                       {hasRowActions ? (
                         <div className={`inline-flex items-center justify-center ${compact ? 'gap-0.5' : 'gap-1'}`}>
                           {onViewRow && (

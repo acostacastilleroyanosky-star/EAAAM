@@ -394,11 +394,6 @@ export function CombustibleView({
     [catalogs.tarjetas]
   );
 
-  const activeSubCard = useMemo(
-    () => (subCardId === 'all' ? undefined : cardById.get(subCardId)),
-    [cardById, subCardId]
-  );
-
   const submayorEntries = useMemo(() => {
     if (subCardId !== 'all') {
       const single = cardById.get(subCardId);
@@ -761,7 +756,7 @@ export function CombustibleView({
               }
               if (colKey === 'observaciones') {
                 return (
-                  <span className="block max-w-[200px] truncate text-slate-600" title={String(value ?? '')}>
+                  <span className="mx-auto block max-w-[200px] truncate text-center text-slate-600" title={String(value ?? '')}>
                     {value || '—'}
                   </span>
                 );
@@ -849,23 +844,6 @@ export function CombustibleView({
                 <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                 {subCardId === 'all' ? 'Imprimir / Exportar PDF' : 'Imprimir / PDF'}
               </button>
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMovModalState({
-                      open: true,
-                      mode: 'create',
-                      record: null,
-                      defaultCardId: activeSubCard?.id,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Registrar operación
-                </button>
-              )}
             </div>
           </div>
 
@@ -943,139 +921,106 @@ export function CombustibleView({
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-xs">
+                    <table className="w-full border-collapse text-center text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
-                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
+                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">
                             Fecha
                           </th>
-                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center">
+                          <th rowSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">
                             Comprobante
                           </th>
-                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center align-middle">
                             Saldo inicial
                           </th>
-                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center align-middle">
                             Carga
                           </th>
-                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center">
+                          <th colSpan={2} className="border-r border-slate-200 px-3 py-2 text-center align-middle">
                             Consumo
                           </th>
-                          <th colSpan={2} className="px-3 py-2 text-center">
+                          <th colSpan={2} className="px-3 py-2 text-center align-middle">
                             Saldo final
-                          </th>
-                          <th rowSpan={2} className="no-print border-l border-slate-200 px-3 py-2.5 text-center">
-                            Acciones
                           </th>
                         </tr>
                         <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">L</th>
-                          <th className="border-r border-slate-200 px-3 py-1.5 text-right">$</th>
-                          <th className="px-3 py-1.5 text-right">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">$</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">L</th>
+                          <th className="border-r border-slate-200 px-3 py-1.5 text-center align-middle">$</th>
+                          <th className="px-3 py-1.5 text-center align-middle">L</th>
                         </tr>
                       </thead>
 
                       <tbody className="divide-y divide-slate-100">
                         {submayor.movimientos.length === 0 ? (
                           <tr className="bg-slate-50/40">
-                            <td colSpan={2} className="border-r border-slate-100 px-4 py-4 text-slate-600">
+                            <td colSpan={2} className="border-r border-slate-100 px-4 py-4 text-center align-middle text-slate-600">
                               Sin movimientos en el período seleccionado. Situación de saldo mantenida:
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-800">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-800">
                               {formatMoney(submayor.saldoInicialCup)}
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-600">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-600">
                               {formatNumber(submayor.saldoInicialLitros)}
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-400">
                               0.00
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-400">
                               0.00
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-400">
                               0.00
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono tabular-nums text-slate-400">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono tabular-nums text-slate-400">
                               0.00
                             </td>
-                            <td className="border-r border-slate-100 px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
+                            <td className="border-r border-slate-100 px-3 py-4 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                               {formatMoney(submayor.saldoFinalCup)}
                             </td>
-                            <td className="px-3 py-4 text-right font-mono font-semibold tabular-nums text-slate-900">
+                            <td className="px-3 py-4 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                               {formatNumber(submayor.saldoFinalLitros)}
                             </td>
-                            <td className="no-print border-l border-slate-100" />
                           </tr>
                         ) : (
                           submayor.movimientos.map((m) => (
                             <tr key={m.id} className="hover:bg-slate-50">
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono tabular-nums text-slate-700">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-700">
                                 <div>{m.fecha}</div>
                                 {m.hora && (
                                   <div className="text-[10px] text-slate-400">{m.hora}</div>
                                 )}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-center font-mono font-medium text-slate-900">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono font-medium text-slate-900">
                                 {m.numeroComprobante}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-600">
                                 {formatNumber(m.saldoInicialCup)}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-slate-500">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-500">
                                 {formatNumber(m.saldoInicialLitros)}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                                 {m.cargaCup > 0 ? formatNumber(m.cargaCup) : '—'}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                                 {m.cargaLitros > 0 ? formatNumber(m.cargaLitros) : '—'}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                                 {m.consumoCup > 0 ? formatNumber(m.consumoCup) : '—'}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                                 {m.consumoLitros > 0 ? formatNumber(m.consumoLitros) : '—'}
                               </td>
-                              <td className="border-r border-slate-100 px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                              <td className="border-r border-slate-100 px-3 py-2.5 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                                 {formatNumber(m.saldoFinalCup)}
                               </td>
-                              <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                              <td className="px-3 py-2.5 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                                 {formatNumber(m.saldoFinalLitros)}
-                              </td>
-                              <td className="no-print border-l border-slate-100 px-3 py-2 text-center whitespace-nowrap">
-                                {readOnly ? (
-                                  <span className="text-[11px] text-slate-400">Lectura</span>
-                                ) : (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const raw = fuelMovements.find((x) => x.id === m.id) ?? m;
-                                        setMovModalState({ open: true, mode: 'edit', record: raw });
-                                      }}
-                                      title="Editar operación"
-                                      aria-label="Editar operación"
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRequestDeleteMovement(m.id)}
-                                      title="Eliminar operación"
-                                      aria-label="Eliminar operación"
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
-                                  </div>
-                                )}
                               </td>
                             </tr>
                           ))
@@ -1084,34 +1029,33 @@ export function CombustibleView({
 
                       <tfoot>
                         <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
-                          <td colSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-right">
+                          <td colSpan={2} className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">
                             Totales y cierre del período
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums">
                             {formatNumber(submayor.saldoInicialCup)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-600">
                             {formatNumber(submayor.saldoInicialLitros)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                             {formatNumber(submayor.totalCargasCup)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                             {formatNumber(submayor.totalCargasLitros)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                             {formatNumber(submayor.totalConsumosCup)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                             {formatNumber(submayor.totalConsumosLitros)}
                           </td>
-                          <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums">
                             {formatNumber(submayor.saldoFinalCup)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums">
                             {formatNumber(submayor.saldoFinalLitros)}
                           </td>
-                          <td className="no-print border-l border-slate-200" />
                         </tr>
                       </tfoot>
                     </table>
@@ -1343,26 +1287,26 @@ export function CombustibleView({
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-xs">
+                  <table className="w-full border-collapse text-center text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
-                        <th className="px-3 py-2.5 text-left">Fecha</th>
-                        <th className="px-3 py-2.5 text-left">Documento</th>
-                        <th className="px-3 py-2.5 text-right">Saldo ini.</th>
-                        <th className="px-3 py-2.5 text-right">Créditos</th>
-                        <th className="px-3 py-2.5 text-right">Devoluc.</th>
-                        <th className="px-3 py-2.5 text-right">Otras ent.</th>
-                        <th className="px-3 py-2.5 text-right">Débitos</th>
-                        <th className="px-3 py-2.5 text-right">Eng. POS</th>
-                        <th className="px-3 py-2.5 text-right">Otras sal.</th>
-                        <th className="px-3 py-2.5 text-right">Saldo final</th>
-                        <th className="no-print px-3 py-2.5 text-center">Acciones</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Fecha</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Documento</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Saldo ini.</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Créditos</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Devoluc.</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Otras ent.</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Débitos</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Eng. POS</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Otras sal.</th>
+                        <th className="px-3 py-2.5 text-center align-middle">Saldo final</th>
+                        <th className="no-print px-3 py-2.5 text-center align-middle">Acciones</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {finPeriodResult.movimientos.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                          <td colSpan={11} className="px-4 py-8 text-center align-middle text-slate-500">
                             Sin movimientos financieros registrados para este período. Saldo
                             mantenido: <span className="font-mono font-semibold text-slate-900">{formatMoney(finPeriodResult.saldoFinal)}</span>
                           </td>
@@ -1370,41 +1314,41 @@ export function CombustibleView({
                       ) : (
                         finPeriodResult.movimientos.map((m) => (
                           <tr key={m.id} className="hover:bg-slate-50">
-                            <td className="px-3 py-2.5 font-mono tabular-nums text-slate-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-700">
                               {m.fecha}
                             </td>
-                            <td className="px-3 py-2.5 font-mono font-medium text-slate-900">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono font-medium text-slate-900">
                               {m.documento}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-slate-600">
                               {formatNumber(m.saldoInicial)}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                               {m.credito > 0 ? formatNumber(m.credito) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                               {m.devoluciones > 0 ? formatNumber(m.devoluciones) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                               {m.otrasEntradas > 0 ? formatNumber(m.otrasEntradas) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                               {m.debito > 0 ? formatNumber(m.debito) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                               {m.enganchePos > 0 ? formatNumber(m.enganchePos) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                               {m.otrasSalidas > 0 ? formatNumber(m.otrasSalidas) : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                            <td className="px-3 py-2.5 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                               {formatNumber(m.saldoFinal)}
                             </td>
-                            <td className="no-print px-3 py-2 text-center whitespace-nowrap">
+                            <td className="no-print px-3 py-2 text-center align-middle whitespace-nowrap">
                               {readOnly ? (
                                 <span className="text-[11px] text-slate-400">Lectura</span>
                               ) : (
-                                <div className="inline-flex items-center gap-1">
+                                <div className="inline-flex items-center justify-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1434,28 +1378,28 @@ export function CombustibleView({
                     </tbody>
                     <tfoot>
                       <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
-                        <td colSpan={3} className="px-3 py-2.5 text-right">
+                        <td colSpan={3} className="px-3 py-2.5 text-center align-middle">
                           Totales del período
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                           {formatNumber(finPeriodResult.totalCreditos)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                           {formatNumber(finPeriodResult.totalDevoluciones)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-700">
                           {formatNumber(finPeriodResult.totalOtrasEntradas)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                           {formatNumber(finPeriodResult.totalDebitos)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                           {formatNumber(finPeriodResult.totalEnganchesPos)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-700">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums text-amber-700">
                           {formatNumber(finPeriodResult.totalOtrasSalidas)}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums">
                           {formatNumber(finPeriodResult.saldoFinal)}
                         </td>
                         <td className="no-print" />

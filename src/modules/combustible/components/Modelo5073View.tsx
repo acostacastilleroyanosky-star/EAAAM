@@ -5,6 +5,10 @@ import {
   subscribeBoletasAsignacion,
   type BoletaAsignacionRecord,
 } from '../../../services/boletaAsignacionRepository';
+import {
+  computeCardSubmayorPeriod,
+  round2,
+} from '../../../services/combustibleEngine';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildPeriodKey,
@@ -90,7 +94,7 @@ export function Modelo5073View({
     String(now.getMonth() + 1).padStart(2, '0')
   );
 
-  const { catalogs } = useAppData();
+  const { catalogs, fuelMovements } = useAppData();
   const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
   const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
   const [boletas, setBoletas] = useState<BoletaAsignacionRecord[]>([]);
@@ -228,6 +232,45 @@ export function Modelo5073View({
     };
   }, [boletas, catalogs.combustible, selectedYear, selectedMonth]);
 
+  // Consumo total en el mes (Columna 9) desde el mismo cálculo del módulo Resumen, en Miles de Litros (÷ 1000)
+  const consumoCol9 = useMemo(() => {
+    let gasolinaLitros = 0;
+    let dieselLitros = 0;
+
+    for (const fuel of catalogs.combustible) {
+      const isGasReg = isGasolinaRegularFor5073(fuel.nombre);
+      const isDiesel = isDieselRegularFor5073(fuel.nombre);
+      if (!isGasReg && !isDiesel) continue;
+
+      const cardsOfFuel = catalogs.tarjetas.filter((t) => t.combustibleId === fuel.id);
+      const fuelConsumoLitros = round2(
+        cardsOfFuel.reduce((acc, card) => {
+          const period = computeCardSubmayorPeriod(
+            card,
+            fuel,
+            fuelMovements,
+            selectedYear,
+            selectedMonth
+          );
+          return acc + period.totalConsumosLitros;
+        }, 0)
+      );
+
+      if (isGasReg) {
+        gasolinaLitros = round2(gasolinaLitros + fuelConsumoLitros);
+      } else if (isDiesel) {
+        dieselLitros = round2(dieselLitros + fuelConsumoLitros);
+      }
+    }
+
+    return {
+      gasolinaLitros,
+      gasolinaMilesL: gasolinaLitros > 0 ? gasolinaLitros / 1000 : 0,
+      dieselLitros,
+      dieselMilesL: dieselLitros > 0 ? dieselLitros / 1000 : 0,
+    };
+  }, [catalogs.combustible, catalogs.tarjetas, fuelMovements, selectedYear, selectedMonth]);
+
   const getCellDisplay = (
     fila: string,
     colNum: number
@@ -244,6 +287,20 @@ export function Modelo5073View({
       return {
         text: formatted,
         title: `Asignado ${selectedMonthLabel} ${selectedYear}: ${formatNumber(asignadoCol7.dieselLitros)} L ÷ 1 000 = ${formatted} Miles L (Distribuciones / Asignaciones)`,
+      };
+    }
+    if (colNum === 9 && fila === '041' && consumoCol9.gasolinaLitros > 0) {
+      const formatted = consumoCol9.gasolinaMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Consumo ${selectedMonthLabel} ${selectedYear}: ${formatNumber(consumoCol9.gasolinaLitros)} L ÷ 1 000 = ${formatted} Miles L (Resumen — Gasolina Regular)`,
+      };
+    }
+    if (colNum === 9 && fila === '140' && consumoCol9.dieselLitros > 0) {
+      const formatted = consumoCol9.dieselMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Consumo ${selectedMonthLabel} ${selectedYear}: ${formatNumber(consumoCol9.dieselLitros)} L ÷ 1 000 = ${formatted} Miles L (Resumen — Diésel)`,
       };
     }
     return { text: '' };
@@ -796,7 +853,7 @@ export function Modelo5073View({
                       } ${!isSeparator && !isSection && !isTotal ? 'hover:bg-[#EAF3FC]/35 print:hover:bg-white' : ''}`}
                     >
                       <td
-                        className={`border-r border-b border-slate-900 px-2 py-0.5 ${
+                        className={`border-r border-b border-slate-900 px-2 py-0.5 text-center align-middle ${
                           isSection
                             ? 'font-bold text-slate-900'
                             : isTotal
@@ -806,10 +863,10 @@ export function Modelo5073View({
                       >
                         {row.producto}
                       </td>
-                      <td className="border-r border-b border-slate-900 px-1 py-0.5 text-center font-mono text-[8.5px] font-medium text-slate-800">
+                      <td className="border-r border-b border-slate-900 px-1 py-0.5 text-center align-middle font-mono text-[8.5px] font-medium text-slate-800">
                         {row.fila}
                       </td>
-                      <td className="border-r border-b border-slate-900 px-1 py-0.5 text-center text-[8.5px] text-slate-700">
+                      <td className="border-r border-b border-slate-900 px-1 py-0.5 text-center align-middle text-[8.5px] text-slate-700">
                         {row.um}
                       </td>
                       {MODELO_5073_COLUMNS.map((col, idx) => {
@@ -826,7 +883,7 @@ export function Modelo5073View({
                                 ? `${row.producto || row.id} columna ${col.num} no aplicable`
                                 : undefined
                             }
-                            className={`border-b border-slate-900 px-1 py-0.5 text-right font-mono tabular-nums ${
+                            className={`border-b border-slate-900 px-1 py-0.5 text-center align-middle font-mono tabular-nums ${
                               idx < MODELO_5073_COLUMNS.length - 1 ? 'border-r' : ''
                             } ${
                               isBlocked
