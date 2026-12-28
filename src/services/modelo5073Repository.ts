@@ -6,6 +6,7 @@ import {
   onSnapshot,
   query,
   setDoc,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -15,6 +16,12 @@ import {
   handleFirestoreError,
   sanitizeDocId,
 } from './firebaseClient';
+import {
+  MODELO_5073_ACUMULADO_ANTERIOR_FILAS,
+  MODELO_5073_MONTH_KEYS,
+  type Modelo5073AcumuladoFila,
+  type Modelo5073MonthKey,
+} from '../modules/combustible/components/modelo5073Config';
 
 export type Modelo5073TipoCentro = 'consumidor' | 'servicentro';
 
@@ -39,16 +46,45 @@ export interface Modelo5073EntregaRecord {
   month: number;
   /** Fecha de entrega en formato YYYY-MM-DD (o '' si aún no se define) */
   fechaEntrega: string;
-  /** Saldo Final manual del mes anterior para Gasolina Regular (fila 041), en Miles de Litros */
+  /** Saldo Final manual del mes anterior para Gasolina Regular (fila 041, Col. 11), en Miles L */
   saldoAnteriorGasolinaMilesL?: number | null;
-  /** Saldo Final manual del mes anterior para Diésel Regular (fila 140), en Miles de Litros */
+  /** Saldo Final manual del mes anterior para Diésel Regular (fila 140, Col. 11), en Miles L */
   saldoAnteriorDieselMilesL?: number | null;
+  /** Saldo Final manual del mes anterior para Gasolina Especial (fila 042, Col. 11), en Miles L */
+  saldoAnterior042Col11?: number | null;
+  /** Inventario Final manual del mes anterior para Combustible Diesel Regular (fila 140, Col. 6), en Miles L */
+  saldoAnterior140Col6?: number | null;
+  /** Inventario Final manual del mes anterior para Aceite lubricante motor (fila 220, Col. 6), en Miles L */
+  saldoAnterior220Col6?: number | null;
+  /** Inventario Final manual del mes anterior para Diesel Total utilizado (fila 970, Col. 6), en Miles L */
+  saldoAnterior970Col6?: number | null;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export type Modelo5073MonthValues = Record<Modelo5073MonthKey, number | null>;
+
+export interface Modelo5073AcumuladoAnteriorRecord extends Modelo5073MonthValues {
+  /** Clave del registro en formato YYYY-FFF (ej: 2025-041) */
+  id: string;
+  year: number;
+  fila: Modelo5073AcumuladoFila;
   updatedAt: string;
   updatedBy: string;
 }
 
 const COL_CONFIG = 'modelo_5073_config_versiones';
 const COL_ENTREGAS = 'modelo_5073_entregas';
+const COL_ACUMULADO_ANTERIOR = 'modelo_5073_acumulado_anterior';
+
+const ALLOWED_ACUM_FILAS = new Set<string>(
+  MODELO_5073_ACUMULADO_ANTERIOR_FILAS.map((f) => f.fila)
+);
+
+export function buildAcumuladoAnteriorKey(year: number | string, fila: string): string {
+  const y = String(year).padStart(4, '0');
+  return `${y}-${fila}`;
+}
 
 export function buildPeriodKey(year: number | string, month: number | string): string {
   const y = String(year).padStart(4, '0');
@@ -136,7 +172,7 @@ export function subscribeModelo5073Entregas(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const parseOptSaldo = (value: unknown): number | null => {
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000000) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100000000) {
       return value;
     }
     return null;
@@ -155,6 +191,10 @@ export function subscribeModelo5073Entregas(
             fechaEntrega: String(r.fechaEntrega ?? ''),
             saldoAnteriorGasolinaMilesL: parseOptSaldo(r.saldoAnteriorGasolinaMilesL),
             saldoAnteriorDieselMilesL: parseOptSaldo(r.saldoAnteriorDieselMilesL),
+            saldoAnterior042Col11: parseOptSaldo(r.saldoAnterior042Col11),
+            saldoAnterior140Col6: parseOptSaldo(r.saldoAnterior140Col6),
+            saldoAnterior220Col6: parseOptSaldo(r.saldoAnterior220Col6),
+            saldoAnterior970Col6: parseOptSaldo(r.saldoAnterior970Col6),
             updatedAt: String(r.updatedAt ?? ''),
             updatedBy: String(r.updatedBy ?? ''),
           };
@@ -165,6 +205,57 @@ export function subscribeModelo5073Entregas(
     (error) => {
       if (onError) onError(error);
       else console.error('Error escuchando modelo_5073_entregas:', error);
+    }
+  );
+}
+
+export function subscribeModelo5073AcumuladoAnterior(
+  onUpdate: (records: Modelo5073AcumuladoAnteriorRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const parseOptVal = (value: unknown): number | null => {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100000000) {
+      return value;
+    }
+    return null;
+  };
+  const q = query(collection(db, COL_ACUMULADO_ANTERIOR), limit(300));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: Modelo5073AcumuladoAnteriorRecord[] = snap.docs
+        .map((d) => {
+          const r = d.data();
+          const rawFila = String(r.fila ?? '');
+          if (!ALLOWED_ACUM_FILAS.has(rawFila)) return null;
+          const rec: Modelo5073AcumuladoAnteriorRecord = {
+            id: String(r.id ?? d.id),
+            year: Number(r.year ?? 0),
+            fila: rawFila as Modelo5073AcumuladoFila,
+            m01: parseOptVal(r.m01),
+            m02: parseOptVal(r.m02),
+            m03: parseOptVal(r.m03),
+            m04: parseOptVal(r.m04),
+            m05: parseOptVal(r.m05),
+            m06: parseOptVal(r.m06),
+            m07: parseOptVal(r.m07),
+            m08: parseOptVal(r.m08),
+            m09: parseOptVal(r.m09),
+            m10: parseOptVal(r.m10),
+            m11: parseOptVal(r.m11),
+            m12: parseOptVal(r.m12),
+            updatedAt: String(r.updatedAt ?? ''),
+            updatedBy: String(r.updatedBy ?? ''),
+          };
+          return rec;
+        })
+        .filter((x): x is Modelo5073AcumuladoAnteriorRecord => x !== null)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.error('Error escuchando modelo_5073_acumulado_anterior:', error);
     }
   );
 }
@@ -209,8 +300,8 @@ export async function deleteModelo5073ConfigVersionDb(id: string): Promise<void>
 
 function normalizeOptSaldo(value: number | null | undefined, label: string): number | null {
   if (value === undefined || value === null) return null;
-  if (!Number.isFinite(value) || value < 0 || value > 1000000) {
-    throw new Error(`El saldo anterior de ${label} debe ser un número válido mayor o igual a 0.`);
+  if (!Number.isFinite(value) || value < 0 || value > 100000000) {
+    throw new Error(`El valor de ${label} debe ser un número válido mayor o igual a 0.`);
   }
   return Math.round(value * 100) / 100;
 }
@@ -221,6 +312,10 @@ export async function saveModelo5073EntregaDb(input: {
   fechaEntrega?: string;
   saldoAnteriorGasolinaMilesL?: number | null;
   saldoAnteriorDieselMilesL?: number | null;
+  saldoAnterior042Col11?: number | null;
+  saldoAnterior140Col6?: number | null;
+  saldoAnterior220Col6?: number | null;
+  saldoAnterior970Col6?: number | null;
   existingRecord?: Modelo5073EntregaRecord | null;
   updatedBy: string;
 }): Promise<Modelo5073EntregaRecord> {
@@ -232,22 +327,48 @@ export async function saveModelo5073EntregaDb(input: {
   if (cleanDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
     throw new Error('La fecha de entrega debe tener el formato AAAA-MM-DD.');
   }
-  const saldoGas =
-    input.saldoAnteriorGasolinaMilesL !== undefined
-      ? normalizeOptSaldo(input.saldoAnteriorGasolinaMilesL, 'Gasolina Regular (fila 041)')
-      : (input.existingRecord?.saldoAnteriorGasolinaMilesL ?? null);
-  const saldoDiesel =
-    input.saldoAnteriorDieselMilesL !== undefined
-      ? normalizeOptSaldo(input.saldoAnteriorDieselMilesL, 'Diésel Regular (fila 140)')
-      : (input.existingRecord?.saldoAnteriorDieselMilesL ?? null);
+  const pickSaldo = (
+    incoming: number | null | undefined,
+    existing: number | null | undefined,
+    label: string
+  ): number | null =>
+    incoming !== undefined ? normalizeOptSaldo(incoming, label) : (existing ?? null);
 
   const payload: Modelo5073EntregaRecord = {
     id: docId,
     year,
     month,
     fechaEntrega: cleanDate,
-    saldoAnteriorGasolinaMilesL: saldoGas,
-    saldoAnteriorDieselMilesL: saldoDiesel,
+    saldoAnteriorGasolinaMilesL: pickSaldo(
+      input.saldoAnteriorGasolinaMilesL,
+      input.existingRecord?.saldoAnteriorGasolinaMilesL,
+      'fila 041 (Col. 11)'
+    ),
+    saldoAnteriorDieselMilesL: pickSaldo(
+      input.saldoAnteriorDieselMilesL,
+      input.existingRecord?.saldoAnteriorDieselMilesL,
+      'fila 140 (Col. 11)'
+    ),
+    saldoAnterior042Col11: pickSaldo(
+      input.saldoAnterior042Col11,
+      input.existingRecord?.saldoAnterior042Col11,
+      'fila 042 (Col. 11)'
+    ),
+    saldoAnterior140Col6: pickSaldo(
+      input.saldoAnterior140Col6,
+      input.existingRecord?.saldoAnterior140Col6,
+      'fila 140 (Col. 6)'
+    ),
+    saldoAnterior220Col6: pickSaldo(
+      input.saldoAnterior220Col6,
+      input.existingRecord?.saldoAnterior220Col6,
+      'fila 220 (Col. 6)'
+    ),
+    saldoAnterior970Col6: pickSaldo(
+      input.saldoAnterior970Col6,
+      input.existingRecord?.saldoAnterior970Col6,
+      'fila 970 (Col. 6)'
+    ),
     updatedAt: new Date().toISOString(),
     updatedBy: clampStr(input.updatedBy || 'Usuario EAAAM', 150),
   };
@@ -257,5 +378,46 @@ export async function saveModelo5073EntregaDb(input: {
     return payload;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${docId}`);
+  }
+}
+
+export async function saveModelo5073AcumuladoAnteriorBatchDb(
+  entries: {
+    year: number;
+    fila: Modelo5073AcumuladoFila;
+    values: Modelo5073MonthValues;
+  }[],
+  updatedBy: string
+): Promise<void> {
+  if (entries.length === 0) return;
+  const nowIso = new Date().toISOString();
+  const safeUser = clampStr(updatedBy || 'Usuario EAAAM', 150);
+  const batch = writeBatch(db);
+
+  for (const entry of entries) {
+    const year = Math.min(2100, Math.max(2000, Math.trunc(entry.year)));
+    if (!ALLOWED_ACUM_FILAS.has(entry.fila)) {
+      throw new Error(`Fila no permitida para acumulado anterior: ${entry.fila}`);
+    }
+    const docId = sanitizeDocId(buildAcumuladoAnteriorKey(year, entry.fila));
+    const normalizedMonths = {} as Modelo5073MonthValues;
+    for (const mk of MODELO_5073_MONTH_KEYS) {
+      normalizedMonths[mk] = normalizeOptSaldo(entry.values[mk], `fila ${entry.fila} (${mk})`);
+    }
+    const payload: Modelo5073AcumuladoAnteriorRecord = {
+      id: docId,
+      year,
+      fila: entry.fila,
+      ...normalizedMonths,
+      updatedAt: nowIso,
+      updatedBy: safeUser,
+    };
+    batch.set(doc(db, COL_ACUMULADO_ANTERIOR, docId), payload);
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, COL_ACUMULADO_ANTERIOR);
   }
 }

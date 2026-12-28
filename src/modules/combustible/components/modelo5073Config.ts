@@ -273,3 +273,97 @@ export const MODELO_5073_SIGNATORIES = [
   'DIRECTOR ECONÓMICO',
   'DIRECTOR GENERAL',
 ] as const;
+
+export const MODELO_5073_ACUMULADO_ANTERIOR_FILAS = [
+  { fila: '041', producto: 'Gasolina Regular (B - 91 Octano)', um: 'Miles L' },
+  { fila: '042', producto: 'Gasolina Especial (B - 95 Octano)', um: 'Miles L' },
+  { fila: '140', producto: 'Combustible Diesel Regular', um: 'Miles L' },
+  { fila: '220', producto: 'Aceite lubricante motor', um: 'Miles L' },
+  { fila: '920', producto: 'Combustible Diesel total en transporte', um: 'Miles L' },
+  { fila: '950', producto: 'Energía eléctrica consumida de la red', um: 'MW.h' },
+  { fila: '954', producto: 'Cantidad (GEE)', um: 'U' },
+  { fila: '958', producto: 'Potencia Instalada (GEE)', um: 'MW' },
+  { fila: '960', producto: 'Energía eléctrica generada (GEE)', um: 'MW.h' },
+  { fila: '970', producto: 'Diesel Total utilizado', um: 'Miles L' },
+] as const;
+
+export type Modelo5073AcumuladoFila =
+  (typeof MODELO_5073_ACUMULADO_ANTERIOR_FILAS)[number]['fila'];
+
+export const MODELO_5073_SALDOS_ANTERIORES_FIELDS = [
+  {
+    key: 'saldoAnteriorGasolinaMilesL',
+    fila: '041',
+    columna: 11,
+    columnaLabel: 'Saldo Final',
+    producto: 'Gasolina Regular (B - 91 Octano)',
+    um: 'Miles L',
+    autoChained: true,
+  },
+  {
+    key: 'saldoAnterior042Col11',
+    fila: '042',
+    columna: 11,
+    columnaLabel: 'Saldo Final',
+    producto: 'Gasolina Especial (B - 95 Octano)',
+    um: 'Miles L',
+    autoChained: false,
+  },
+  {
+    key: 'saldoAnterior140Col6',
+    fila: '140',
+    columna: 6,
+    columnaLabel: 'Inventario Final',
+    producto: 'Combustible Diesel Regular',
+    um: 'Miles L',
+    autoChained: false,
+  },
+  {
+    key: 'saldoAnteriorDieselMilesL',
+    fila: '140',
+    columna: 11,
+    columnaLabel: 'Saldo Final',
+    producto: 'Combustible Diesel Regular',
+    um: 'Miles L',
+    autoChained: true,
+  },
+  {
+    key: 'saldoAnterior220Col6',
+    fila: '220',
+    columna: 6,
+    columnaLabel: 'Inventario Final',
+    producto: 'Aceite lubricante motor',
+    um: 'Miles L',
+    autoChained: false,
+  },
+  {
+    key: 'saldoAnterior970Col6',
+    fila: '970',
+    columna: 6,
+    columnaLabel: 'Inventario Final',
+    producto: 'Diesel Total utilizado',
+    um: 'Miles L',
+    autoChained: false,
+  },
+] as const;
+
+export type Modelo5073SaldoAnteriorKey =
+  (typeof MODELO_5073_SALDOS_ANTERIORES_FIELDS)[number]['key'];
+
+export const MODELO_5073_MONTH_KEYS = [
+  'm01',
+  'm02',
+  'm03',
+  'm04',
+  'm05',
+  'm06',
+  'm07',
+  'm08',
+  'm09',
+  'm10',
+  'm11',
+  'm12',
+] as const;
+
+export type Modelo5073MonthKey = (typeof MODELO_5073_MONTH_KEYS)[number];
+

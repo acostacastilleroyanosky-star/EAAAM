@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Download, Info, Loader2, Printer, Save, Settings2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Calendar, Download, History, Info, Loader2, Printer, Settings2, X } from 'lucide-react';
 import { useAppData } from '../../../context/AppDataContext';
 import {
   subscribeBoletasAsignacion,
@@ -11,26 +11,36 @@ import {
 } from '../../../services/combustibleEngine';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
+  buildAcumuladoAnteriorKey,
   buildPeriodKey,
   deleteModelo5073ConfigVersionDb,
   resolveModelo5073ConfigForPeriod,
+  saveModelo5073AcumuladoAnteriorBatchDb,
   saveModelo5073ConfigVersionDb,
   saveModelo5073EntregaDb,
+  subscribeModelo5073AcumuladoAnterior,
   subscribeModelo5073ConfigVersions,
   subscribeModelo5073Entregas,
+  type Modelo5073AcumuladoAnteriorRecord,
   type Modelo5073ConfigVersionRecord,
   type Modelo5073EntregaRecord,
+  type Modelo5073MonthValues,
   type Modelo5073TipoCentro,
 } from '../../../services/modelo5073Repository';
 import { downloadSafeCsv } from '../../../utils/exportSanitize';
 import { formatNumber } from '../../../utils/numberFormat';
 import { Modelo5073ConfigModal } from './Modelo5073ConfigModal';
+import { Modelo5073HistoricoModal } from './Modelo5073HistoricoModal';
 import {
+  MODELO_5073_ACUMULADO_ANTERIOR_FILAS,
   MODELO_5073_COLUMNS,
   MODELO_5073_METADATA,
   MODELO_5073_MONTHS,
   MODELO_5073_ROWS,
   MODELO_5073_SIGNATORIES,
+  type Modelo5073AcumuladoFila,
+  type Modelo5073MonthKey,
+  type Modelo5073SaldoAnteriorKey,
 } from './modelo5073Config';
 
 function normalizeFuelLabel(value: string): string {
@@ -262,14 +272,6 @@ function formatPeriodShort(periodKeyStr: string | null): string {
   return `${periodKeyStr.slice(5, 7)}/${periodKeyStr.slice(0, 4)}`;
 }
 
-function parseDecimalInput(raw: string): number | null {
-  const cleaned = raw.trim().replace(/\s+/g, '').replace(',', '.');
-  if (cleaned === '') return null;
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num < 0 || num > 1000000) return Number.NaN;
-  return round2(num);
-}
-
 interface Modelo5073ViewProps {
   readOnly?: boolean;
   currentUserLabel?: string;
@@ -295,14 +297,17 @@ export function Modelo5073View({
   const { catalogs, fuelMovements } = useAppData();
   const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
   const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
+  const [acumuladoAnterior, setAcumuladoAnterior] = useState<Modelo5073AcumuladoAnteriorRecord[]>(
+    []
+  );
   const [boletas, setBoletas] = useState<BoletaAsignacionRecord[]>([]);
   const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [historicoModalOpen, setHistoricoModalOpen] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null);
   const [savingEntrega, setSavingEntrega] = useState(false);
   const [savingSaldos, setSavingSaldos] = useState(false);
-  const [draftSaldoGas, setDraftSaldoGas] = useState('');
-  const [draftSaldoDiesel, setDraftSaldoDiesel] = useState('');
+  const [savingAnioAnterior, setSavingAnioAnterior] = useState(false);
 
   useEffect(() => {
     const unsubConfig = subscribeModelo5073ConfigVersions(
@@ -325,6 +330,19 @@ export function Modelo5073View({
         );
       }
     );
+    const unsubAcum = subscribeModelo5073AcumuladoAnterior(
+      (list) => setAcumuladoAnterior(list),
+      (err) => {
+        onNotify(
+          'Error al cargar acumulados del año anterior',
+          formatReadableFirebaseError(
+            err,
+            'No se pudieron leer los consumos acumulados históricos del Modelo 5073.'
+          ),
+          'error'
+        );
+      }
+    );
     const unsubBoletas = subscribeBoletasAsignacion(
       (list) => setBoletas(list),
       (err) => {
@@ -341,6 +359,7 @@ export function Modelo5073View({
     return () => {
       unsubConfig();
       unsubEntregas();
+      unsubAcum();
       unsubBoletas();
     };
   }, [onNotify]);
@@ -372,18 +391,15 @@ export function Modelo5073View({
 
   const deliveryDate = currentEntrega?.fechaEntrega ?? '';
 
-  useEffect(() => {
-    const gas = currentEntrega?.saldoAnteriorGasolinaMilesL;
-    const diesel = currentEntrega?.saldoAnteriorDieselMilesL;
-    setDraftSaldoGas(typeof gas === 'number' && Number.isFinite(gas) ? gas.toFixed(2) : '');
-    setDraftSaldoDiesel(
-      typeof diesel === 'number' && Number.isFinite(diesel) ? diesel.toFixed(2) : ''
-    );
-  }, [
-    periodKey,
-    currentEntrega?.saldoAnteriorGasolinaMilesL,
-    currentEntrega?.saldoAnteriorDieselMilesL,
-  ]);
+  const acumuladoByKey = useMemo(
+    () => new Map(acumuladoAnterior.map((r) => [r.id, r])),
+    [acumuladoAnterior]
+  );
+
+  const acumuladoMetaByFila = useMemo(
+    () => new Map(MODELO_5073_ACUMULADO_ANTERIOR_FILAS.map((f) => [f.fila, f])),
+    []
+  );
 
   const deliveryParts = useMemo(() => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
@@ -555,6 +571,21 @@ export function Modelo5073View({
         isNegative: col11Diesel.col11 < 0,
       };
     }
+    if (colNum === 15) {
+      const meta = acumuladoMetaByFila.get(fila as Modelo5073AcumuladoFila);
+      if (meta) {
+        const prevYear = Number(selectedYear) - 1;
+        const rec = acumuladoByKey.get(buildAcumuladoAnteriorKey(prevYear, fila));
+        const monthKey = `m${selectedMonth}` as Modelo5073MonthKey;
+        const val = rec?.[monthKey];
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return {
+            text: val.toFixed(2),
+            title: `Consumo acumulado ${selectedMonthLabel} ${prevYear} (Año anterior): ${val.toFixed(2)} ${meta.um}`,
+          };
+        }
+      }
+    }
     return { text: '' };
   };
 
@@ -587,43 +618,22 @@ export function Modelo5073View({
     }
   };
 
-  const handleSaveSaldosAnteriores = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSaveMesAnterior = async (
+    values: Record<Modelo5073SaldoAnteriorKey, number | null>
+  ) => {
     if (readOnly) return;
-
-    const parsedGas = parseDecimalInput(draftSaldoGas);
-    const parsedDiesel = parseDecimalInput(draftSaldoDiesel);
-
-    if (Number.isNaN(parsedGas)) {
-      onNotify(
-        'Valor inválido en Gasolina Regular (041)',
-        'Ingresa un número válido mayor o igual a 0 en Miles de Litros (o déjalo vacío para heredar del mes anterior).',
-        'warning'
-      );
-      return;
-    }
-    if (Number.isNaN(parsedDiesel)) {
-      onNotify(
-        'Valor inválido en Diésel Regular (140)',
-        'Ingresa un número válido mayor o igual a 0 en Miles de Litros (o déjalo vacío para heredar del mes anterior).',
-        'warning'
-      );
-      return;
-    }
-
     setSavingSaldos(true);
     try {
       await saveModelo5073EntregaDb({
         year: Number(selectedYear),
         month: Number(selectedMonth),
-        saldoAnteriorGasolinaMilesL: parsedGas,
-        saldoAnteriorDieselMilesL: parsedDiesel,
+        ...values,
         existingRecord: currentEntrega,
         updatedBy: currentUserLabel,
       });
       onNotify(
-        'Saldos anteriores guardados',
-        `Se actualizaron los saldos iniciales de Columna 11 para ${selectedMonthLabel} ${selectedYear}.`,
+        'Saldos del mes anterior guardados',
+        `Se actualizaron los valores finales base para ${selectedMonthLabel} ${selectedYear}.`,
         'success'
       );
     } catch (err) {
@@ -634,6 +644,34 @@ export function Modelo5073View({
       );
     } finally {
       setSavingSaldos(false);
+    }
+  };
+
+  const handleSaveAnioAnterior = async (
+    referenceYear: number,
+    dirtyEntries: {
+      year: number;
+      fila: Modelo5073AcumuladoFila;
+      values: Modelo5073MonthValues;
+    }[]
+  ) => {
+    if (readOnly) return;
+    setSavingAnioAnterior(true);
+    try {
+      await saveModelo5073AcumuladoAnteriorBatchDb(dirtyEntries, currentUserLabel);
+      onNotify(
+        `Consumo acumulado ${referenceYear} guardado`,
+        `Se actualizaron ${dirtyEntries.length} ${dirtyEntries.length === 1 ? 'fila' : 'filas'} para la Columna 15.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al guardar acumulado del año anterior',
+        formatReadableFirebaseError(err, 'No se pudieron guardar los acumulados en Firebase.'),
+        'error'
+      );
+    } finally {
+      setSavingAnioAnterior(false);
     }
   };
 
@@ -825,6 +863,14 @@ export function Modelo5073View({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setHistoricoModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <History className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+            Datos históricos
+          </button>
           {!readOnly && (
             <button
               type="button"
@@ -853,149 +899,6 @@ export function Modelo5073View({
           </button>
         </div>
       </div>
-
-      {/* Saldo Final del mes anterior para cálculo de Columna 11 */}
-      <form
-        onSubmit={handleSaveSaldosAnteriores}
-        className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 lg:flex-row lg:items-end lg:justify-between"
-      >
-        <div className="space-y-1">
-          <p className="text-xs font-semibold text-[#0B4F8A]">
-            Saldo Final del mes anterior (Miles L) — Base para Columna 11
-          </p>
-          <p className="text-[11px] text-slate-500">
-            Fórmula: <span className="font-mono font-medium text-slate-700">Col. 11 = Saldo mes ant. + Col. 7 − Col. 9</span>.
-            Déjalo vacío para heredar automáticamente el Saldo Final del mes anterior.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          {/* Fila 041: Gasolina Regular */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="modelo-5073-saldo-gas"
-                className="text-[11px] font-medium text-slate-700"
-              >
-                Gasolina Regular (041)
-              </label>
-              <span
-                className={`text-[10px] font-semibold ${
-                  col11Gasolina.saldoSource === 'manual'
-                    ? 'text-[#0B4F8A]'
-                    : col11Gasolina.saldoSource === 'auto'
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
-                }`}
-              >
-                {col11Gasolina.saldoSource === 'manual'
-                  ? 'Manual'
-                  : col11Gasolina.saldoSource === 'auto'
-                    ? `Auto · ${formatPeriodShort(col11Gasolina.sourcePeriodKey)}`
-                    : 'Sin definir'}
-              </span>
-            </div>
-            <div className="relative flex items-center">
-              <input
-                id="modelo-5073-saldo-gas"
-                type="number"
-                step="0.01"
-                min="0"
-                disabled={readOnly || savingSaldos}
-                value={draftSaldoGas}
-                onChange={(e) => setDraftSaldoGas(e.target.value)}
-                placeholder={
-                  col11Gasolina.saldoSource === 'auto' && col11Gasolina.saldoAnterior !== null
-                    ? `Auto: ${col11Gasolina.saldoAnterior.toFixed(2)}`
-                    : '0.00'
-                }
-                className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-7 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-              />
-              {!readOnly && draftSaldoGas !== '' && !savingSaldos && (
-                <button
-                  type="button"
-                  onClick={() => setDraftSaldoGas('')}
-                  title="Vaciar para heredar del mes anterior"
-                  aria-label="Vaciar saldo anterior de Gasolina Regular"
-                  className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Fila 140: Diésel Regular */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="modelo-5073-saldo-diesel"
-                className="text-[11px] font-medium text-slate-700"
-              >
-                Diésel Regular (140)
-              </label>
-              <span
-                className={`text-[10px] font-semibold ${
-                  col11Diesel.saldoSource === 'manual'
-                    ? 'text-[#0B4F8A]'
-                    : col11Diesel.saldoSource === 'auto'
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
-                }`}
-              >
-                {col11Diesel.saldoSource === 'manual'
-                  ? 'Manual'
-                  : col11Diesel.saldoSource === 'auto'
-                    ? `Auto · ${formatPeriodShort(col11Diesel.sourcePeriodKey)}`
-                    : 'Sin definir'}
-              </span>
-            </div>
-            <div className="relative flex items-center">
-              <input
-                id="modelo-5073-saldo-diesel"
-                type="number"
-                step="0.01"
-                min="0"
-                disabled={readOnly || savingSaldos}
-                value={draftSaldoDiesel}
-                onChange={(e) => setDraftSaldoDiesel(e.target.value)}
-                placeholder={
-                  col11Diesel.saldoSource === 'auto' && col11Diesel.saldoAnterior !== null
-                    ? `Auto: ${col11Diesel.saldoAnterior.toFixed(2)}`
-                    : '0.00'
-                }
-                className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-7 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-              />
-              {!readOnly && draftSaldoDiesel !== '' && !savingSaldos && (
-                <button
-                  type="button"
-                  onClick={() => setDraftSaldoDiesel('')}
-                  title="Vaciar para heredar del mes anterior"
-                  aria-label="Vaciar saldo anterior de Diésel Regular"
-                  className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {!readOnly && (
-            <button
-              type="submit"
-              disabled={savingSaldos}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#084685] disabled:opacity-60"
-            >
-              {savingSaldos ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              Guardar saldos
-            </button>
-          )}
-        </div>
-      </form>
 
       {/* Nota de vigencia activa */}
       <div className="no-print flex items-start gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-4 py-2.5 text-xs text-[#0B4F8A]">
@@ -1424,6 +1327,31 @@ export function Modelo5073View({
         onClose={() => setConfigModalOpen(false)}
         onSave={handleSaveConfigVersion}
         onDeleteVersion={handleDeleteConfigVersion}
+      />
+
+      <Modelo5073HistoricoModal
+        open={historicoModalOpen}
+        readOnly={readOnly}
+        selectedYear={Number(selectedYear)}
+        selectedMonth={Number(selectedMonth)}
+        selectedMonthLabel={selectedMonthLabel}
+        currentEntrega={currentEntrega}
+        acumuladoRecords={acumuladoAnterior}
+        autoStatus041Col11={{
+          saldoAnterior: col11Gasolina.saldoAnterior,
+          saldoSource: col11Gasolina.saldoSource,
+          sourcePeriodKey: col11Gasolina.sourcePeriodKey,
+        }}
+        autoStatus140Col11={{
+          saldoAnterior: col11Diesel.saldoAnterior,
+          saldoSource: col11Diesel.saldoSource,
+          sourcePeriodKey: col11Diesel.sourcePeriodKey,
+        }}
+        savingMesAnterior={savingSaldos}
+        savingAnioAnterior={savingAnioAnterior}
+        onClose={() => setHistoricoModalOpen(false)}
+        onSaveMesAnterior={handleSaveMesAnterior}
+        onSaveAnioAnterior={handleSaveAnioAnterior}
       />
     </div>
   );

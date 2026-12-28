@@ -604,10 +604,39 @@
         "fechaEntrega": { "type": "string", "maxLength": 10 },
         "saldoAnteriorGasolinaMilesL": { "type": "number" },
         "saldoAnteriorDieselMilesL": { "type": "number" },
+        "saldoAnterior042Col11": { "type": "number" },
+        "saldoAnterior140Col6": { "type": "number" },
+        "saldoAnterior220Col6": { "type": "number" },
+        "saldoAnterior970Col6": { "type": "number" },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "updatedBy": { "type": "string", "maxLength": 150 }
       },
       "required": ["id", "year", "month", "fechaEntrega", "updatedAt", "updatedBy"]
+    },
+    "Modelo5073AcumuladoAnterior": {
+      "title": "Modelo5073AcumuladoAnterior",
+      "description": "Consumos acumulados mensuales (m01..m12) del año anterior para una fila específica del Modelo 5073-09 (Columna 15).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^\\d{4}-\\d{3}$" },
+        "year": { "type": "number" },
+        "fila": { "type": "string", "enum": ["041", "042", "140", "220", "920", "950", "954", "958", "960", "970"] },
+        "m01": { "type": "number" },
+        "m02": { "type": "number" },
+        "m03": { "type": "number" },
+        "m04": { "type": "number" },
+        "m05": { "type": "number" },
+        "m06": { "type": "number" },
+        "m07": { "type": "number" },
+        "m08": { "type": "number" },
+        "m09": { "type": "number" },
+        "m10": { "type": "number" },
+        "m11": { "type": "number" },
+        "m12": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "fila", "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12", "updatedAt", "updatedBy"]
     },
     "BoletaAsignacion": {
       "title": "BoletaAsignacion",
@@ -757,7 +786,11 @@
     },
     "/modelo_5073_entregas/{docId}": {
       "schema": { "$ref": "#/entities/Modelo5073Entrega" },
-      "description": "Fechas de entrega por mes/año del Modelo 5073-09."
+      "description": "Fechas de entrega y saldos finales manuales del mes anterior por mes/año del Modelo 5073-09."
+    },
+    "/modelo_5073_acumulado_anterior/{docId}": {
+      "schema": { "$ref": "#/entities/Modelo5073AcumuladoAnterior" },
+      "description": "Consumos acumulados mensuales del año anterior por fila (041, 042, 140, 220, 920, 950, 954, 958, 960, 970) para la Columna 15 del Modelo 5073-09."
     },
     "/distribuciones_boletas_asignacion/{docId}": {
       "schema": { "$ref": "#/entities/BoletaAsignacion" },
