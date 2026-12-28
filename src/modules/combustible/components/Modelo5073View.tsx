@@ -16,10 +16,7 @@ import {
   subscribeBoletasAsignacion,
   type BoletaAsignacionRecord,
 } from '../../../services/boletaAsignacionRepository';
-import {
-  computeCardSubmayorPeriod,
-  round2,
-} from '../../../services/combustibleEngine';
+import { round2 } from '../../../services/combustibleEngine';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildAcumuladoAnteriorKey,
@@ -47,6 +44,18 @@ import { Modelo5073CierreModal } from './Modelo5073CierreModal';
 import { Modelo5073ConfigModal } from './Modelo5073ConfigModal';
 import { Modelo5073HistoricoModal } from './Modelo5073HistoricoModal';
 import {
+  computeAsignadoForPeriod,
+  computeConsumoForPeriod,
+  formatPeriodShort,
+  getPrevPeriod,
+  resolveCol14ForRow,
+  resolveCol6Inventory,
+  resolveSaldoAndCol11,
+  type Col11Resolution,
+  type Col14Resolution,
+  type Col6Resolution,
+} from './modelo5073Calculations';
+import {
   MODELO_5073_ACUMULADO_ANTERIOR_FILAS,
   MODELO_5073_COLUMNS,
   MODELO_5073_METADATA,
@@ -58,66 +67,6 @@ import {
   type Modelo5073MonthKey,
   type Modelo5073SaldoAnteriorKey,
 } from './modelo5073Config';
-
-function normalizeFuelLabel(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
-function isGasolinaRegularFor5073(nombre: string): boolean {
-  const n = normalizeFuelLabel(nombre);
-  if (!n) return false;
-  if (n.includes('b-90') || n.includes('b90') || n.includes('b-91') || n.includes('b91')) {
-    return true;
-  }
-  if (n.includes('gasolina') && n.includes('regular')) {
-    return true;
-  }
-  return (
-    n.includes('gasolina') &&
-    !n.includes('especial') &&
-    !n.includes('b-94') &&
-    !n.includes('b94') &&
-    !n.includes('b-95') &&
-    !n.includes('b95') &&
-    !n.includes('motor') &&
-    !n.includes('b-83') &&
-    !n.includes('b83') &&
-    !n.includes('avion') &&
-    !n.includes('b-100') &&
-    !n.includes('b100')
-  );
-}
-
-function isDieselRegularFor5073(nombre: string): boolean {
-  const n = normalizeFuelLabel(nombre);
-  if (!n) return false;
-  return (n.includes('diesel') || n.includes('gasoil')) && !n.includes('especial');
-}
-
-interface PeriodFuelTotals {
-  gasolinaLitros: number;
-  gasolinaMilesL: number;
-  dieselLitros: number;
-  dieselMilesL: number;
-}
-
-interface Col11Resolution {
-  saldoAnterior: number | null;
-  saldoSource: 'manual' | 'auto' | 'missing';
-  sourcePeriodKey: string | null;
-  col7MilesL: number;
-  col9MilesL: number;
-  col11: number | null;
-}
-
-function getPrevPeriod(year: number, month: number): { year: number; month: number } {
-  if (month <= 1) return { year: year - 1, month: 12 };
-  return { year, month: month - 1 };
-}
 
 function getNextPeriod(year: number, month: number): { year: number; month: number } {
   if (month >= 12) return { year: year + 1, month: 1 };
@@ -144,175 +93,6 @@ function formatIsoDateTime(iso: string | undefined): string {
   });
 }
 
-function computeAsignadoForPeriod(
-  boletas: readonly BoletaAsignacionRecord[],
-  fuelNameById: Map<string, string>,
-  year: number,
-  month: number
-): PeriodFuelTotals {
-  let gasolinaLitros = 0;
-  let dieselLitros = 0;
-
-  for (const bol of boletas) {
-    if (bol.year !== year || bol.month !== month) continue;
-    for (const linea of bol.lineas) {
-      const nombreActual = fuelNameById.get(linea.combustibleId) ?? linea.combustibleNombre;
-      if (isGasolinaRegularFor5073(nombreActual)) {
-        gasolinaLitros += linea.cantidadLitros;
-      } else if (isDieselRegularFor5073(nombreActual)) {
-        dieselLitros += linea.cantidadLitros;
-      }
-    }
-  }
-
-  return {
-    gasolinaLitros,
-    gasolinaMilesL: gasolinaLitros > 0 ? gasolinaLitros / 1000 : 0,
-    dieselLitros,
-    dieselMilesL: dieselLitros > 0 ? dieselLitros / 1000 : 0,
-  };
-}
-
-function computeConsumoForPeriod(
-  combustibles: NonNullable<Parameters<typeof computeCardSubmayorPeriod>[1]>[],
-  tarjetas: Parameters<typeof computeCardSubmayorPeriod>[0][],
-  fuelMovements: Parameters<typeof computeCardSubmayorPeriod>[2],
-  year: number,
-  month: number
-): PeriodFuelTotals {
-  const yearStr = String(year);
-  const monthStr = String(month).padStart(2, '0');
-  let gasolinaLitros = 0;
-  let dieselLitros = 0;
-
-  for (const fuel of combustibles) {
-    const isGasReg = isGasolinaRegularFor5073(fuel.nombre);
-    const isDiesel = isDieselRegularFor5073(fuel.nombre);
-    if (!isGasReg && !isDiesel) continue;
-
-    const cardsOfFuel = tarjetas.filter((t) => t.combustibleId === fuel.id);
-    const fuelConsumoLitros = round2(
-      cardsOfFuel.reduce((acc, card) => {
-        const period = computeCardSubmayorPeriod(card, fuel, fuelMovements, yearStr, monthStr);
-        return acc + period.totalConsumosLitros;
-      }, 0)
-    );
-
-    if (isGasReg) {
-      gasolinaLitros = round2(gasolinaLitros + fuelConsumoLitros);
-    } else if (isDiesel) {
-      dieselLitros = round2(dieselLitros + fuelConsumoLitros);
-    }
-  }
-
-  return {
-    gasolinaLitros,
-    gasolinaMilesL: gasolinaLitros > 0 ? gasolinaLitros / 1000 : 0,
-    dieselLitros,
-    dieselMilesL: dieselLitros > 0 ? dieselLitros / 1000 : 0,
-  };
-}
-
-function getManualSaldoFromRecord(
-  record: Modelo5073EntregaRecord | undefined,
-  fuelKey: 'gasolina' | 'diesel'
-): number | null {
-  if (!record) return null;
-  const raw =
-    fuelKey === 'gasolina'
-      ? record.saldoAnteriorGasolinaMilesL
-      : record.saldoAnteriorDieselMilesL;
-  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? round2(raw) : null;
-}
-
-function resolveSaldoAndCol11(
-  fuelKey: 'gasolina' | 'diesel',
-  targetYear: number,
-  targetMonth: number,
-  entregasByKey: Map<string, Modelo5073EntregaRecord>,
-  boletas: readonly BoletaAsignacionRecord[],
-  fuelNameById: Map<string, string>,
-  combustibles: NonNullable<Parameters<typeof computeCardSubmayorPeriod>[1]>[],
-  tarjetas: Parameters<typeof computeCardSubmayorPeriod>[0][],
-  fuelMovements: Parameters<typeof computeCardSubmayorPeriod>[2]
-): Col11Resolution {
-  const getCol7And9 = (y: number, m: number) => {
-    const asig = computeAsignadoForPeriod(boletas, fuelNameById, y, m);
-    const cons = computeConsumoForPeriod(combustibles, tarjetas, fuelMovements, y, m);
-    return {
-      col7: round2(fuelKey === 'gasolina' ? asig.gasolinaMilesL : asig.dieselMilesL),
-      col9: round2(fuelKey === 'gasolina' ? cons.gasolinaMilesL : cons.dieselMilesL),
-    };
-  };
-
-  const targetKey = buildPeriodKey(targetYear, targetMonth);
-  const targetManual = getManualSaldoFromRecord(entregasByKey.get(targetKey), fuelKey);
-  const targetCols = getCol7And9(targetYear, targetMonth);
-
-  if (targetManual !== null) {
-    return {
-      saldoAnterior: targetManual,
-      saldoSource: 'manual',
-      sourcePeriodKey: null,
-      col7MilesL: targetCols.col7,
-      col9MilesL: targetCols.col9,
-      col11: round2(targetManual + targetCols.col7 - targetCols.col9),
-    };
-  }
-
-  // Buscar hacia atrás (máx. 36 meses) el primer período con saldo inicial manual
-  const chain: { year: number; month: number; key: string; manual: number | null }[] = [];
-  let cursor = getPrevPeriod(targetYear, targetMonth);
-  let anchorFound = false;
-
-  for (let step = 0; step < 36; step += 1) {
-    const key = buildPeriodKey(cursor.year, cursor.month);
-    const manual = getManualSaldoFromRecord(entregasByKey.get(key), fuelKey);
-    chain.push({ year: cursor.year, month: cursor.month, key, manual });
-    if (manual !== null) {
-      anchorFound = true;
-      break;
-    }
-    cursor = getPrevPeriod(cursor.year, cursor.month);
-  }
-
-  if (!anchorFound) {
-    return {
-      saldoAnterior: null,
-      saldoSource: 'missing',
-      sourcePeriodKey: null,
-      col7MilesL: targetCols.col7,
-      col9MilesL: targetCols.col9,
-      col11: null,
-    };
-  }
-
-  // Propagar cronológicamente desde el ancla manual hasta el mes anterior al objetivo
-  let runningCol11 = 0;
-  let lastKey = '';
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const item = chain[i];
-    const saldoIn = item.manual !== null ? item.manual : runningCol11;
-    const cols = getCol7And9(item.year, item.month);
-    runningCol11 = round2(saldoIn + cols.col7 - cols.col9);
-    lastKey = item.key;
-  }
-
-  return {
-    saldoAnterior: runningCol11,
-    saldoSource: 'auto',
-    sourcePeriodKey: lastKey,
-    col7MilesL: targetCols.col7,
-    col9MilesL: targetCols.col9,
-    col11: round2(runningCol11 + targetCols.col7 - targetCols.col9),
-  };
-}
-
-function formatPeriodShort(periodKeyStr: string | null): string {
-  if (!periodKeyStr || !/^\d{4}-\d{2}$/.test(periodKeyStr)) return '';
-  return `${periodKeyStr.slice(5, 7)}/${periodKeyStr.slice(0, 4)}`;
-}
-
 interface Modelo5073ViewProps {
   readOnly?: boolean;
   isAdmin?: boolean;
@@ -337,7 +117,7 @@ export function Modelo5073View({
     String(now.getMonth() + 1).padStart(2, '0')
   );
 
-  const { catalogs, fuelMovements } = useAppData();
+  const { catalogs, fuelMovements, electricidadReadings, grupoElectrogeno } = useAppData();
   const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
   const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
   const [acumuladoAnterior, setAcumuladoAnterior] = useState<Modelo5073AcumuladoAnteriorRecord[]>(
@@ -575,6 +355,52 @@ export function Modelo5073View({
     ]
   );
 
+  // Inventario Final (Columna 6) para filas 140, 220 y 970
+  const col6Map = useMemo(() => {
+    const y = Number(selectedYear);
+    const m = Number(selectedMonth);
+    const map = new Map<string, Col6Resolution>();
+    for (const fila of ['140', '220', '970'] as const) {
+      map.set(fila, resolveCol6Inventory(fila, y, m, entregasByKey, grupoElectrogeno));
+    }
+    return map;
+  }, [selectedYear, selectedMonth, entregasByKey, grupoElectrogeno]);
+
+  // Consumo Acumulado REAL (Columna 14) para las 10 filas configuradas
+  const col14Map = useMemo(() => {
+    const y = Number(selectedYear);
+    const m = Number(selectedMonth);
+    const map = new Map<Modelo5073AcumuladoFila, Col14Resolution>();
+    for (const row of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+      map.set(
+        row.fila,
+        resolveCol14ForRow({
+          fila: row.fila,
+          year: y,
+          month: m,
+          acumuladoByKey,
+          combustibles: catalogs.combustible,
+          tarjetas: catalogs.tarjetas,
+          fuelMovements,
+          serviciosElectricos: catalogs.servicios_electricos,
+          electricidadReadings,
+          gee: grupoElectrogeno,
+        })
+      );
+    }
+    return map;
+  }, [
+    selectedYear,
+    selectedMonth,
+    acumuladoByKey,
+    catalogs.combustible,
+    catalogs.tarjetas,
+    catalogs.servicios_electricos,
+    fuelMovements,
+    electricidadReadings,
+    grupoElectrogeno,
+  ]);
+
   const formatCol11Tooltip = (label: string, res: Col11Resolution): string => {
     if (res.saldoAnterior === null || res.col11 === null) return '';
     const originText =
@@ -588,6 +414,16 @@ export function Modelo5073View({
     fila: string,
     colNum: number
   ): { text: string; title?: string; isNegative?: boolean } => {
+    if (colNum === 6 && (fila === '140' || fila === '220' || fila === '970')) {
+      const res = col6Map.get(fila);
+      if (res && res.value !== null) {
+        return {
+          text: res.value.toFixed(2),
+          title: res.tooltip,
+          isNegative: res.value < 0,
+        };
+      }
+    }
     if (colNum === 7 && fila === '041' && asignadoCol7.gasolinaLitros > 0) {
       const formatted = asignadoCol7.gasolinaMilesL.toFixed(2);
       return {
@@ -630,6 +466,19 @@ export function Modelo5073View({
         isNegative: col11Diesel.col11 < 0,
       };
     }
+    if (colNum === 14) {
+      const meta = acumuladoMetaByFila.get(fila as Modelo5073AcumuladoFila);
+      if (meta) {
+        const res = col14Map.get(meta.fila);
+        if (res && res.value !== null) {
+          return {
+            text: res.value.toFixed(2),
+            title: res.tooltip,
+            isNegative: res.value < 0,
+          };
+        }
+      }
+    }
     if (colNum === 15) {
       const meta = acumuladoMetaByFila.get(fila as Modelo5073AcumuladoFila);
       if (meta) {
@@ -640,7 +489,7 @@ export function Modelo5073View({
         if (typeof val === 'number' && Number.isFinite(val)) {
           return {
             text: val.toFixed(2),
-            title: `Consumo acumulado ${selectedMonthLabel} ${prevYear} (Año anterior): ${val.toFixed(2)} ${meta.um}`,
+            title: `Consumo acumulado ${selectedMonthLabel} ${prevYear} (Año anterior · Datos históricos): ${val.toFixed(2)} ${meta.um}`,
           };
         }
       }

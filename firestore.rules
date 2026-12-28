@@ -1004,8 +1004,8 @@ service cloud.firestore {
     // ELECTRICIDAD
     // =========================================================================
     match /autolecturas_electricas/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) && hasModuleWrite('electricidad');
@@ -1013,8 +1013,8 @@ service cloud.firestore {
     }
 
     match /electricidad_planes_mensuales/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
@@ -1023,8 +1023,8 @@ service cloud.firestore {
     }
 
     match /electricidad_planes_servicios/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == docId &&
         existsAfter(/databases/$(database)/documents/electricidad_planes_mensuales/$(incoming().planMensualId)) && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == existing().id &&
@@ -1102,8 +1102,8 @@ service cloud.firestore {
     // GRUPO ELECTROGENO (GEE)
     // =========================================================================
     match /gee_generadores/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeGenerator(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeGenerator(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['provincia', 'municipio', 'organismo', 'empresa', 'entidadObjetivo', 'marca', 'capacidadKva', 'idgee', 'estado', 'parameters', 'parameterHistory', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
@@ -1111,8 +1111,8 @@ service cloud.firestore {
     }
 
     match /gee_tipos_operacion/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperationType(incoming()) && incoming().codigo == docId && hasModuleWrite('grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperationType(incoming()) && incoming().codigo == existing().codigo &&
         incoming().diff(existing()).affectedKeys().hasOnly(['descripcion', 'protectedCode']) && hasModuleWrite('grupo_electrogeno');
@@ -1120,8 +1120,8 @@ service cloud.firestore {
     }
 
     match /gee_operaciones/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'existenciaInicialManual', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
@@ -1129,8 +1129,8 @@ service cloud.firestore {
     }
 
     match /gee_une_mensual/{docId} {
-      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');

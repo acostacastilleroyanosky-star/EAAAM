@@ -193,6 +193,7 @@ export function AppDataProvider({
 
     const canReadElectricidad =
       allowedSet.has('electricidad') ||
+      allowedSet.has('control_combustible') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -204,6 +205,7 @@ export function AppDataProvider({
     const canReadGee =
       allowedSet.has('grupo_electrogeno') ||
       allowedSet.has('distribuciones') ||
+      allowedSet.has('control_combustible') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -292,6 +294,7 @@ export function AppDataProvider({
 
     const canReadElectricidad =
       allowedSet.has('electricidad') ||
+      allowedSet.has('control_combustible') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -303,6 +306,7 @@ export function AppDataProvider({
     const canReadGee =
       allowedSet.has('grupo_electrogeno') ||
       allowedSet.has('distribuciones') ||
+      allowedSet.has('control_combustible') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
