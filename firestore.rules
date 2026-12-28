@@ -635,12 +635,16 @@ service cloud.firestore {
 
     function isValidModelo5073Entrega(data) {
       return data.keys().hasAll(['id', 'year', 'month', 'fechaEntrega', 'updatedAt', 'updatedBy']) &&
-        data.keys().hasOnly(['id', 'year', 'month', 'fechaEntrega', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'fechaEntrega', 'saldoAnteriorGasolinaMilesL', 'saldoAnteriorDieselMilesL', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) && data.id.matches('^\\d{4}-\\d{2}$') &&
         data.year is number && data.year >= 2000 && data.year <= 2100 &&
         data.month is number && data.month >= 1 && data.month <= 12 &&
         data.fechaEntrega is string && data.fechaEntrega.size() <= 10 &&
         (data.fechaEntrega == '' || data.fechaEntrega.matches('^\\d{4}-\\d{2}-\\d{2}$')) &&
+        isOptNumber(data, 'saldoAnteriorGasolinaMilesL') &&
+        isOptNumber(data, 'saldoAnteriorDieselMilesL') &&
+        (!('saldoAnteriorGasolinaMilesL' in data) || data.saldoAnteriorGasolinaMilesL == null || (data.saldoAnteriorGasolinaMilesL >= 0 && data.saldoAnteriorGasolinaMilesL <= 1000000)) &&
+        (!('saldoAnteriorDieselMilesL' in data) || data.saldoAnteriorDieselMilesL == null || (data.saldoAnteriorDieselMilesL >= 0 && data.saldoAnteriorDieselMilesL <= 1000000)) &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
         data.updatedBy is string && data.updatedBy.size() <= 150;
     }
@@ -940,7 +944,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'fechaEntrega', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'fechaEntrega', 'saldoAnteriorGasolinaMilesL', 'saldoAnteriorDieselMilesL', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 

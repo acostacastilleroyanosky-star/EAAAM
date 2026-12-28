@@ -595,13 +595,15 @@
     },
     "Modelo5073Entrega": {
       "title": "Modelo5073Entrega",
-      "description": "Fecha de entrega por período mensual (AAAA-MM) del Modelo 5073-09.",
+      "description": "Fecha de entrega y saldos finales manuales del mes anterior (Miles L) por período mensual (AAAA-MM) del Modelo 5073-09.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
         "year": { "type": "number" },
         "month": { "type": "number" },
         "fechaEntrega": { "type": "string", "maxLength": 10 },
+        "saldoAnteriorGasolinaMilesL": { "type": "number" },
+        "saldoAnteriorDieselMilesL": { "type": "number" },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "updatedBy": { "type": "string", "maxLength": 150 }
       },

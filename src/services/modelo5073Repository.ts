@@ -39,6 +39,10 @@ export interface Modelo5073EntregaRecord {
   month: number;
   /** Fecha de entrega en formato YYYY-MM-DD (o '' si aún no se define) */
   fechaEntrega: string;
+  /** Saldo Final manual del mes anterior para Gasolina Regular (fila 041), en Miles de Litros */
+  saldoAnteriorGasolinaMilesL?: number | null;
+  /** Saldo Final manual del mes anterior para Diésel Regular (fila 140), en Miles de Litros */
+  saldoAnteriorDieselMilesL?: number | null;
   updatedAt: string;
   updatedBy: string;
 }
@@ -131,6 +135,12 @@ export function subscribeModelo5073Entregas(
   onUpdate: (entregas: Modelo5073EntregaRecord[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  const parseOptSaldo = (value: unknown): number | null => {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000000) {
+      return value;
+    }
+    return null;
+  };
   const q = query(collection(db, COL_ENTREGAS), limit(300));
   return onSnapshot(
     q,
@@ -143,6 +153,8 @@ export function subscribeModelo5073Entregas(
             year: Number(r.year ?? 0),
             month: Number(r.month ?? 0),
             fechaEntrega: String(r.fechaEntrega ?? ''),
+            saldoAnteriorGasolinaMilesL: parseOptSaldo(r.saldoAnteriorGasolinaMilesL),
+            saldoAnteriorDieselMilesL: parseOptSaldo(r.saldoAnteriorDieselMilesL),
             updatedAt: String(r.updatedAt ?? ''),
             updatedBy: String(r.updatedBy ?? ''),
           };
@@ -195,24 +207,47 @@ export async function deleteModelo5073ConfigVersionDb(id: string): Promise<void>
   }
 }
 
+function normalizeOptSaldo(value: number | null | undefined, label: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (!Number.isFinite(value) || value < 0 || value > 1000000) {
+    throw new Error(`El saldo anterior de ${label} debe ser un número válido mayor o igual a 0.`);
+  }
+  return Math.round(value * 100) / 100;
+}
+
 export async function saveModelo5073EntregaDb(input: {
   year: number;
   month: number;
-  fechaEntrega: string;
+  fechaEntrega?: string;
+  saldoAnteriorGasolinaMilesL?: number | null;
+  saldoAnteriorDieselMilesL?: number | null;
+  existingRecord?: Modelo5073EntregaRecord | null;
   updatedBy: string;
 }): Promise<Modelo5073EntregaRecord> {
   const year = Math.min(2100, Math.max(2000, Math.trunc(input.year)));
   const month = Math.min(12, Math.max(1, Math.trunc(input.month)));
   const docId = buildPeriodKey(year, month);
-  const cleanDate = clampStr(input.fechaEntrega.trim(), 10);
+  const rawDate = input.fechaEntrega !== undefined ? input.fechaEntrega : (input.existingRecord?.fechaEntrega ?? '');
+  const cleanDate = clampStr(rawDate.trim(), 10);
   if (cleanDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
     throw new Error('La fecha de entrega debe tener el formato AAAA-MM-DD.');
   }
+  const saldoGas =
+    input.saldoAnteriorGasolinaMilesL !== undefined
+      ? normalizeOptSaldo(input.saldoAnteriorGasolinaMilesL, 'Gasolina Regular (fila 041)')
+      : (input.existingRecord?.saldoAnteriorGasolinaMilesL ?? null);
+  const saldoDiesel =
+    input.saldoAnteriorDieselMilesL !== undefined
+      ? normalizeOptSaldo(input.saldoAnteriorDieselMilesL, 'Diésel Regular (fila 140)')
+      : (input.existingRecord?.saldoAnteriorDieselMilesL ?? null);
+
   const payload: Modelo5073EntregaRecord = {
     id: docId,
     year,
     month,
     fechaEntrega: cleanDate,
+    saldoAnteriorGasolinaMilesL: saldoGas,
+    saldoAnteriorDieselMilesL: saldoDiesel,
     updatedAt: new Date().toISOString(),
     updatedBy: clampStr(input.updatedBy || 'Usuario EAAAM', 150),
   };
