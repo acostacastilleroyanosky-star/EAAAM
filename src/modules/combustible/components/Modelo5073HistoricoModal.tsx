@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, History, Loader2, Save, X } from 'lucide-react';
+import { Calendar, History, Loader2, Pencil, Save, Trash2, X } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   buildAcumuladoAnteriorKey,
+  buildPeriodKey,
   type Modelo5073AcumuladoAnteriorRecord,
   type Modelo5073EntregaRecord,
   type Modelo5073MonthValues,
@@ -45,15 +46,30 @@ interface Modelo5073HistoricoModalProps {
   readOnly?: boolean;
   selectedYear: number;
   selectedMonth: number;
-  selectedMonthLabel: string;
-  currentEntrega: Modelo5073EntregaRecord | null;
+  allEntregas: Modelo5073EntregaRecord[];
   acumuladoRecords: Modelo5073AcumuladoAnteriorRecord[];
-  autoStatus041Col11: AutoSaldoStatus;
-  autoStatus140Col11: AutoSaldoStatus;
+  resolveAutoStatusForTarget: (
+    targetYear: number,
+    targetMonth: number
+  ) => {
+    col041: AutoSaldoStatus;
+    col140: AutoSaldoStatus;
+  };
   savingMesAnterior: boolean;
   savingAnioAnterior: boolean;
+  clearingPeriodKey: string | null;
   onClose: () => void;
-  onSaveMesAnterior: (values: Record<Modelo5073SaldoAnteriorKey, number | null>) => Promise<void>;
+  onSaveMesAnterior: (
+    targetYear: number,
+    targetMonth: number,
+    closingLabel: string,
+    values: Record<Modelo5073SaldoAnteriorKey, number | null>
+  ) => Promise<void>;
+  onClearMesAnterior: (
+    targetYear: number,
+    targetMonth: number,
+    closingLabel: string
+  ) => Promise<void>;
   onSaveAnioAnterior: (
     referenceYear: number,
     dirtyEntries: {
@@ -81,12 +97,23 @@ function formatShortPeriod(periodKeyStr: string | null): string {
   return `${periodKeyStr.slice(5, 7)}/${periodKeyStr.slice(0, 4)}`;
 }
 
-function getPrevMonthLabel(year: number, month: number): string {
-  const prevYear = month <= 1 ? year - 1 : year;
-  const prevMonth = month <= 1 ? 12 : month - 1;
-  const prevMonthStr = String(prevMonth).padStart(2, '0');
-  const label = MODELO_5073_MONTHS.find((m) => m.value === prevMonthStr)?.label ?? prevMonthStr;
-  return `${label} ${prevYear}`;
+function getPrevPeriod(year: number, month: number): { year: number; month: number } {
+  if (month <= 1) return { year: year - 1, month: 12 };
+  return { year, month: month - 1 };
+}
+
+function getNextPeriod(year: number, month: number): { year: number; month: number } {
+  if (month >= 12) return { year: year + 1, month: 1 };
+  return { year, month: month + 1 };
+}
+
+function getMonthLabel(month: number): string {
+  const mStr = String(month).padStart(2, '0');
+  return MODELO_5073_MONTHS.find((m) => m.value === mStr)?.label ?? mStr;
+}
+
+function formatPeriodLabel(year: number, month: number): string {
+  return `${getMonthLabel(month)} ${year}`;
 }
 
 function buildEmptyMonthDraft(): Record<Modelo5073MonthKey, string> {
@@ -111,21 +138,29 @@ export function Modelo5073HistoricoModal({
   readOnly = false,
   selectedYear,
   selectedMonth,
-  selectedMonthLabel,
-  currentEntrega,
+  allEntregas,
   acumuladoRecords,
-  autoStatus041Col11,
-  autoStatus140Col11,
+  resolveAutoStatusForTarget,
   savingMesAnterior,
   savingAnioAnterior,
+  clearingPeriodKey,
   onClose,
   onSaveMesAnterior,
+  onClearMesAnterior,
   onSaveAnioAnterior,
 }: Modelo5073HistoricoModalProps) {
   const [activeTab, setActiveTab] = useState<HistoricoTab>('mes_anterior');
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Estado de Pestaña 1: Mes anterior
+  // Selector genérico del mes de cierre cuyos saldos finales se registran
+  const defaultClosing = useMemo(
+    () => getPrevPeriod(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
+  );
+  const [closingYear, setClosingYear] = useState<number>(defaultClosing.year);
+  const [closingMonth, setClosingMonth] = useState<number>(defaultClosing.month);
+
+  // Estado de Pestaña 1: Saldos finales de cierre
   const [draftSaldos, setDraftSaldos] = useState<Record<Modelo5073SaldoAnteriorKey, string>>({
     saldoAnteriorGasolinaMilesL: '',
     saldoAnterior042Col11: '',
@@ -135,7 +170,7 @@ export function Modelo5073HistoricoModal({
     saldoAnterior970Col6: '',
   });
 
-  // Estado de Pestaña 2: Año anterior (Columna 15)
+  // Estado de Pestaña 2: Año de referencia (Columna 15)
   const [refYear, setRefYear] = useState<number>(selectedYear - 1);
   const [draftMatrix, setDraftMatrix] = useState<
     Record<Modelo5073AcumuladoFila, Record<Modelo5073MonthKey, string>>
@@ -147,39 +182,103 @@ export function Modelo5073HistoricoModal({
     return init;
   });
 
+  const entregasByKey = useMemo(
+    () => new Map(allEntregas.map((e) => [e.id, e])),
+    [allEntregas]
+  );
+
   const acumuladoByKey = useMemo(
     () => new Map(acumuladoRecords.map((r) => [r.id, r])),
     [acumuladoRecords]
   );
 
-  const refYearOptions = useMemo(() => {
-    const years: number[] = [];
-    const maxY = selectedYear;
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const maxY = Math.max(selectedYear + 1, currentYear + 2);
     const minY = Math.min(2020, selectedYear - 6);
+    const years: number[] = [];
     for (let y = maxY; y >= minY; y -= 1) {
       years.push(y);
     }
     return years;
   }, [selectedYear]);
 
-  // Reinicializar borradores al abrir o cambiar período
+  // El cierre de (closingYear, closingMonth) se guarda como saldo inicial de (targetYear, targetMonth)
+  const targetPeriod = useMemo(
+    () => getNextPeriod(closingYear, closingMonth),
+    [closingYear, closingMonth]
+  );
+  const targetPeriodKey = useMemo(
+    () => buildPeriodKey(targetPeriod.year, targetPeriod.month),
+    [targetPeriod]
+  );
+  const targetEntrega = entregasByKey.get(targetPeriodKey) ?? null;
+
+  const closingLabel = useMemo(
+    () => formatPeriodLabel(closingYear, closingMonth),
+    [closingYear, closingMonth]
+  );
+  const targetLabel = useMemo(
+    () => formatPeriodLabel(targetPeriod.year, targetPeriod.month),
+    [targetPeriod]
+  );
+
+  const autoStatuses = useMemo(
+    () => resolveAutoStatusForTarget(targetPeriod.year, targetPeriod.month),
+    [resolveAutoStatusForTarget, targetPeriod]
+  );
+
+  // Lista genérica de todos los meses de cierre que tienen al menos un saldo manual registrado
+  const registeredClosingEntries = useMemo(() => {
+    return allEntregas
+      .filter((e) =>
+        MODELO_5073_SALDOS_ANTERIORES_FIELDS.some(
+          (f) => typeof e[f.key] === 'number' && Number.isFinite(e[f.key])
+        )
+      )
+      .map((e) => {
+        const closing = getPrevPeriod(e.year, e.month);
+        const filledItems = MODELO_5073_SALDOS_ANTERIORES_FIELDS.filter(
+          (f) => typeof e[f.key] === 'number' && Number.isFinite(e[f.key])
+        ).map((f) => ({
+          label: `${f.fila} C${f.columna}`,
+          value: (e[f.key] as number).toFixed(2),
+        }));
+        return {
+          targetRecord: e,
+          closingYear: closing.year,
+          closingMonth: closing.month,
+          closingLabel: formatPeriodLabel(closing.year, closing.month),
+          targetLabel: formatPeriodLabel(e.year, e.month),
+          filledItems,
+        };
+      })
+      .sort((a, b) => b.targetRecord.id.localeCompare(a.targetRecord.id));
+  }, [allEntregas]);
+
+  // Al abrir el modal, iniciar selectores con el mes anterior / año anterior al período visible
+  useEffect(() => {
+    if (!open) return;
+    const prev = getPrevPeriod(selectedYear, selectedMonth);
+    setClosingYear(prev.year);
+    setClosingMonth(prev.month);
+    setRefYear(selectedYear - 1);
+    setValidationError(null);
+  }, [open, selectedYear, selectedMonth]);
+
+  // Sincronizar los 6 campos cuando el usuario cambia el mes/año de cierre o se actualiza Firestore
   useEffect(() => {
     if (!open) return;
     setValidationError(null);
     setDraftSaldos({
-      saldoAnteriorGasolinaMilesL: formatNumInput(currentEntrega?.saldoAnteriorGasolinaMilesL),
-      saldoAnterior042Col11: formatNumInput(currentEntrega?.saldoAnterior042Col11),
-      saldoAnterior140Col6: formatNumInput(currentEntrega?.saldoAnterior140Col6),
-      saldoAnteriorDieselMilesL: formatNumInput(currentEntrega?.saldoAnteriorDieselMilesL),
-      saldoAnterior220Col6: formatNumInput(currentEntrega?.saldoAnterior220Col6),
-      saldoAnterior970Col6: formatNumInput(currentEntrega?.saldoAnterior970Col6),
+      saldoAnteriorGasolinaMilesL: formatNumInput(targetEntrega?.saldoAnteriorGasolinaMilesL),
+      saldoAnterior042Col11: formatNumInput(targetEntrega?.saldoAnterior042Col11),
+      saldoAnterior140Col6: formatNumInput(targetEntrega?.saldoAnterior140Col6),
+      saldoAnteriorDieselMilesL: formatNumInput(targetEntrega?.saldoAnteriorDieselMilesL),
+      saldoAnterior220Col6: formatNumInput(targetEntrega?.saldoAnterior220Col6),
+      saldoAnterior970Col6: formatNumInput(targetEntrega?.saldoAnterior970Col6),
     });
-  }, [open, currentEntrega]);
-
-  useEffect(() => {
-    if (!open) return;
-    setRefYear(selectedYear - 1);
-  }, [open, selectedYear]);
+  }, [open, targetPeriodKey, targetEntrega]);
 
   // Sincronizar matriz de acumulado cuando cambia el año de referencia o llegan cambios de Firestore
   useEffect(() => {
@@ -209,7 +308,9 @@ export function Modelo5073HistoricoModal({
         const savedStr = formatNumInput(rec?.[mk]);
         const currentParsed = parseOptionalNumber(rowDraft[mk]);
         const normalizedCurrent =
-          currentParsed === null || Number.isNaN(currentParsed) ? rowDraft[mk].trim() : formatNumInput(currentParsed);
+          currentParsed === null || Number.isNaN(currentParsed)
+            ? rowDraft[mk].trim()
+            : formatNumInput(currentParsed);
         if (normalizedCurrent !== savedStr) {
           dirty.add(row.fila);
           break;
@@ -218,11 +319,6 @@ export function Modelo5073HistoricoModal({
     }
     return dirty;
   }, [acumuladoByKey, refYear, draftMatrix]);
-
-  const prevMonthLabel = useMemo(
-    () => getPrevMonthLabel(selectedYear, selectedMonth),
-    [selectedYear, selectedMonth]
-  );
 
   const handleSubmitMesAnterior = async (e: FormEvent) => {
     e.preventDefault();
@@ -240,7 +336,7 @@ export function Modelo5073HistoricoModal({
       }
       parsed[field.key] = num;
     }
-    await onSaveMesAnterior(parsed);
+    await onSaveMesAnterior(targetPeriod.year, targetPeriod.month, closingLabel, parsed);
   };
 
   const handleSubmitAnioAnterior = async (e: FormEvent) => {
@@ -281,8 +377,8 @@ export function Modelo5073HistoricoModal({
   const saving = activeTab === 'mes_anterior' ? savingMesAnterior : savingAnioAnterior;
 
   const getAutoStatusForField = (key: Modelo5073SaldoAnteriorKey): AutoSaldoStatus | null => {
-    if (key === 'saldoAnteriorGasolinaMilesL') return autoStatus041Col11;
-    if (key === 'saldoAnteriorDieselMilesL') return autoStatus140Col11;
+    if (key === 'saldoAnteriorGasolinaMilesL') return autoStatuses.col041;
+    if (key === 'saldoAnteriorDieselMilesL') return autoStatuses.col140;
     return null;
   };
 
@@ -290,7 +386,7 @@ export function Modelo5073HistoricoModal({
     <Modal
       open={open}
       title="Datos históricos del Modelo 5073-09"
-      subtitle={`Valores finales del mes anterior y consumos acumulados por mes del año anterior`}
+      subtitle="Define libremente el mes de cierre inicial y el año de referencia para los acumulados"
       onClose={onClose}
       maxWidthClass="max-w-5xl"
       footer={
@@ -304,7 +400,7 @@ export function Modelo5073HistoricoModal({
             ) : (
               <span>
                 {activeTab === 'mes_anterior'
-                  ? `Período activo: ${selectedMonthLabel} ${selectedYear}`
+                  ? `Cierre de ${closingLabel} → base inicial de ${targetLabel}`
                   : `Año de referencia: ${refYear} (alimenta Columna 15 en ${refYear + 1})`}
               </span>
             )}
@@ -337,7 +433,7 @@ export function Modelo5073HistoricoModal({
                 {saving
                   ? 'Guardando...'
                   : activeTab === 'mes_anterior'
-                    ? 'Guardar saldos del mes anterior'
+                    ? `Guardar cierre ${closingLabel}`
                     : `Guardar acumulado ${refYear}`}
               </button>
             )}
@@ -361,7 +457,7 @@ export function Modelo5073HistoricoModal({
             }`}
           >
             <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-            Mes anterior (Saldos finales)
+            Saldos de cierre (Mes anterior)
           </button>
           <button
             type="button"
@@ -376,7 +472,7 @@ export function Modelo5073HistoricoModal({
             }`}
           >
             <History className="h-3.5 w-3.5" aria-hidden="true" />
-            Año anterior (Col. 15 — Acumulado)
+            Acumulado por mes (Año anterior)
           </button>
         </div>
 
@@ -386,18 +482,70 @@ export function Modelo5073HistoricoModal({
           </div>
         )}
 
-        {/* TAB 1: Mes anterior */}
+        {/* TAB 1: Saldos finales de cierre (cualquier mes/año) */}
         {activeTab === 'mes_anterior' && (
           <form
             id="m5073-historico-mes-form"
             onSubmit={(e) => void handleSubmitMesAnterior(e)}
-            className="space-y-3"
+            className="space-y-4"
           >
-            <div className="rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-3.5 py-2.5 text-xs text-[#0B4F8A]">
-              Registra los valores finales de <strong>{prevMonthLabel}</strong> para usarlos como
-              base de <strong>{selectedMonthLabel} {selectedYear}</strong>. En las filas{' '}
-              <strong>041 (Col. 11)</strong> y <strong>140 (Col. 11)</strong>, si dejas el campo
-              vacío, el sistema hereda automáticamente el Saldo Final calculado del mes anterior.
+            {/* Selector genérico de mes/año de cierre */}
+            <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 p-3.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-0.5 text-xs text-[#0B4F8A]">
+                <p className="font-semibold">
+                  ¿A qué mes corresponden estos saldos finales de cierre?
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Se guardarán como punto de partida para iniciar{' '}
+                  <strong className="text-[#0B4F8A]">{targetLabel}</strong>. En las filas{' '}
+                  <strong>041 (Col. 11)</strong> y <strong>140 (Col. 11)</strong>, los meses
+                  posteriores encadenarán automáticamente el Saldo Final si quedan vacíos.
+                </p>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="m5073-closing-month"
+                    className="text-[11px] font-semibold text-[#0B4F8A]"
+                  >
+                    Mes:
+                  </label>
+                  <select
+                    id="m5073-closing-month"
+                    value={String(closingMonth).padStart(2, '0')}
+                    onChange={(e) => setClosingMonth(Number(e.target.value))}
+                    className="rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
+                  >
+                    {MODELO_5073_MONTHS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="m5073-closing-year"
+                    className="text-[11px] font-semibold text-[#0B4F8A]"
+                  >
+                    Año:
+                  </label>
+                  <select
+                    id="m5073-closing-year"
+                    value={closingYear}
+                    onChange={(e) => setClosingYear(Number(e.target.value))}
+                    className="rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -410,25 +558,26 @@ export function Modelo5073HistoricoModal({
                     <th className="border-b border-r border-slate-200 px-3 py-2">U.M.</th>
                     <th className="border-b border-r border-slate-200 px-3 py-2">Origen</th>
                     <th className="border-b border-slate-200 px-3 py-2">
-                      Valor final ({prevMonthLabel})
+                      Cierre {closingLabel}
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {MODELO_5073_SALDOS_ANTERIORES_FIELDS.map((field) => {
                     const autoStatus = getAutoStatusForField(field.key);
-                    const savedManual = currentEntrega?.[field.key];
+                    const savedManual = targetEntrega?.[field.key];
                     const hasManual =
                       typeof savedManual === 'number' && Number.isFinite(savedManual);
-                    const statusText = field.autoChained && autoStatus
-                      ? autoStatus.saldoSource === 'manual'
-                        ? 'Manual'
-                        : autoStatus.saldoSource === 'auto'
-                          ? `Auto · ${formatShortPeriod(autoStatus.sourcePeriodKey)}`
-                          : 'Sin definir'
-                      : hasManual
-                        ? 'Manual'
-                        : 'Sin definir';
+                    const statusText =
+                      field.autoChained && autoStatus
+                        ? autoStatus.saldoSource === 'manual'
+                          ? 'Manual'
+                          : autoStatus.saldoSource === 'auto'
+                            ? `Auto · ${formatShortPeriod(autoStatus.sourcePeriodKey)}`
+                            : 'Sin definir'
+                        : hasManual
+                          ? 'Manual'
+                          : 'Sin definir';
                     const statusClass =
                       statusText === 'Manual'
                         ? 'text-[#0B4F8A]'
@@ -477,7 +626,7 @@ export function Modelo5073HistoricoModal({
                                   ? `Auto: ${autoStatus.saldoAnterior.toFixed(2)}`
                                   : '0.00'
                               }
-                              aria-label={`Fila ${field.fila} Columna ${field.columna} ${field.producto}`}
+                              aria-label={`Fila ${field.fila} Columna ${field.columna} cierre ${closingLabel}`}
                               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-7 text-center font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
                             />
                             {!readOnly && draftSaldos[field.key] !== '' && !savingMesAnterior && (
@@ -508,6 +657,91 @@ export function Modelo5073HistoricoModal({
                 </tbody>
               </table>
             </div>
+
+            {/* Historial de saldos de cierre registrados */}
+            <div className="border-t border-slate-200 pt-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <History className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+                <span>
+                  Saldos de cierre registrados ({registeredClosingEntries.length})
+                </span>
+              </div>
+
+              {registeredClosingEntries.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-center text-[11px] text-slate-500">
+                  Aún no hay saldos de cierre registrados. Selecciona arriba el mes y año con los
+                  que deseas iniciar y guarda tus valores.
+                </p>
+              ) : (
+                <ul className="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50">
+                  {registeredClosingEntries.map((entry) => {
+                    const isCurrent = entry.targetRecord.id === targetPeriodKey;
+                    const isClearing = clearingPeriodKey === entry.targetRecord.id;
+                    return (
+                      <li
+                        key={entry.targetRecord.id}
+                        className={`flex flex-col gap-1.5 px-3 py-2 text-[11px] sm:flex-row sm:items-center sm:justify-between ${
+                          isCurrent ? 'bg-[#EAF3FC]/60' : ''
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[#0B4F8A]">
+                              Cierre {entry.closingLabel}
+                            </span>
+                            <span className="text-slate-400">→</span>
+                            <span className="font-medium text-slate-700">
+                              Base para {entry.targetLabel}
+                            </span>
+                          </div>
+                          <p className="truncate font-mono text-[10.5px] text-slate-600">
+                            {entry.filledItems.map((it) => `${it.label}: ${it.value}`).join(' · ')}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClosingYear(entry.closingYear);
+                              setClosingMonth(entry.closingMonth);
+                            }}
+                            title={`Editar cierre ${entry.closingLabel}`}
+                            aria-label={`Editar cierre ${entry.closingLabel}`}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3 w-3 text-[#0B5CAD]" aria-hidden="true" />
+                            Editar
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              disabled={isClearing}
+                              onClick={() =>
+                                void onClearMesAnterior(
+                                  entry.targetRecord.year,
+                                  entry.targetRecord.month,
+                                  entry.closingLabel
+                                )
+                              }
+                              title={`Quitar saldos manuales de cierre ${entry.closingLabel}`}
+                              aria-label={`Quitar saldos de cierre ${entry.closingLabel}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                            >
+                              {isClearing ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </form>
         )}
 
@@ -520,8 +754,8 @@ export function Modelo5073HistoricoModal({
           >
             <div className="flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-3.5 py-2.5 text-xs text-[#0B4F8A] sm:flex-row sm:items-center sm:justify-between">
               <p>
-                Ingresa el <strong>Consumo Acumulado</strong> de cada mes para el año seleccionado.
-                Al consultar el Modelo 5073 en <strong>{refYear + 1}</strong>, la{' '}
+                Selecciona cualquier año y registra el <strong>Consumo Acumulado</strong> de cada
+                mes. Al consultar el Modelo 5073 en <strong>{refYear + 1}</strong>, la{' '}
                 <strong>Columna 15 (Año Anterior)</strong> mostrará automáticamente el valor del
                 mes correspondiente.
               </p>
@@ -538,7 +772,7 @@ export function Modelo5073HistoricoModal({
                   onChange={(e) => setRefYear(Number(e.target.value))}
                   className="rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
                 >
-                  {refYearOptions.map((y) => (
+                  {yearOptions.map((y) => (
                     <option key={y} value={y}>
                       {y}
                     </option>

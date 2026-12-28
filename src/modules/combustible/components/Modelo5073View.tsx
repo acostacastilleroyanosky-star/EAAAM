@@ -308,6 +308,7 @@ export function Modelo5073View({
   const [savingEntrega, setSavingEntrega] = useState(false);
   const [savingSaldos, setSavingSaldos] = useState(false);
   const [savingAnioAnterior, setSavingAnioAnterior] = useState(false);
+  const [clearingPeriodKey, setClearingPeriodKey] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubConfig = subscribeModelo5073ConfigVersions(
@@ -366,8 +367,8 @@ export function Modelo5073View({
 
   const yearOptions = useMemo(() => {
     const years: string[] = [];
-    const startYear = Math.min(2024, currentYear - 2);
-    const endYear = currentYear + 1;
+    const startYear = Math.min(2020, currentYear - 5);
+    const endYear = currentYear + 2;
     for (let y = endYear; y >= startYear; y -= 1) {
       years.push(String(y));
     }
@@ -618,22 +619,70 @@ export function Modelo5073View({
     }
   };
 
+  const resolveAutoStatusForTarget = useMemo(
+    () => (targetYear: number, targetMonth: number) => {
+      const col041 = resolveSaldoAndCol11(
+        'gasolina',
+        targetYear,
+        targetMonth,
+        entregasByKey,
+        boletas,
+        fuelNameById,
+        catalogs.combustible,
+        catalogs.tarjetas,
+        fuelMovements
+      );
+      const col140 = resolveSaldoAndCol11(
+        'diesel',
+        targetYear,
+        targetMonth,
+        entregasByKey,
+        boletas,
+        fuelNameById,
+        catalogs.combustible,
+        catalogs.tarjetas,
+        fuelMovements
+      );
+      return {
+        col041: {
+          saldoAnterior: col041.saldoAnterior,
+          saldoSource: col041.saldoSource,
+          sourcePeriodKey: col041.sourcePeriodKey,
+        },
+        col140: {
+          saldoAnterior: col140.saldoAnterior,
+          saldoSource: col140.saldoSource,
+          sourcePeriodKey: col140.sourcePeriodKey,
+        },
+      };
+    },
+    [entregasByKey, boletas, fuelNameById, catalogs.combustible, catalogs.tarjetas, fuelMovements]
+  );
+
   const handleSaveMesAnterior = async (
+    targetYear: number,
+    targetMonth: number,
+    closingLabel: string,
     values: Record<Modelo5073SaldoAnteriorKey, number | null>
   ) => {
     if (readOnly) return;
     setSavingSaldos(true);
     try {
+      const targetKey = buildPeriodKey(targetYear, targetMonth);
+      const existingTarget = entregasByKey.get(targetKey) ?? null;
       await saveModelo5073EntregaDb({
-        year: Number(selectedYear),
-        month: Number(selectedMonth),
+        year: targetYear,
+        month: targetMonth,
         ...values,
-        existingRecord: currentEntrega,
+        existingRecord: existingTarget,
         updatedBy: currentUserLabel,
       });
+      const targetMonthStr = String(targetMonth).padStart(2, '0');
+      const targetMonthLabel =
+        MODELO_5073_MONTHS.find((m) => m.value === targetMonthStr)?.label ?? targetMonthStr;
       onNotify(
-        'Saldos del mes anterior guardados',
-        `Se actualizaron los valores finales base para ${selectedMonthLabel} ${selectedYear}.`,
+        'Saldos de cierre guardados',
+        `Se guardó el cierre de ${closingLabel} como base inicial para ${targetMonthLabel} ${targetYear}.`,
         'success'
       );
     } catch (err) {
@@ -644,6 +693,44 @@ export function Modelo5073View({
       );
     } finally {
       setSavingSaldos(false);
+    }
+  };
+
+  const handleClearMesAnterior = async (
+    targetYear: number,
+    targetMonth: number,
+    closingLabel: string
+  ) => {
+    if (readOnly) return;
+    const targetKey = buildPeriodKey(targetYear, targetMonth);
+    setClearingPeriodKey(targetKey);
+    try {
+      const existingTarget = entregasByKey.get(targetKey) ?? null;
+      await saveModelo5073EntregaDb({
+        year: targetYear,
+        month: targetMonth,
+        saldoAnteriorGasolinaMilesL: null,
+        saldoAnteriorDieselMilesL: null,
+        saldoAnterior042Col11: null,
+        saldoAnterior140Col6: null,
+        saldoAnterior220Col6: null,
+        saldoAnterior970Col6: null,
+        existingRecord: existingTarget,
+        updatedBy: currentUserLabel,
+      });
+      onNotify(
+        'Saldos de cierre eliminados',
+        `Se quitaron los saldos manuales correspondientes al cierre de ${closingLabel}.`,
+        'info'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al limpiar saldos de cierre',
+        formatReadableFirebaseError(err, 'No se pudieron eliminar los saldos en Firebase.'),
+        'error'
+      );
+    } finally {
+      setClearingPeriodKey(null);
     }
   };
 
@@ -1334,23 +1421,15 @@ export function Modelo5073View({
         readOnly={readOnly}
         selectedYear={Number(selectedYear)}
         selectedMonth={Number(selectedMonth)}
-        selectedMonthLabel={selectedMonthLabel}
-        currentEntrega={currentEntrega}
+        allEntregas={entregas}
         acumuladoRecords={acumuladoAnterior}
-        autoStatus041Col11={{
-          saldoAnterior: col11Gasolina.saldoAnterior,
-          saldoSource: col11Gasolina.saldoSource,
-          sourcePeriodKey: col11Gasolina.sourcePeriodKey,
-        }}
-        autoStatus140Col11={{
-          saldoAnterior: col11Diesel.saldoAnterior,
-          saldoSource: col11Diesel.saldoSource,
-          sourcePeriodKey: col11Diesel.sourcePeriodKey,
-        }}
+        resolveAutoStatusForTarget={resolveAutoStatusForTarget}
         savingMesAnterior={savingSaldos}
         savingAnioAnterior={savingAnioAnterior}
+        clearingPeriodKey={clearingPeriodKey}
         onClose={() => setHistoricoModalOpen(false)}
         onSaveMesAnterior={handleSaveMesAnterior}
+        onClearMesAnterior={handleClearMesAnterior}
         onSaveAnioAnterior={handleSaveAnioAnterior}
       />
     </div>
