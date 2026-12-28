@@ -280,6 +280,12 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         description: 'Centro unificado de reportes imprimibles y exportación estructurada.',
         stage: 'pendiente_bd',
       },
+      {
+        id: 'alertas',
+        label: 'Alertas',
+        description: 'Alertas activas del sistema sobre vencimientos y eventos que requieren atención.',
+        stage: 'pendiente_bd',
+      },
     ],
   },
   {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { Eye, Loader2, ShieldAlert } from 'lucide-react';
+import { FloatingAlertButton } from './components/layout/FloatingAlertButton';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { ConcurrentEditorModal } from './components/ui/ConcurrentEditorModal';
@@ -27,7 +28,7 @@ import { UsuariosView } from './modules/usuarios/UsuariosView';
 import {
   clearAuthClientCache,
   ensureCurrentUserProfile,
-  subscribeAuthPublicSettings,
+  fetchAuthPublicSettings,
   subscribeCurrentUserProfileAndRoles,
 } from './services/authProfileRepository';
 import { verifySessionWithServer } from './services/authSecurityClient';
@@ -141,9 +142,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    return subscribeAuthPublicSettings((next) => {
-      setAuthSettings(next);
+    let active = true;
+    void fetchAuthPublicSettings().then((next) => {
+      if (active) setAuthSettings(next);
     });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -734,6 +739,7 @@ export default function App() {
 
                 {effectiveRoute.moduleId === 'reportes' && (
                   <ReportesView
+                    activeSubmodule={effectiveRoute.submoduleId}
                     allowedModuleIds={allowedModuleIds}
                     onNavigateModule={navigate}
                     onNotify={notify}
@@ -750,6 +756,17 @@ export default function App() {
               </div>
             </main>
           </div>
+
+          <FloatingAlertButton
+            visible={
+              allowedModuleIds.includes('reportes') &&
+              !(
+                effectiveRoute.moduleId === 'reportes' &&
+                effectiveRoute.submoduleId === 'alertas'
+              )
+            }
+            onOpenAlerts={() => navigate('reportes', 'alertas')}
+          />
 
           <ConcurrentEditorModal
             open={showConcurrentEditorModal}

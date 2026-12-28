@@ -46,6 +46,7 @@ export type SubmoduleId =
   | 'viajes'
   | 'recorridos_resumen'
   | 'exportaciones'
+  | 'alertas'
   | 'gestion_usuarios';
 
 export type FeatureStage = 'estructura_visual' | 'pendiente_bd' | 'pendiente_definicion';

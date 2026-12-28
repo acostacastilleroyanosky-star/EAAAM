@@ -17,8 +17,10 @@ import { useAppData } from '../../context/AppDataContext';
 import { CHOFER_CAJA_ID, CHOFER_CAJA_LABEL } from '../../types/generales';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
 import { downloadSafeCsv } from '../../utils/exportSanitize';
+import { AlertasView } from './AlertasView';
 
 interface ReportesViewProps {
+  activeSubmodule?: SubmoduleId | null;
   allowedModuleIds?: ModuleId[];
   onNavigateModule?: (moduleId: ModuleId, submoduleId: SubmoduleId | null) => void;
   onNotify: (
@@ -45,6 +47,7 @@ interface ReportCardDef {
 }
 
 export function ReportesView({
+  activeSubmodule,
   allowedModuleIds,
   onNavigateModule,
   onNotify,
@@ -410,6 +413,16 @@ export function ReportesView({
     grupoElectrogeno.operations,
     onNotify,
   ]);
+
+  if (activeSubmodule === 'alertas') {
+    return (
+      <AlertasView
+        allowedModuleIds={allowedModuleIds}
+        onNavigateModule={onNavigateModule}
+        onNotify={onNotify}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">

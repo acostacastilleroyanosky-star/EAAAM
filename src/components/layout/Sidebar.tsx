@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { NAVIGATION_MODULES } from '../../config/navigation';
+import { useSystemAlerts } from '../../modules/reportes/alertsEngine';
 import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { ModuleId, SubmoduleId, UserSessionInfo } from '../../types/navigation';
 
@@ -74,6 +75,9 @@ export function Sidebar({
   const visibleModules = allowedModuleIds
     ? NAVIGATION_MODULES.filter((m) => allowedModuleIds.includes(m.id))
     : NAVIGATION_MODULES.filter((m) => m.id !== 'usuarios');
+  const alerts = useSystemAlerts();
+  const canSeeAlerts = !allowedModuleIds || allowedModuleIds.includes('reportes');
+  const alertCount = canSeeAlerts ? alerts.totalCount : 0;
 
   const [expandedGroup, setExpandedGroup] = useState<ModuleId | null>(() => {
     const activeDef = NAVIGATION_MODULES.find((m) => m.id === activeModule);
@@ -177,6 +181,14 @@ export function Sidebar({
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1 truncate">{mod.label}</span>
+                    {mod.id === 'reportes' && alertCount > 0 && (
+                      <span
+                        title={`${alertCount} ${alertCount === 1 ? 'alerta activa' : 'alertas activas'}`}
+                        className="inline-flex h-4.5 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums"
+                      >
+                        {alertCount > 99 ? '99+' : alertCount}
+                      </span>
+                    )}
                     {modWriters.length > 0 && (
                       <span className="inline-flex max-w-[72px] shrink-0 items-center gap-1 text-[10px] font-medium text-emerald-700">
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -223,6 +235,17 @@ export function Sidebar({
                               }`}
                             >
                               <span className="min-w-0 truncate">{sub.label}</span>
+                              {sub.id === 'alertas' && alertCount > 0 && (
+                                <span
+                                  className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 font-mono text-[9.5px] font-bold leading-none tabular-nums ${
+                                    isActiveSub
+                                      ? 'bg-amber-400 text-slate-900'
+                                      : 'bg-red-600 text-white'
+                                  }`}
+                                >
+                                  {alertCount > 99 ? '99+' : alertCount}
+                                </span>
+                              )}
                               {subWriters.length > 0 && (
                                 <span
                                   className={`inline-flex max-w-[68px] shrink-0 items-center gap-1 text-[10px] font-medium ${

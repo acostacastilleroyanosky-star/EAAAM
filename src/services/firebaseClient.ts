@@ -188,6 +188,16 @@ export function nonNegativeNum(value: number | null | undefined): number {
 
 let connectionCheckedForUid: string | null = null;
 
+function isTransientOfflineError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  return (
+    msg.includes('the client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('unavailable')
+  );
+}
+
 export async function testConnection() {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -197,9 +207,9 @@ export async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      // Un primer intento puede fallar por red intermitente o negociación de transporte; reintentamos una vez.
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+    if (isTransientOfflineError(error)) {
+      // Un primer intento puede fallar por red intermitente o latencia; reintentamos una vez.
+      await new Promise((resolve) => setTimeout(resolve, 3000));
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         connectionCheckedForUid = null;
         return;
@@ -209,8 +219,10 @@ export async function testConnection() {
         return;
       } catch (retryError) {
         connectionCheckedForUid = null;
-        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
-          console.error('Please check your Firebase configuration.');
+        if (isTransientOfflineError(retryError)) {
+          console.warn(
+            'Cloud Firestore no respondió desde este navegador. Verifica la conexión a internet, VPN o firewall; el cliente se reconectará automáticamente.'
+          );
         }
       }
       return;
