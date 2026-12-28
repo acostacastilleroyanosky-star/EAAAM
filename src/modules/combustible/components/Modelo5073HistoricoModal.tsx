@@ -1052,6 +1052,47 @@ export function Modelo5073HistoricoModal({
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-300 bg-slate-100 font-bold text-[#0B4F8A]">
+                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-2 py-2 text-center align-middle font-mono">
+                      Σ
+                    </td>
+                    <td className="sticky left-[52px] z-10 border-r border-slate-200 bg-slate-100 px-2 py-2 text-center align-middle text-[10.5px] uppercase tracking-tight">
+                      Suma de control
+                    </td>
+                    <td className="border-r border-slate-200 px-1.5 py-2 text-center align-middle text-[10.5px] text-slate-500">
+                      —
+                    </td>
+                    {MODELO_5073_MONTH_KEYS.map((mk, idx) => {
+                      let sum = 0;
+                      let count = 0;
+                      for (const row of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+                        const raw = draftMatrix[row.fila]?.[mk] ?? '';
+                        const parsed = parseOptionalNumber(raw);
+                        if (parsed !== null && !Number.isNaN(parsed)) {
+                          sum += parsed;
+                          count += 1;
+                        }
+                      }
+                      const total = Math.round((sum + Number.EPSILON) * 100) / 100;
+                      return (
+                        <td
+                          key={mk}
+                          title={
+                            count > 0
+                              ? `Total ${SHORT_MONTH_LABELS[mk]} ${refYear} (${count} ${count === 1 ? 'fila con dato' : 'filas con datos'}): ${total.toFixed(2)}`
+                              : `Sin datos registrados en ${SHORT_MONTH_LABELS[mk]} ${refYear}`
+                          }
+                          className={`px-1.5 py-2 text-center align-middle font-mono text-[11px] tabular-nums ${
+                            idx < 11 ? 'border-r border-slate-200' : ''
+                          } ${count > 0 ? 'text-[#0B4F8A]' : 'text-slate-400'}`}
+                        >
+                          {count > 0 ? total.toFixed(2) : '—'}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </form>

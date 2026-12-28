@@ -410,7 +410,7 @@ export function Modelo5073View({
     return `Saldo Final ${label} (${selectedMonthLabel} ${selectedYear}): ${res.saldoAnterior.toFixed(2)} (${originText}) + ${res.col7MilesL.toFixed(2)} (Col. 7) − ${res.col9MilesL.toFixed(2)} (Col. 9) = ${res.col11.toFixed(2)} Miles L`;
   };
 
-  const getCellDisplay = (
+  const getDataCellDisplay = (
     fila: string,
     colNum: number
   ): { text: string; title?: string; isNegative?: boolean } => {
@@ -495,6 +495,32 @@ export function Modelo5073View({
       }
     }
     return { text: '' };
+  };
+
+  const getCellDisplay = (
+    fila: string,
+    colNum: number
+  ): { text: string; title?: string; isNegative?: boolean } => {
+    if (fila === '999') {
+      let sum = 0;
+      let count = 0;
+      for (const r of MODELO_5073_ROWS) {
+        if (r.kind !== 'data' || r.blockedColumns.includes(colNum)) continue;
+        const parsed = parseDisplayedNumber(getDataCellDisplay(r.fila, colNum).text);
+        if (parsed !== null) {
+          sum += parsed;
+          count += 1;
+        }
+      }
+      if (count === 0) return { text: '' };
+      const total = round2(sum);
+      return {
+        text: total.toFixed(2),
+        title: `Suma de control Columna ${colNum} (${count} ${count === 1 ? 'fila con dato' : 'filas con datos'}): ${total.toFixed(2)}`,
+        isNegative: total < 0,
+      };
+    }
+    return getDataCellDisplay(fila, colNum);
   };
 
   const handleDeliveryDateChange = async (nextDate: string) => {
@@ -1431,7 +1457,9 @@ export function Modelo5073View({
                             } ${
                               isBlocked
                                 ? 'bg-slate-400/75 print:bg-slate-400'
-                                : 'bg-white'
+                                : isTotal
+                                  ? 'bg-slate-50 font-bold text-slate-900 print:bg-white'
+                                  : 'bg-white'
                             } ${
                               cell.isNegative
                                 ? 'font-semibold text-red-700 print:text-slate-900'
