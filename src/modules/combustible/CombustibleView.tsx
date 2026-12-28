@@ -86,6 +86,7 @@ interface MovementTableRow extends TableRowData {
 interface CombustibleViewProps {
   activeSubmodule: SubmoduleId | null;
   readOnly?: boolean;
+  isAdmin?: boolean;
   currentUserLabel?: string;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
@@ -108,6 +109,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 export function CombustibleView({
   activeSubmodule,
   readOnly = false,
+  isAdmin = false,
   currentUserLabel = 'Usuario EAAAM',
   activeWriters = [],
   onSelectSubmodule,
@@ -1512,6 +1514,7 @@ export function CombustibleView({
       {currentSub === 'modelo_5073' && (
         <Modelo5073View
           readOnly={readOnly}
+          isAdmin={isAdmin}
           currentUserLabel={currentUserLabel}
           onNotify={onNotify}
         />

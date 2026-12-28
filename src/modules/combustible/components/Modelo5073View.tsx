@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Download, History, Info, Loader2, Printer, Settings2, X } from 'lucide-react';
+import {
+  Calendar,
+  Download,
+  History,
+  Info,
+  Loader2,
+  Lock,
+  LockOpen,
+  Printer,
+  Settings2,
+  X,
+} from 'lucide-react';
 import { useAppData } from '../../../context/AppDataContext';
 import {
   subscribeBoletasAsignacion,
@@ -13,8 +24,10 @@ import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildAcumuladoAnteriorKey,
   buildPeriodKey,
+  closeModelo5073MonthBatchDb,
   deleteModelo5073ConfigVersionDb,
   moveOrCopyModelo5073AcumuladoMonthDb,
+  reopenModelo5073MonthDb,
   resolveModelo5073ConfigForPeriod,
   saveModelo5073AcumuladoAnteriorBatchDb,
   saveModelo5073ConfigVersionDb,
@@ -30,6 +43,7 @@ import {
 } from '../../../services/modelo5073Repository';
 import { downloadSafeCsv } from '../../../utils/exportSanitize';
 import { formatNumber } from '../../../utils/numberFormat';
+import { Modelo5073CierreModal } from './Modelo5073CierreModal';
 import { Modelo5073ConfigModal } from './Modelo5073ConfigModal';
 import { Modelo5073HistoricoModal } from './Modelo5073HistoricoModal';
 import {
@@ -38,6 +52,7 @@ import {
   MODELO_5073_METADATA,
   MODELO_5073_MONTHS,
   MODELO_5073_ROWS,
+  MODELO_5073_SALDOS_ANTERIORES_FIELDS,
   MODELO_5073_SIGNATORIES,
   type Modelo5073AcumuladoFila,
   type Modelo5073MonthKey,
@@ -102,6 +117,31 @@ interface Col11Resolution {
 function getPrevPeriod(year: number, month: number): { year: number; month: number } {
   if (month <= 1) return { year: year - 1, month: 12 };
   return { year, month: month - 1 };
+}
+
+function getNextPeriod(year: number, month: number): { year: number; month: number } {
+  if (month >= 12) return { year: year + 1, month: 1 };
+  return { year, month: month + 1 };
+}
+
+function parseDisplayedNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? round2(num) : null;
+}
+
+function formatIsoDateTime(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('es-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function computeAsignadoForPeriod(
@@ -275,6 +315,7 @@ function formatPeriodShort(periodKeyStr: string | null): string {
 
 interface Modelo5073ViewProps {
   readOnly?: boolean;
+  isAdmin?: boolean;
   currentUserLabel?: string;
   onNotify: (
     title: string,
@@ -285,6 +326,7 @@ interface Modelo5073ViewProps {
 
 export function Modelo5073View({
   readOnly = false,
+  isAdmin = false,
   currentUserLabel = 'Usuario EAAAM',
   onNotify,
 }: Modelo5073ViewProps) {
@@ -304,9 +346,11 @@ export function Modelo5073View({
   const [boletas, setBoletas] = useState<BoletaAsignacionRecord[]>([]);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [historicoModalOpen, setHistoricoModalOpen] = useState(false);
+  const [cierreModalMode, setCierreModalMode] = useState<'close' | 'reopen' | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null);
   const [savingEntrega, setSavingEntrega] = useState(false);
+  const [savingCierre, setSavingCierre] = useState(false);
   const [savingSaldos, setSavingSaldos] = useState(false);
   const [savingAnioAnterior, setSavingAnioAnterior] = useState(false);
   const [movingAcumulado, setMovingAcumulado] = useState(false);
@@ -391,6 +435,18 @@ export function Modelo5073View({
   );
 
   const currentEntrega = entregasByKey.get(periodKey) ?? null;
+  const isCurrentMonthClosed = currentEntrega?.cerrado === true;
+
+  const nextPeriod = useMemo(
+    () => getNextPeriod(Number(selectedYear), Number(selectedMonth)),
+    [selectedYear, selectedMonth]
+  );
+  const nextPeriodKey = buildPeriodKey(nextPeriod.year, nextPeriod.month);
+  const nextEntrega = entregasByKey.get(nextPeriodKey) ?? null;
+  const nextMonthLabel = useMemo(() => {
+    const mStr = String(nextPeriod.month).padStart(2, '0');
+    return MODELO_5073_MONTHS.find((m) => m.value === mStr)?.label ?? mStr;
+  }, [nextPeriod.month]);
 
   const deliveryDate = currentEntrega?.fechaEntrega ?? '';
 
@@ -593,7 +649,7 @@ export function Modelo5073View({
   };
 
   const handleDeliveryDateChange = async (nextDate: string) => {
-    if (readOnly) return;
+    if (readOnly || isCurrentMonthClosed) return;
     setSavingEntrega(true);
     try {
       await saveModelo5073EntregaDb({
@@ -867,6 +923,99 @@ export function Modelo5073View({
     }
   };
 
+  // Valores actuales y guardados para la vista previa del cierre de mes
+  const cierrePreviewData = (() => {
+    const monthKey = `m${selectedMonth}` as Modelo5073MonthKey;
+    const col14Values: Partial<Record<Modelo5073AcumuladoFila, number | null>> = {};
+    const existingAcumValues: Partial<Record<Modelo5073AcumuladoFila, number | null>> = {};
+    for (const row of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+      col14Values[row.fila] = parseDisplayedNumber(getCellDisplay(row.fila, 14).text);
+      const rec = acumuladoByKey.get(buildAcumuladoAnteriorKey(Number(selectedYear), row.fila));
+      existingAcumValues[row.fila] = rec?.[monthKey] ?? null;
+    }
+
+    const saldosCierreValues: Partial<Record<Modelo5073SaldoAnteriorKey, number | null>> = {};
+    const existingNextSaldos: Partial<Record<Modelo5073SaldoAnteriorKey, number | null>> = {};
+    for (const field of MODELO_5073_SALDOS_ANTERIORES_FIELDS) {
+      saldosCierreValues[field.key] = parseDisplayedNumber(
+        getCellDisplay(field.fila, field.columna).text
+      );
+      existingNextSaldos[field.key] = nextEntrega?.[field.key] ?? null;
+    }
+
+    return { col14Values, existingAcumValues, saldosCierreValues, existingNextSaldos };
+  })();
+
+  const handleConfirmCloseMonth = async () => {
+    if (readOnly || isCurrentMonthClosed) return;
+    setSavingCierre(true);
+    try {
+      const col14Clean: Partial<Record<Modelo5073AcumuladoFila, number>> = {};
+      for (const row of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+        const v = cierrePreviewData.col14Values[row.fila];
+        if (typeof v === 'number' && Number.isFinite(v)) col14Clean[row.fila] = v;
+      }
+      const saldosClean: Partial<Record<Modelo5073SaldoAnteriorKey, number>> = {};
+      for (const field of MODELO_5073_SALDOS_ANTERIORES_FIELDS) {
+        const v = cierrePreviewData.saldosCierreValues[field.key];
+        if (typeof v === 'number' && Number.isFinite(v)) saldosClean[field.key] = v;
+      }
+
+      const result = await closeModelo5073MonthBatchDb({
+        year: Number(selectedYear),
+        month: Number(selectedMonth),
+        existingEntrega: currentEntrega,
+        nextExistingEntrega: nextEntrega,
+        col14Values: col14Clean,
+        existingAcumuladoRecords: acumuladoAnterior,
+        saldosCierre: saldosClean,
+        closedBy: currentUserLabel,
+      });
+
+      setCierreModalMode(null);
+      onNotify(
+        `Mes cerrado: ${selectedMonthLabel} ${selectedYear}`,
+        `Candado activado. Se guardaron ${result.savedAcumRows} filas en acumulado por mes y ${result.savedSaldosCount} saldos base para ${nextMonthLabel} ${nextPeriod.year}.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al cerrar el mes',
+        formatReadableFirebaseError(err, 'No se pudo completar el cierre del período en Firebase.'),
+        'error'
+      );
+    } finally {
+      setSavingCierre(false);
+    }
+  };
+
+  const handleConfirmReopenMonth = async () => {
+    if (!isAdmin || !isCurrentMonthClosed) return;
+    setSavingCierre(true);
+    try {
+      await reopenModelo5073MonthDb({
+        year: Number(selectedYear),
+        month: Number(selectedMonth),
+        existingEntrega: currentEntrega,
+        updatedBy: currentUserLabel,
+      });
+      setCierreModalMode(null);
+      onNotify(
+        `Mes reabierto: ${selectedMonthLabel} ${selectedYear}`,
+        'El candado fue retirado. El período vuelve a estar disponible para edición y cierre.',
+        'info'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al reabrir el mes',
+        formatReadableFirebaseError(err, 'No se pudo quitar el candado en Firebase.'),
+        'error'
+      );
+    } finally {
+      setSavingCierre(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const headers = [
       'Productos (A)',
@@ -976,7 +1125,7 @@ export function Modelo5073View({
             <input
               id="modelo-5073-entrega"
               type="date"
-              disabled={readOnly || savingEntrega}
+              disabled={readOnly || isCurrentMonthClosed || savingEntrega}
               value={deliveryDate}
               onChange={(e) => void handleDeliveryDateChange(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
@@ -984,7 +1133,7 @@ export function Modelo5073View({
             {savingEntrega && (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0B5CAD]" aria-hidden="true" />
             )}
-            {!readOnly && deliveryDate && !savingEntrega && (
+            {!readOnly && !isCurrentMonthClosed && deliveryDate && !savingEntrega && (
               <button
                 type="button"
                 onClick={() => void handleDeliveryDateChange('')}
@@ -999,6 +1148,37 @@ export function Modelo5073View({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isCurrentMonthClosed && !readOnly && (
+            <button
+              type="button"
+              onClick={() => setCierreModalMode('close')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Cerrar mes
+            </button>
+          )}
+          {isCurrentMonthClosed && isAdmin && !readOnly && (
+            <button
+              type="button"
+              onClick={() => setCierreModalMode('reopen')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100"
+            >
+              <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              Reabrir mes
+            </button>
+          )}
+          {isCurrentMonthClosed && (!isAdmin || readOnly) && (
+            <button
+              type="button"
+              disabled
+              title="Este período está cerrado. Solo un administrador puede reabrirlo."
+              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 opacity-90"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Mes cerrado
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setHistoricoModalOpen(true)}
@@ -1035,6 +1215,30 @@ export function Modelo5073View({
           </button>
         </div>
       </div>
+
+      {/* Aviso visual de candado cuando el mes está cerrado */}
+      {isCurrentMonthClosed && (
+        <div className="no-print flex flex-col gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 text-xs text-emerald-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+            <p>
+              <strong>Mes cerrado ({selectedMonthLabel} {selectedYear})</strong>
+              {currentEntrega?.cerradoEn ? (
+                <> · Cerrado el {formatIsoDateTime(currentEntrega.cerradoEn)}</>
+              ) : null}
+              {currentEntrega?.cerradoPor ? (
+                <> por <span className="font-semibold">{currentEntrega.cerradoPor}</span></>
+              ) : null}
+              .
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-emerald-800">
+            {isAdmin
+              ? 'Como administrador puedes usar «Reabrir mes» si necesitas corregir este período.'
+              : 'Solo un administrador puede reabrir este período.'}
+          </span>
+        </div>
+      )}
 
       {/* Nota de vigencia activa */}
       <div className="no-print flex items-start gap-2.5 rounded-xl border border-blue-200 bg-[#EAF3FC]/70 px-4 py-2.5 text-xs text-[#0B4F8A]">
@@ -1468,6 +1672,7 @@ export function Modelo5073View({
       <Modelo5073HistoricoModal
         open={historicoModalOpen}
         readOnly={readOnly}
+        isAdmin={isAdmin}
         selectedYear={Number(selectedYear)}
         selectedMonth={Number(selectedMonth)}
         allEntregas={entregas}
@@ -1482,6 +1687,27 @@ export function Modelo5073View({
         onClearMesAnterior={handleClearMesAnterior}
         onSaveAnioAnterior={handleSaveAnioAnterior}
         onMoveAcumuladoMonth={handleMoveAcumuladoMonth}
+      />
+
+      <Modelo5073CierreModal
+        open={cierreModalMode !== null}
+        mode={cierreModalMode ?? 'close'}
+        isAdmin={isAdmin}
+        year={Number(selectedYear)}
+        monthLabel={selectedMonthLabel}
+        nextYear={nextPeriod.year}
+        nextMonthLabel={nextMonthLabel}
+        nextMonthClosed={nextEntrega?.cerrado === true}
+        col14Values={cierrePreviewData.col14Values}
+        existingAcumValues={cierrePreviewData.existingAcumValues}
+        saldosCierreValues={cierrePreviewData.saldosCierreValues}
+        existingNextSaldos={cierrePreviewData.existingNextSaldos}
+        saving={savingCierre}
+        onClose={() => {
+          if (!savingCierre) setCierreModalMode(null);
+        }}
+        onConfirmClose={handleConfirmCloseMonth}
+        onConfirmReopen={handleConfirmReopenMonth}
       />
     </div>
   );

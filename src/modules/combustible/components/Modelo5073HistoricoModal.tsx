@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowRightLeft, Calendar, History, Loader2, Pencil, Save, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Calendar, History, Loader2, Lock, Pencil, Save, Trash2, X } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   buildAcumuladoAnteriorKey,
@@ -44,6 +44,7 @@ export interface AutoSaldoStatus {
 interface Modelo5073HistoricoModalProps {
   open: boolean;
   readOnly?: boolean;
+  isAdmin?: boolean;
   selectedYear: number;
   selectedMonth: number;
   allEntregas: Modelo5073EntregaRecord[];
@@ -144,6 +145,7 @@ function buildEmptyMonthDraft(): Record<Modelo5073MonthKey, string> {
 export function Modelo5073HistoricoModal({
   open,
   readOnly = false,
+  isAdmin = false,
   selectedYear,
   selectedMonth,
   allEntregas,
@@ -229,6 +231,8 @@ export function Modelo5073HistoricoModal({
     [targetPeriod]
   );
   const targetEntrega = entregasByKey.get(targetPeriodKey) ?? null;
+  const isTargetClosed = targetEntrega?.cerrado === true;
+  const isTargetLockedForUser = isTargetClosed && !isAdmin;
 
   const closingLabel = useMemo(
     () => formatPeriodLabel(closingYear, closingMonth),
@@ -338,7 +342,7 @@ export function Modelo5073HistoricoModal({
 
   const handleSubmitMesAnterior = async (e: FormEvent) => {
     e.preventDefault();
-    if (readOnly) return;
+    if (readOnly || isTargetLockedForUser) return;
     setValidationError(null);
 
     const parsed = {} as Record<Modelo5073SaldoAnteriorKey, number | null>;
@@ -438,7 +442,11 @@ export function Modelo5073HistoricoModal({
                     ? 'm5073-historico-mes-form'
                     : 'm5073-historico-anio-form'
                 }
-                disabled={saving || (activeTab === 'anio_anterior' && dirtyFilasSet.size === 0)}
+                disabled={
+                  saving ||
+                  (activeTab === 'mes_anterior' && isTargetLockedForUser) ||
+                  (activeTab === 'anio_anterior' && dirtyFilasSet.size === 0)
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-60"
               >
                 {saving ? (
@@ -564,6 +572,18 @@ export function Modelo5073HistoricoModal({
               </div>
             </div>
 
+            {isTargetClosed && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-[11px] text-emerald-900">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                <p>
+                  El período <strong>{targetLabel}</strong> se encuentra <strong>cerrado</strong>.{' '}
+                  {isAdmin
+                    ? 'Como administrador puedes actualizar estos saldos si es necesario, o reabrir el mes desde el modelo.'
+                    : 'Solo un administrador puede modificar los saldos base de un período cerrado.'}
+                </p>
+              </div>
+            )}
+
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full border-collapse text-xs">
                 <thead>
@@ -627,7 +647,7 @@ export function Modelo5073HistoricoModal({
                               type="number"
                               step="0.01"
                               min="0"
-                              disabled={readOnly || savingMesAnterior}
+                              disabled={readOnly || isTargetLockedForUser || savingMesAnterior}
                               value={draftSaldos[field.key]}
                               onChange={(e) =>
                                 setDraftSaldos((prev) => ({
@@ -645,7 +665,10 @@ export function Modelo5073HistoricoModal({
                               aria-label={`Fila ${field.fila} Columna ${field.columna} cierre ${closingLabel}`}
                               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-7 text-center font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
                             />
-                            {!readOnly && draftSaldos[field.key] !== '' && !savingMesAnterior && (
+                            {!readOnly &&
+                              !isTargetLockedForUser &&
+                              draftSaldos[field.key] !== '' &&
+                              !savingMesAnterior && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -729,7 +752,7 @@ export function Modelo5073HistoricoModal({
                             <Pencil className="h-3 w-3 text-[#0B5CAD]" aria-hidden="true" />
                             Editar
                           </button>
-                          {!readOnly && (
+                          {!readOnly && !(entry.targetRecord.cerrado === true && !isAdmin) && (
                             <button
                               type="button"
                               disabled={isClearing}

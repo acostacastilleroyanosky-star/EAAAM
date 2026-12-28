@@ -595,7 +595,7 @@
     },
     "Modelo5073Entrega": {
       "title": "Modelo5073Entrega",
-      "description": "Fecha de entrega y saldos finales manuales del mes anterior (Miles L) por período mensual (AAAA-MM) del Modelo 5073-09.",
+      "description": "Fecha de entrega, saldos finales manuales del mes anterior (Miles L) y estado de cierre/candado por período mensual (AAAA-MM) del Modelo 5073-09.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
@@ -608,6 +608,9 @@
         "saldoAnterior140Col6": { "type": "number" },
         "saldoAnterior220Col6": { "type": "number" },
         "saldoAnterior970Col6": { "type": "number" },
+        "cerrado": { "type": "boolean" },
+        "cerradoEn": { "type": "string", "maxLength": 64 },
+        "cerradoPor": { "type": "string", "maxLength": 150 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "updatedBy": { "type": "string", "maxLength": 150 }
       },

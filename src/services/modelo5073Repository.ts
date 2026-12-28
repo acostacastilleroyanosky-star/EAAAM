@@ -19,8 +19,10 @@ import {
 import {
   MODELO_5073_ACUMULADO_ANTERIOR_FILAS,
   MODELO_5073_MONTH_KEYS,
+  MODELO_5073_SALDOS_ANTERIORES_FIELDS,
   type Modelo5073AcumuladoFila,
   type Modelo5073MonthKey,
+  type Modelo5073SaldoAnteriorKey,
 } from '../modules/combustible/components/modelo5073Config';
 
 export type Modelo5073TipoCentro = 'consumidor' | 'servicentro';
@@ -58,6 +60,12 @@ export interface Modelo5073EntregaRecord {
   saldoAnterior220Col6?: number | null;
   /** Inventario Final manual del mes anterior para Diesel Total utilizado (fila 970, Col. 6), en Miles L */
   saldoAnterior970Col6?: number | null;
+  /** Indica si el período está cerrado con candado (solo reversible por administrador) */
+  cerrado?: boolean;
+  /** Timestamp ISO del último cierre del período */
+  cerradoEn?: string;
+  /** Nombre o correo de quien cerró el período */
+  cerradoPor?: string;
   updatedAt: string;
   updatedBy: string;
 }
@@ -195,6 +203,9 @@ export function subscribeModelo5073Entregas(
             saldoAnterior140Col6: parseOptSaldo(r.saldoAnterior140Col6),
             saldoAnterior220Col6: parseOptSaldo(r.saldoAnterior220Col6),
             saldoAnterior970Col6: parseOptSaldo(r.saldoAnterior970Col6),
+            cerrado: r.cerrado === true,
+            cerradoEn: String(r.cerradoEn ?? ''),
+            cerradoPor: String(r.cerradoPor ?? ''),
             updatedAt: String(r.updatedAt ?? ''),
             updatedBy: String(r.updatedBy ?? ''),
           };
@@ -369,8 +380,171 @@ export async function saveModelo5073EntregaDb(input: {
       input.existingRecord?.saldoAnterior970Col6,
       'fila 970 (Col. 6)'
     ),
+    cerrado: input.existingRecord?.cerrado === true,
+    cerradoEn: clampStr(input.existingRecord?.cerradoEn ?? '', 64),
+    cerradoPor: clampStr(input.existingRecord?.cerradoPor ?? '', 150),
     updatedAt: new Date().toISOString(),
     updatedBy: clampStr(input.updatedBy || 'Usuario EAAAM', 150),
+  };
+
+  try {
+    await setDoc(doc(db, COL_ENTREGAS, docId), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${docId}`);
+  }
+}
+
+function getNextMonthYear(year: number, month: number): { year: number; month: number } {
+  if (month >= 12) return { year: year + 1, month: 1 };
+  return { year, month: month + 1 };
+}
+
+export async function closeModelo5073MonthBatchDb(input: {
+  year: number;
+  month: number;
+  existingEntrega?: Modelo5073EntregaRecord | null;
+  nextExistingEntrega?: Modelo5073EntregaRecord | null;
+  col14Values: Partial<Record<Modelo5073AcumuladoFila, number>>;
+  existingAcumuladoRecords: readonly Modelo5073AcumuladoAnteriorRecord[];
+  saldosCierre: Partial<Record<Modelo5073SaldoAnteriorKey, number>>;
+  closedBy: string;
+}): Promise<{ savedAcumRows: number; savedSaldosCount: number }> {
+  const year = Math.min(2100, Math.max(2000, Math.trunc(input.year)));
+  const month = Math.min(12, Math.max(1, Math.trunc(input.month)));
+  const monthKey = `m${String(month).padStart(2, '0')}` as Modelo5073MonthKey;
+  const currentDocId = buildPeriodKey(year, month);
+  const nextPeriod = getNextMonthYear(year, month);
+  const nextDocId = buildPeriodKey(nextPeriod.year, nextPeriod.month);
+
+  const nowIso = new Date().toISOString();
+  const safeUser = clampStr(input.closedBy || 'Usuario EAAAM', 150);
+  const batch = writeBatch(db);
+
+  // 1. Bloquear el mes actual (manteniendo fecha de entrega y saldos previos)
+  const lockedPayload: Modelo5073EntregaRecord = {
+    id: currentDocId,
+    year,
+    month,
+    fechaEntrega: clampStr(input.existingEntrega?.fechaEntrega ?? '', 10),
+    saldoAnteriorGasolinaMilesL: input.existingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
+    saldoAnteriorDieselMilesL: input.existingEntrega?.saldoAnteriorDieselMilesL ?? null,
+    saldoAnterior042Col11: input.existingEntrega?.saldoAnterior042Col11 ?? null,
+    saldoAnterior140Col6: input.existingEntrega?.saldoAnterior140Col6 ?? null,
+    saldoAnterior220Col6: input.existingEntrega?.saldoAnterior220Col6 ?? null,
+    saldoAnterior970Col6: input.existingEntrega?.saldoAnterior970Col6 ?? null,
+    cerrado: true,
+    cerradoEn: nowIso,
+    cerradoPor: safeUser,
+    updatedAt: nowIso,
+    updatedBy: safeUser,
+  };
+  batch.set(doc(db, COL_ENTREGAS, currentDocId), lockedPayload);
+
+  // 2. Guardar saldos de cierre como base inicial del mes siguiente (solo campos numéricos presentes)
+  let savedSaldosCount = 0;
+  const mergedSaldos: Record<Modelo5073SaldoAnteriorKey, number | null> = {
+    saldoAnteriorGasolinaMilesL: input.nextExistingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
+    saldoAnteriorDieselMilesL: input.nextExistingEntrega?.saldoAnteriorDieselMilesL ?? null,
+    saldoAnterior042Col11: input.nextExistingEntrega?.saldoAnterior042Col11 ?? null,
+    saldoAnterior140Col6: input.nextExistingEntrega?.saldoAnterior140Col6 ?? null,
+    saldoAnterior220Col6: input.nextExistingEntrega?.saldoAnterior220Col6 ?? null,
+    saldoAnterior970Col6: input.nextExistingEntrega?.saldoAnterior970Col6 ?? null,
+  };
+  for (const field of MODELO_5073_SALDOS_ANTERIORES_FIELDS) {
+    const incomingVal = input.saldosCierre[field.key];
+    if (typeof incomingVal === 'number') {
+      mergedSaldos[field.key] = normalizeOptSaldo(
+        incomingVal,
+        `fila ${field.fila} (Col. ${field.columna})`
+      );
+      savedSaldosCount += 1;
+    }
+  }
+
+  if (savedSaldosCount > 0) {
+    const nextPayload: Modelo5073EntregaRecord = {
+      id: nextDocId,
+      year: nextPeriod.year,
+      month: nextPeriod.month,
+      fechaEntrega: clampStr(input.nextExistingEntrega?.fechaEntrega ?? '', 10),
+      ...mergedSaldos,
+      cerrado: input.nextExistingEntrega?.cerrado === true,
+      cerradoEn: clampStr(input.nextExistingEntrega?.cerradoEn ?? '', 64),
+      cerradoPor: clampStr(input.nextExistingEntrega?.cerradoPor ?? '', 150),
+      updatedAt: nowIso,
+      updatedBy: safeUser,
+    };
+    batch.set(doc(db, COL_ENTREGAS, nextDocId), nextPayload);
+  }
+
+  // 3. Guardar valores de Columna 14 en Acumulado por mes (preservando los otros 11 meses)
+  const acumByKey = new Map(input.existingAcumuladoRecords.map((r) => [r.id, r]));
+  let savedAcumRows = 0;
+
+  for (const rowMeta of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+    const incomingVal = input.col14Values[rowMeta.fila];
+    if (typeof incomingVal !== 'number') continue;
+    const normalizedVal = normalizeOptSaldo(
+      incomingVal,
+      `fila ${rowMeta.fila} (${monthKey})`
+    );
+    const docId = sanitizeDocId(buildAcumuladoAnteriorKey(year, rowMeta.fila));
+    const existing = acumByKey.get(docId);
+    const mergedMonths = {} as Modelo5073MonthValues;
+    for (const mk of MODELO_5073_MONTH_KEYS) {
+      mergedMonths[mk] = existing?.[mk] ?? null;
+    }
+    mergedMonths[monthKey] = normalizedVal;
+
+    const acumPayload: Modelo5073AcumuladoAnteriorRecord = {
+      id: docId,
+      year,
+      fila: rowMeta.fila,
+      ...mergedMonths,
+      updatedAt: nowIso,
+      updatedBy: safeUser,
+    };
+    batch.set(doc(db, COL_ACUMULADO_ANTERIOR, docId), acumPayload);
+    savedAcumRows += 1;
+  }
+
+  try {
+    await batch.commit();
+    return { savedAcumRows, savedSaldosCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${currentDocId}`);
+  }
+}
+
+export async function reopenModelo5073MonthDb(input: {
+  year: number;
+  month: number;
+  existingEntrega?: Modelo5073EntregaRecord | null;
+  updatedBy: string;
+}): Promise<Modelo5073EntregaRecord> {
+  const year = Math.min(2100, Math.max(2000, Math.trunc(input.year)));
+  const month = Math.min(12, Math.max(1, Math.trunc(input.month)));
+  const docId = buildPeriodKey(year, month);
+  const nowIso = new Date().toISOString();
+  const safeUser = clampStr(input.updatedBy || 'Usuario EAAAM', 150);
+
+  const payload: Modelo5073EntregaRecord = {
+    id: docId,
+    year,
+    month,
+    fechaEntrega: clampStr(input.existingEntrega?.fechaEntrega ?? '', 10),
+    saldoAnteriorGasolinaMilesL: input.existingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
+    saldoAnteriorDieselMilesL: input.existingEntrega?.saldoAnteriorDieselMilesL ?? null,
+    saldoAnterior042Col11: input.existingEntrega?.saldoAnterior042Col11 ?? null,
+    saldoAnterior140Col6: input.existingEntrega?.saldoAnterior140Col6 ?? null,
+    saldoAnterior220Col6: input.existingEntrega?.saldoAnterior220Col6 ?? null,
+    saldoAnterior970Col6: input.existingEntrega?.saldoAnterior970Col6 ?? null,
+    cerrado: false,
+    cerradoEn: '',
+    cerradoPor: '',
+    updatedAt: nowIso,
+    updatedBy: safeUser,
   };
 
   try {
