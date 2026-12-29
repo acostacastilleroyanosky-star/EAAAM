@@ -1,28 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownCircle,
-  ArrowUpCircle,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Database,
   Download,
   FileSpreadsheet,
-  FileText,
-  Package,
   Pencil,
   Plus,
   Printer,
   Save,
-  Scale,
   Trash2,
-  UserCheck,
 } from 'lucide-react';
-import { KpiCard } from '../../../components/ui/KpiCard';
 import { Modal } from '../../../components/ui/Modal';
 import { buildLubricantesSeedRecords } from '../../../data/lubricantesSeedData';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
+  buildLubricanteLineKey,
   buildLubricantePeriodKey,
   deleteLubricanteMovimientoDb,
   deleteLubricanteSaldoInicialDb,
@@ -37,6 +33,7 @@ import {
 } from '../../../services/lubricantesRepository';
 import {
   DEFAULT_LUBRICANTE_FIRMANTES,
+  LUBRICANTE_CATEGORIAS,
   LUBRICANTE_MONTHS,
   type LubricanteCategoria,
   type LubricanteConciliacionRecord,
@@ -45,49 +42,47 @@ import {
   type LubricanteMovimientoTipo,
   type LubricanteSaldoInicialRecord,
 } from '../../../types/lubricantes';
-import { formatMoney, formatNumber } from '../../../utils/numberFormat';
+import { formatNumber } from '../../../utils/numberFormat';
 import {
   computeLubricantesPeriod,
   exportLubricantesCsv,
   exportLubricantesPdf,
   getMonthLabelEs,
   getPreviousPeriod,
+  round2Lub,
+  round4Lub,
 } from './lubricantesCalculations';
 import { MovimientoLubricanteModal, SaldoInicialModal } from './LubricantesModals';
 
-type SectionTab = 'todo' | 'inicial' | 'entradas' | 'salidas' | 'final';
-
-const SECTION_TABS: readonly { id: SectionTab; label: string }[] = [
-  { id: 'todo', label: 'Todo el flujo' },
-  { id: 'inicial', label: 'Saldo inicial' },
-  { id: 'entradas', label: 'Entradas' },
-  { id: 'salidas', label: 'Salidas' },
-  { id: 'final', label: 'Saldo final' },
-];
-
-const CATEGORY_STYLES: Record<
-  LubricanteCategoria,
-  { badge: string; headerBg: string; headerText: string; subtotalBg: string }
-> = {
-  GRASAS: {
-    badge: 'bg-amber-50 text-amber-800 border-amber-200',
-    headerBg: 'bg-amber-50/80',
-    headerText: 'text-amber-900',
-    subtotalBg: 'bg-amber-50/50',
-  },
-  'ACEITE MOTOR': {
-    badge: 'bg-sky-50 text-sky-800 border-sky-200',
-    headerBg: 'bg-sky-50/80',
-    headerText: 'text-sky-900',
-    subtotalBg: 'bg-sky-50/50',
-  },
-  'ACEITE CAJA': {
-    badge: 'bg-violet-50 text-violet-800 border-violet-200',
-    headerBg: 'bg-violet-50/80',
-    headerText: 'text-violet-900',
-    subtotalBg: 'bg-violet-50/50',
-  },
+const CATEGORY_CODE_MAP: Record<LubricanteCategoria, string> = {
+  GRASAS: '200',
+  'ACEITE MOTOR': '220',
+  'ACEITE CAJA': '235',
 };
+
+interface MatrixRow {
+  key: string;
+  codigo: string;
+  descripcion: string;
+  categoria: LubricanteCategoria;
+  um: string;
+  ubicacion: string;
+  cuentaContable: string;
+  inicialCantidad: number;
+  inicialPrecio: number;
+  inicialImporte: number;
+  entradasCantidad: number;
+  entradasImporte: number;
+  salidasCantidad: number;
+  salidasImporte: number;
+  finalCantidad: number;
+  finalPrecio: number;
+  finalImporte: number;
+  hasNegativeBalance: boolean;
+  saldoRecords: LubricanteSaldoInicialRecord[];
+  entradaRecords: LubricanteMovimientoRecord[];
+  salidaRecords: LubricanteMovimientoRecord[];
+}
 
 interface LubricantesViewProps {
   readOnly?: boolean;
@@ -99,6 +94,11 @@ interface LubricantesViewProps {
   ) => void;
 }
 
+function fmtCell(val: number, hideZero = false): string {
+  if (hideZero && Math.abs(val) < 0.0001) return '—';
+  return formatNumber(val);
+}
+
 export function LubricantesView({
   readOnly = false,
   currentUserLabel = 'Usuario EAAAM',
@@ -107,7 +107,7 @@ export function LubricantesView({
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
-  const [activeSection, setActiveSection] = useState<SectionTab>('todo');
+  const [showMovementsDetail, setShowMovementsDetail] = useState(false);
 
   const [allSaldos, setAllSaldos] = useState<LubricanteSaldoInicialRecord[]>([]);
   const [allMovimientos, setAllMovimientos] = useState<LubricanteMovimientoRecord[]>([]);
@@ -186,6 +186,121 @@ export function LubricantesView({
     [allSaldos, allMovimientos, selectedYear, selectedMonth]
   );
 
+  // Construir filas unificadas tipo hoja Modelo 5073 (Inicial + Entradas - Salidas = Final)
+  const matrixGroups = useMemo(() => {
+    const rowsByKey = new Map<string, MatrixRow>();
+
+    const ensureRow = (base: {
+      codigo: string;
+      descripcion: string;
+      categoria: LubricanteCategoria;
+      um: string;
+      ubicacion: string;
+      cuentaContable: string;
+    }): MatrixRow => {
+      const key = buildLubricanteLineKey(base.codigo, base.ubicacion);
+      const found = rowsByKey.get(key);
+      if (found) {
+        if (!found.descripcion && base.descripcion) found.descripcion = base.descripcion;
+        if (!found.cuentaContable && base.cuentaContable) found.cuentaContable = base.cuentaContable;
+        return found;
+      }
+      const created: MatrixRow = {
+        key,
+        codigo: base.codigo,
+        descripcion: base.descripcion,
+        categoria: base.categoria,
+        um: base.um || 'LTS',
+        ubicacion: base.ubicacion,
+        cuentaContable: base.cuentaContable,
+        inicialCantidad: 0,
+        inicialPrecio: 0,
+        inicialImporte: 0,
+        entradasCantidad: 0,
+        entradasImporte: 0,
+        salidasCantidad: 0,
+        salidasImporte: 0,
+        finalCantidad: 0,
+        finalPrecio: 0,
+        finalImporte: 0,
+        hasNegativeBalance: false,
+        saldoRecords: [],
+        entradaRecords: [],
+        salidaRecords: [],
+      };
+      rowsByKey.set(key, created);
+      return created;
+    };
+
+    for (const s of computed.saldosIniciales) {
+      const row = ensureRow(s);
+      row.saldoRecords.push(s);
+      row.inicialCantidad = round2Lub(row.inicialCantidad + s.cantidad);
+      row.inicialImporte = round2Lub(row.inicialImporte + s.importe);
+      if (s.precio > 0) row.inicialPrecio = s.precio;
+    }
+
+    for (const e of computed.entradas) {
+      const row = ensureRow(e);
+      row.entradaRecords.push(e);
+      row.entradasCantidad = round2Lub(row.entradasCantidad + e.cantidad);
+      row.entradasImporte = round2Lub(row.entradasImporte + e.importe);
+    }
+
+    for (const out of computed.salidas) {
+      const row = ensureRow(out);
+      row.salidaRecords.push(out);
+      row.salidasCantidad = round2Lub(row.salidasCantidad + out.cantidad);
+      row.salidasImporte = round2Lub(row.salidasImporte + out.importe);
+    }
+
+    const allRows = Array.from(rowsByKey.values()).map((row) => {
+      const finalCantidad = round2Lub(row.inicialCantidad + row.entradasCantidad - row.salidasCantidad);
+      const rawFinalImporte = round2Lub(row.inicialImporte + row.entradasImporte - row.salidasImporte);
+      const finalImporte =
+        Math.abs(finalCantidad) < 0.0001 && Math.abs(rawFinalImporte) < 0.05 ? 0 : rawFinalImporte;
+      const inicialPrecio =
+        row.inicialCantidad > 0
+          ? round4Lub(row.inicialImporte / row.inicialCantidad)
+          : row.inicialPrecio;
+      const finalPrecio =
+        finalCantidad > 0
+          ? round4Lub(Math.max(0, finalImporte) / finalCantidad)
+          : row.inicialPrecio;
+
+      return {
+        ...row,
+        inicialPrecio,
+        finalCantidad,
+        finalPrecio,
+        finalImporte,
+        hasNegativeBalance: finalCantidad < -0.0001 || finalImporte < -0.01,
+      };
+    });
+
+    return LUBRICANTE_CATEGORIAS.map((categoria) => {
+      const rows = allRows
+        .filter((r) => r.categoria === categoria)
+        .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
+      const subtotals = {
+        inicialCantidad: round2Lub(rows.reduce((acc, r) => acc + r.inicialCantidad, 0)),
+        inicialImporte: round2Lub(rows.reduce((acc, r) => acc + r.inicialImporte, 0)),
+        entradasCantidad: round2Lub(rows.reduce((acc, r) => acc + r.entradasCantidad, 0)),
+        entradasImporte: round2Lub(rows.reduce((acc, r) => acc + r.entradasImporte, 0)),
+        salidasCantidad: round2Lub(rows.reduce((acc, r) => acc + r.salidasCantidad, 0)),
+        salidasImporte: round2Lub(rows.reduce((acc, r) => acc + r.salidasImporte, 0)),
+        finalCantidad: round2Lub(rows.reduce((acc, r) => acc + r.finalCantidad, 0)),
+        finalImporte: round2Lub(rows.reduce((acc, r) => acc + r.finalImporte, 0)),
+      };
+      return {
+        codigo: CATEGORY_CODE_MAP[categoria],
+        categoria,
+        rows,
+        subtotals,
+      };
+    });
+  }, [computed]);
+
   const prevPeriod = useMemo(
     () => getPreviousPeriod(selectedYear, selectedMonth),
     [selectedYear, selectedMonth]
@@ -206,7 +321,6 @@ export function LubricantesView({
     [allConciliaciones, periodKey]
   );
 
-  // Estado local del formulario de conciliación (se guarda solo al pulsar "Guardar conciliación")
   const [concObservaciones, setConcObservaciones] = useState('');
   const [concFirmantes, setConcFirmantes] = useState<LubricanteFirmante[]>(() =>
     DEFAULT_LUBRICANTE_FIRMANTES.map((f) => ({ ...f }))
@@ -261,6 +375,14 @@ export function LubricantesView({
   const monthLabel = getMonthLabelEs(selectedMonth);
   const prevMonthLabel = getMonthLabelEs(prevPeriod.month);
 
+  const uniqueAccounts = useMemo(() => {
+    const set = new Set<string>();
+    computed.saldosFinales.forEach((r) => {
+      if (r.cuentaContable.trim()) set.add(r.cuentaContable.trim());
+    });
+    return Array.from(set).join(', ') || '184100';
+  }, [computed.saldosFinales]);
+
   const handleConfirmLoadSeed = async () => {
     if (readOnly) return;
     setSeeding(true);
@@ -309,10 +431,8 @@ export function LubricantesView({
       await upsertLubricanteMovimientoDb(record);
       setMovModal((prev) => ({ ...prev, open: false, record: null }));
       onNotify(
-        movModal.mode === 'edit'
-          ? `${record.tipo} actualizada`
-          : `${record.tipo} registrada`,
-        `${record.codigo} (${formatNumber(record.cantidad)} ${record.um} · ${formatMoney(record.importe)}) guardada.`,
+        movModal.mode === 'edit' ? `${record.tipo} actualizada` : `${record.tipo} registrada`,
+        `${record.codigo} (${formatNumber(record.cantidad)} ${record.um}) guardada.`,
         'success'
       );
     } catch (err) {
@@ -329,14 +449,10 @@ export function LubricantesView({
     try {
       if (deleteTarget.kind === 'saldo') {
         await deleteLubricanteSaldoInicialDb(deleteTarget.record.id);
-        onNotify('Renglón eliminado', 'Se actualizó el saldo inicial y el saldo final.', 'info');
+        onNotify('Renglón eliminado', 'Se actualizó el modelo mensual.', 'info');
       } else {
         await deleteLubricanteMovimientoDb(deleteTarget.record.id);
-        onNotify(
-          `${deleteTarget.record.tipo} eliminada`,
-          'El inventario final se recalculó automáticamente.',
-          'info'
-        );
+        onNotify(`${deleteTarget.record.tipo} eliminada`, 'El saldo final se recalculó.', 'info');
       }
       setDeleteTarget(null);
     } catch (err) {
@@ -375,7 +491,7 @@ export function LubricantesView({
       await upsertLubricanteSaldosBatchDb(payloads);
       onNotify(
         'Saldo inicial arrastrado',
-        `Se copiaron ${payloads.length} renglones desde el saldo final de ${prevMonthLabel} ${prevPeriod.year}.`,
+        `Se copiaron ${payloads.length} renglones desde ${prevMonthLabel} ${prevPeriod.year}.`,
         'success'
       );
     } catch (err) {
@@ -404,7 +520,7 @@ export function LubricantesView({
       });
       onNotify(
         'Conciliación guardada',
-        `Aprobaciones y notas de ${monthLabel} ${selectedYear} guardadas correctamente.`,
+        `Aprobaciones y notas de ${monthLabel} ${selectedYear} guardadas.`,
         'success'
       );
     } catch (err) {
@@ -418,19 +534,17 @@ export function LubricantesView({
     }
   };
 
-  const showInicial = activeSection === 'todo' || activeSection === 'inicial';
-  const showEntradas = activeSection === 'todo' || activeSection === 'entradas';
-  const showSalidas = activeSection === 'todo' || activeSection === 'salidas';
-  const showFinal = activeSection === 'todo' || activeSection === 'final';
+  const totalMovRecords =
+    computed.saldosIniciales.length + computed.entradas.length + computed.salidas.length;
 
   return (
     <div className="space-y-4">
-      {/* Barra superior de período y exportaciones */}
+      {/* Barra de período y acciones (mismo estilo que Modelo 5073-09) */}
       <div className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#0B4F8A]">
             <Calendar className="h-4 w-4" aria-hidden="true" />
-            <span>Gestión y Conciliación de Lubricantes</span>
+            <span>Período del modelo</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -472,14 +586,56 @@ export function LubricantesView({
 
         <div className="flex flex-wrap items-center gap-2">
           {!readOnly && (
-            <button
-              type="button"
-              onClick={() => setSeedConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-[#EAF3FC] px-3 py-1.5 text-xs font-medium text-[#0B4F8A] hover:bg-blue-100"
-            >
-              <Database className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cargar datos semilla</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setSaldoModal({ open: true, mode: 'create', record: null })}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+                <span>Saldo inicial</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setMovModal({
+                    open: true,
+                    mode: 'create',
+                    tipo: 'Entrada',
+                    defaultCategoria: 'ACEITE MOTOR',
+                    record: null,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Entrada</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setMovModal({
+                    open: true,
+                    mode: 'create',
+                    tipo: 'Salida',
+                    defaultCategoria: 'ACEITE MOTOR',
+                    record: null,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Salida</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSeedConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EAF3FC] px-3 py-2 text-xs font-medium text-[#0B4F8A] hover:bg-blue-100"
+              >
+                <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Datos semilla</span>
+              </button>
+            </>
           )}
 
           <button
@@ -492,15 +648,15 @@ export function LubricantesView({
                 conciliacion: savedConciliacion,
               });
               onNotify(
-                'Excel (CSV) exportado',
+                'CSV exportado',
                 `Se descargó la conciliación de lubricantes de ${monthLabel} ${selectedYear}.`,
                 'success'
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Exportar Excel</span>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <span>CSV</span>
           </button>
 
           <button
@@ -518,244 +674,644 @@ export function LubricantesView({
                 'success'
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Exportar PDF</span>
+            <span>PDF</span>
           </button>
 
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#084685]"
           >
-            <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Imprimir</span>
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Imprimir modelo</span>
           </button>
         </div>
       </div>
 
-      {/* Área imprimible */}
-      <div className="print-area space-y-4">
-        {/* Encabezado oficial (solo visible al imprimir) */}
-        <div className="hidden border-b border-slate-300 pb-2 print:block">
-          <p className="text-[11px] font-semibold text-slate-600">
-            Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
-          </p>
-          <h2 className="font-display text-lg font-bold text-slate-900">
-            Gestión y Conciliación de Lubricantes — {monthLabel} {selectedYear}
-          </h2>
+      {/* Avisos compactos */}
+      {canCarryFromPrev && !readOnly && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-[#EAF3FC]/80 px-4 py-2.5 text-xs text-[#0B4F8A]">
+          <span className="inline-flex items-center gap-2">
+            <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Este mes aún no tiene saldo inicial, pero <strong>{prevMonthLabel} {prevPeriod.year}</strong> cerró con existencias.
+          </span>
+          <button
+            type="button"
+            disabled={carryingPrev}
+            onClick={handleCarryFromPrev}
+            className="rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
+          >
+            {carryingPrev ? 'Copiando...' : `Traer saldo final de ${prevMonthLabel}`}
+          </button>
         </div>
+      )}
 
-        {/* KPIs Dashboard del mes */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <KpiCard
-            title="Saldo inicial"
-            value={formatMoney(computed.totales.inicialImporte)}
-            meta={`${formatNumber(computed.totales.inicialCantidad)} unid. · ${computed.saldosIniciales.length} renglón(es)`}
-            icon={Package}
-            compact
-          />
-          <KpiCard
-            title="Entradas (compras)"
-            value={formatMoney(computed.totales.entradasImporte)}
-            meta={`+${formatNumber(computed.totales.entradasCantidad)} unid. · ${computed.entradas.length} registro(s)`}
-            icon={ArrowDownCircle}
-            compact
-          />
-          <KpiCard
-            title="Salidas (consumo)"
-            value={formatMoney(computed.totales.salidasImporte)}
-            meta={`−${formatNumber(computed.totales.salidasCantidad)} unid. · ${computed.salidas.length} registro(s)`}
-            icon={ArrowUpCircle}
-            compact
-          />
-          <KpiCard
-            title="Saldo final"
-            value={formatMoney(computed.totales.finalImporte)}
-            meta={`${formatNumber(computed.totales.finalCantidad)} unid. · ${computed.saldosFinales.length} renglón(es)`}
-            icon={Scale}
-            compact
-          />
+      {computed.negativeCount > 0 && (
+        <div className="no-print flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+          <span>
+            Hay <strong>{computed.negativeCount}</strong> producto(s) con saldo final negativo en {monthLabel} {selectedYear}.
+          </span>
         </div>
+      )}
 
-        {/* Avisos inteligentes: arrastre mensual y saldos negativos */}
-        {canCarryFromPrev && !readOnly && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
-            <div className="flex items-center gap-2">
-              <Copy className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
-              <span>
-                Este mes aún no tiene saldo inicial registrado, pero{' '}
-                <strong>
-                  {prevMonthLabel} {prevPeriod.year}
-                </strong>{' '}
-                cerró con{' '}
-                <strong>
-                  {prevComputed.saldosFinales.filter((r) => r.finalCantidad > 0).length} producto(s)
-                </strong>{' '}
-                en existencia.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleCarryFromPrev}
-              disabled={carryingPrev}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4F8A] disabled:opacity-50"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{carryingPrev ? 'Copiando...' : 'Traer saldo final del mes anterior'}</span>
-            </button>
-          </div>
-        )}
+      {/* HOJA OFICIAL IMPRIMIBLE — FORMATO SIMILAR AL MODELO 5073-09 */}
+      <div className="print-area overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-xs print:rounded-none print:border-0 print:p-0 print:shadow-none">
+        <div className="workspace-scroll overflow-x-auto">
+          <div className="min-w-[1060px] border border-slate-900 bg-white text-slate-900 print:w-full print:min-w-0">
+            {/* Encabezado superior estilo ONEI / 5073 */}
+            <div className="grid grid-cols-12 border-b border-slate-900 text-[10px] leading-tight">
+              <div className="col-span-2 flex flex-col justify-center border-r border-slate-900 p-2">
+                <div className="font-display text-lg font-black tracking-wider text-slate-900">
+                  EAAAM
+                </div>
+                <p className="mt-0.5 text-[7.5px] font-bold uppercase tracking-tight text-slate-700">
+                  Aguas Mariel
+                </p>
+                <p className="text-[8px] font-semibold text-slate-600">República de Cuba</p>
+              </div>
 
-        {computed.negativeCount > 0 && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
-            <span>
-              Atención: hay <strong>{computed.negativeCount}</strong> producto(s) con saldo final negativo en{' '}
-              {monthLabel} {selectedYear}. Revisa las entradas o salidas antes de cerrar la conciliación.
-            </span>
-          </div>
-        )}
-
-        {/* Navegador de secciones */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {SECTION_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSection(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  activeSection === tab.id
-                    ? 'bg-[#EAF3FC] font-semibold text-[#0B4F8A]'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="hidden items-center gap-1.5 font-mono text-[11px] text-slate-500 sm:flex">
-            <span>Inicial</span>
-            <span>+</span>
-            <span className="text-emerald-700">Entradas</span>
-            <span>−</span>
-            <span className="text-amber-700">Salidas</span>
-            <span>=</span>
-            <span className="font-semibold text-slate-900">Final</span>
-          </div>
-        </div>
-
-        {loading && (
-          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-            Cargando inventario y conciliación de lubricantes...
-          </div>
-        )}
-
-        {/* ======================================================
-            1. SALDO INICIAL
-           ====================================================== */}
-        {!loading && showInicial && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-              <div>
-                <h2 className="font-display text-sm font-bold text-[#0B4F8A]">
-                  1. Saldo Inicial — {monthLabel} {selectedYear}
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  Existencias al inicio del mes por código, ubicación y cuenta contable
+              <div className="col-span-4 flex flex-col items-center justify-center border-r border-slate-900 p-2 text-center">
+                <p className="text-[10.5px] font-bold uppercase tracking-wide">
+                  Gestión y Conciliación de Lubricantes
+                </p>
+                <p className="mt-0.5 text-[8.5px] font-medium text-slate-600">
+                  Balance mensual: Saldo Final = Saldo Inicial + Entradas − Salidas
                 </p>
               </div>
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => setSaldoModal({ open: true, mode: 'create', record: null })}
-                  className="no-print inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4F8A]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Agregar saldo inicial</span>
-                </button>
-              )}
+
+              <div className="col-span-3 flex flex-col justify-center border-r border-slate-900 p-2 text-center">
+                <p className="text-[8.5px] font-bold uppercase">INFORME MENSUAL</p>
+                <div className="mt-1.5 flex items-end justify-center gap-3 text-[9px] font-bold">
+                  <div className="flex items-end gap-1">
+                    <span>MES:</span>
+                    <span className="min-w-[68px] border-b border-slate-800 px-1 text-center font-mono font-semibold text-[#0B4F8A] print:text-slate-900">
+                      {monthLabel.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex items-end gap-1">
+                    <span>AÑO:</span>
+                    <span className="min-w-[38px] border-b border-slate-800 px-1 text-center font-mono font-semibold text-[#0B4F8A] print:text-slate-900">
+                      {selectedYear}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-span-1 flex flex-col items-center justify-center border-r border-slate-900 p-1.5 text-center text-[8.5px]">
+                <p className="font-bold uppercase">U.M.:</p>
+                <p className="mt-0.5 font-medium">LTS / Kg</p>
+                <p className="font-medium">CUP ($)</p>
+              </div>
+
+              <div className="col-span-2 flex flex-col items-center justify-center p-2 text-center font-bold">
+                <p className="text-[10.5px]">ANEXO LUBRICANTES</p>
+                <p className="mt-0.5 text-[9px] font-semibold uppercase text-slate-700">
+                  PERIODICIDAD: MENSUAL
+                </p>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
+            {/* Franja Centro informante */}
+            <div className="grid grid-cols-12 border-b border-slate-900 bg-slate-50/70 text-[10px] print:bg-white">
+              <div className="col-span-8 flex items-center gap-2 border-r border-slate-900 px-2.5 py-1.5">
+                <span className="font-bold">Centro informante:</span>
+                <span className="font-bold tracking-wide">E.A.A. AGUAS MARIEL</span>
+              </div>
+              <div className="col-span-4 flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="font-bold">Cuenta contable:</span>
+                <span className="font-mono font-bold">{uniqueAccounts}</span>
+              </div>
+            </div>
+
+            {/* TABLA PRINCIPAL UNIFICADA TIPO 5073 */}
+            {loading ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                Cargando conciliación de lubricantes...
+              </div>
+            ) : (
+              <table className="w-full table-fixed border-collapse text-center text-[9.5px] leading-tight">
+                <colgroup>
+                  <col className="w-[8.5%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[4.2%]" />
+                  <col className="w-[6.3%]" />
+                  <col className="w-[5.5%]" />
+                  <col className="w-[5.2%]" />
+                  <col className="w-[6.2%]" />
+                  <col className="w-[7.2%]" />
+                  <col className="w-[5.2%]" />
+                  <col className="w-[6.8%]" />
+                  <col className="w-[5.2%]" />
+                  <col className="w-[6.8%]" />
+                  <col className="w-[5.2%]" />
+                  <col className="w-[6.2%]" />
+                  <col className="w-[7.5%]" />
+                </colgroup>
+
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Código</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Descripción</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Categoría</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">UM</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Ubicación</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Cantidad</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Precio ($)</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Importe ($)</th>
-                    <th className={`px-3 py-2.5 text-center align-middle ${!readOnly ? 'border-r border-slate-200' : ''}`}>
-                      Cuenta Contable
+                  <tr className="bg-slate-50 text-[8.5px] font-bold uppercase text-slate-900 print:bg-white">
+                    <th
+                      colSpan={5}
+                      className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle"
+                    >
+                      IDENTIFICACIÓN DEL PRODUCTO
                     </th>
-                    {!readOnly && (
-                      <th className="no-print px-2 py-2.5 text-center align-middle">Acciones</th>
-                    )}
+                    <th
+                      colSpan={3}
+                      className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle"
+                    >
+                      SALDO INICIAL
+                    </th>
+                    <th
+                      colSpan={2}
+                      className="border-r border-b border-slate-900 bg-emerald-50/70 px-1 py-1.5 text-center align-middle text-emerald-950 print:bg-white"
+                    >
+                      ENTRADAS (+)
+                    </th>
+                    <th
+                      colSpan={2}
+                      className="border-r border-b border-slate-900 bg-amber-50/70 px-1 py-1.5 text-center align-middle text-amber-950 print:bg-white"
+                    >
+                      SALIDAS (−)
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="border-b border-slate-900 bg-[#EAF3FC]/70 px-1 py-1.5 text-center align-middle text-[#0B4F8A] print:bg-white"
+                    >
+                      SALDO FINAL (=)
+                    </th>
+                  </tr>
+
+                  <tr className="bg-slate-50 text-[8.5px] font-semibold text-slate-900 print:bg-white">
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Código</th>
+                    <th className="border-r border-b border-slate-900 px-1.5 py-1.5 text-center align-middle">Descripción</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">U.M.</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Ubicación</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cuenta</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cant.</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Precio</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Importe</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cant.</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Importe</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cant.</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Importe</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cant.</th>
+                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Precio</th>
+                    <th className="border-b border-slate-900 px-1 py-1.5 text-center align-middle">Importe</th>
+                  </tr>
+
+                  {/* Fila de numeración de columnas (estilo oficial 5073) */}
+                  <tr className="bg-slate-100 font-mono text-[8px] font-bold text-slate-700 print:bg-white">
+                    {Array.from({ length: 15 }, (_, idx) => (
+                      <th
+                        key={idx + 1}
+                        className={`${idx < 14 ? 'border-r' : ''} border-b border-slate-900 px-1 py-0.5 text-center align-middle`}
+                      >
+                        {idx === 0 ? 'A' : idx === 1 ? 'B' : idx === 2 ? 'C' : idx === 3 ? 'D' : idx === 4 ? 'E' : idx - 4}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {computed.saldosIniciales.length === 0 ? (
-                    <tr>
+
+                <tbody>
+                  {matrixGroups.map((group) => (
+                    <tr key={`grp-hdr-${group.codigo}`} className="bg-slate-100/90 font-bold text-slate-900 print:bg-slate-100">
+                      <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono">
+                        {group.codigo}
+                      </td>
                       <td
-                        colSpan={readOnly ? 9 : 10}
-                        className="px-4 py-6 text-center align-middle text-xs text-slate-500"
+                        colSpan={14}
+                        className="border-b border-slate-900 px-2 py-1 text-left align-middle text-[9px] uppercase tracking-wide"
                       >
-                        No hay renglones de saldo inicial registrados en {monthLabel} {selectedYear}.
+                        {group.categoria}
                       </td>
                     </tr>
-                  ) : (
-                    computed.saldosIniciales.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-semibold text-slate-900">
+                  )).map((headerRow, idx) => {
+                    const group = matrixGroups[idx];
+                    return [
+                      headerRow,
+                      ...(group.rows.length === 0
+                        ? [
+                            <tr key={`empty-${group.codigo}`} className="text-slate-400 italic">
+                              <td
+                                colSpan={15}
+                                className="border-b border-slate-300 px-2 py-1.5 text-center align-middle text-[9px]"
+                              >
+                                Sin existencias ni movimientos de {group.categoria} en {monthLabel} {selectedYear}
+                              </td>
+                            </tr>,
+                          ]
+                        : group.rows.map((r) => (
+                            <tr
+                              key={r.key}
+                              className={
+                                r.hasNegativeBalance
+                                  ? 'bg-red-50/70 text-red-900'
+                                  : 'hover:bg-slate-50/80'
+                              }
+                            >
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono font-semibold text-slate-900">
+                                {r.codigo}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1.5 py-1.5 text-center align-middle font-medium text-slate-800">
+                                {r.descripcion}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle text-slate-700">
+                                {r.um}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle text-slate-600">
+                                {r.ubicacion || '—'}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono text-slate-700">
+                                {r.cuentaContable || '—'}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-800">
+                                {fmtCell(r.inicialCantidad)}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
+                                {fmtCell(r.inicialPrecio, true)}
+                              </td>
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-medium text-slate-900">
+                                {fmtCell(r.inicialImporte)}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-emerald-700">
+                                {fmtCell(r.entradasCantidad, true)}
+                              </td>
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-emerald-800">
+                                {fmtCell(r.entradasImporte, true)}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-amber-700">
+                                {fmtCell(r.salidasCantidad, true)}
+                              </td>
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-amber-800">
+                                {fmtCell(r.salidasImporte, true)}
+                              </td>
+                              <td
+                                className={`border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
+                                  r.hasNegativeBalance ? 'text-red-700' : 'text-[#0B4F8A] print:text-slate-900'
+                                }`}
+                              >
+                                {fmtCell(r.finalCantidad)}
+                              </td>
+                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
+                                {fmtCell(r.finalPrecio, true)}
+                              </td>
+                              <td
+                                className={`border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
+                                  r.hasNegativeBalance ? 'text-red-700' : 'text-slate-900'
+                                }`}
+                              >
+                                {fmtCell(r.finalImporte)}
+                              </td>
+                            </tr>
+                          ))),
+                      <tr
+                        key={`sub-${group.codigo}`}
+                        className="bg-slate-50 font-semibold text-slate-800 print:bg-white"
+                      >
+                        <td
+                          colSpan={5}
+                          className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle text-[8.5px] uppercase"
+                        >
+                          Subtotal {group.codigo} — {group.categoria}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums">
+                          {fmtCell(group.subtotals.inicialCantidad)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle text-slate-400">
+                          —
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums">
+                          {fmtCell(group.subtotals.inicialImporte)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums text-emerald-700">
+                          {fmtCell(group.subtotals.entradasCantidad)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums text-emerald-800">
+                          {fmtCell(group.subtotals.entradasImporte)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums text-amber-700">
+                          {fmtCell(group.subtotals.salidasCantidad)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums text-amber-800">
+                          {fmtCell(group.subtotals.salidasImporte)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums text-[#0B4F8A] print:text-slate-900">
+                          {fmtCell(group.subtotals.finalCantidad)}
+                        </td>
+                        <td className="border-r border-b border-slate-900 px-1 py-1 text-center align-middle text-slate-400">
+                          —
+                        </td>
+                        <td className="border-b border-slate-900 px-1 py-1 text-center align-middle font-mono tabular-nums">
+                          {fmtCell(group.subtotals.finalImporte)}
+                        </td>
+                      </tr>,
+                    ];
+                  })}
+                </tbody>
+
+                <tfoot>
+                  <tr className="bg-slate-200/80 font-bold text-slate-900 print:bg-slate-100">
+                    <td
+                      colSpan={5}
+                      className="border-r border-b border-slate-900 px-2 py-2 text-center align-middle text-[9.5px] uppercase"
+                    >
+                      SUMA DE CONTROL (TOTAL GENERAL)
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums">
+                      {fmtCell(computed.totales.inicialCantidad)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle text-slate-500">
+                      —
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums">
+                      {fmtCell(computed.totales.inicialImporte)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums text-emerald-800">
+                      {fmtCell(computed.totales.entradasCantidad)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums text-emerald-900">
+                      {fmtCell(computed.totales.entradasImporte)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums text-amber-800">
+                      {fmtCell(computed.totales.salidasCantidad)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums text-amber-900">
+                      {fmtCell(computed.totales.salidasImporte)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums text-[#0B4F8A] print:text-slate-900">
+                      {fmtCell(computed.totales.finalCantidad)}
+                    </td>
+                    <td className="border-r border-b border-slate-900 px-1 py-2 text-center align-middle text-slate-500">
+                      —
+                    </td>
+                    <td className="border-b border-slate-900 px-1 py-2 text-center align-middle font-mono tabular-nums">
+                      {fmtCell(computed.totales.finalImporte)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            )}
+
+            {/* RESUMEN COMPACTO POR CATEGORÍA (FILAS 200 / 220 / 235 / TOTAL) */}
+            <div className="border-b border-slate-900 p-2.5">
+              <p className="mb-1.5 text-[9px] font-bold uppercase tracking-wide text-slate-800">
+                Resumen de control físico por categoría (referencia Modelo 5073-09)
+              </p>
+              <table className="w-full border-collapse border border-slate-900 text-center text-[9px]">
+                <thead>
+                  <tr className="bg-slate-50 font-bold text-slate-900 print:bg-white">
+                    <th className="w-[10%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">FILA</th>
+                    <th className="w-[24%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">CATEGORÍA</th>
+                    <th className="w-[13%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">Saldo Inicial</th>
+                    <th className="w-[13%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">Entradas</th>
+                    <th className="w-[13%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">Resumen (Disp.)</th>
+                    <th className="w-[13%] border-r border-b border-slate-900 px-2 py-1 text-center align-middle">Consumo (Salidas)</th>
+                    <th className="w-[14%] border-b border-slate-900 px-2 py-1 text-center align-middle">Saldo Final</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {computed.resumenMensualCategorias.map((row) => {
+                    const isTotal = row.categoria === 'TOTAL';
+                    return (
+                      <tr
+                        key={row.codigo}
+                        className={isTotal ? 'bg-slate-100 font-bold text-slate-900' : ''}
+                      >
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle font-mono font-semibold">
                           {row.codigo}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
-                          {row.descripcion}
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle">
+                          {row.categoria}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-2 text-center align-middle">
-                          <span
-                            className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${CATEGORY_STYLES[row.categoria].badge}`}
-                          >
-                            {row.categoria}
-                          </span>
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle font-mono tabular-nums">
+                          {fmtCell(row.saldoInicial)}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-2 text-center align-middle font-medium text-slate-700">
-                          {row.um}
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle font-mono tabular-nums text-emerald-700 print:text-slate-900">
+                          {fmtCell(row.entradas)}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-600">
-                          {row.ubicacion || '—'}
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle font-mono tabular-nums font-semibold text-[#0B4F8A] print:text-slate-900">
+                          {fmtCell(row.disponible)}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-slate-800">
-                          {formatNumber(row.cantidad)}
+                        <td className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle font-mono tabular-nums text-amber-700 print:text-slate-900">
+                          {fmtCell(row.consumo)}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-slate-600">
-                          {formatNumber(row.precio)}
+                        <td className="border-b border-slate-900 px-2 py-1 text-center align-middle font-mono font-bold tabular-nums">
+                          {fmtCell(row.saldoFinal)}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
-                          {formatNumber(row.importe)}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-center align-middle font-mono text-slate-700 ${
-                            !readOnly ? 'border-r border-slate-100' : ''
-                          }`}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bloque inferior de certificación y firmas (idéntico al espíritu de 5073) */}
+            <div className="p-2.5 text-[9px]">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-slate-700">
+                  Certificamos que los saldos y consumos reflejados corresponden a los registros primarios de lubricantes del período.
+                </p>
+                {!readOnly && (
+                  <div className="no-print flex items-center gap-2">
+                    {concFirmantes.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConcFirmantes((prev) => [...prev, { cargo: '', nombre: '' }])
+                        }
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        + Firma
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingConc}
+                      onClick={handleSaveConciliacion}
+                      className="inline-flex items-center gap-1 rounded bg-[#0B5CAD] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
+                    >
+                      <Save className="h-3 w-3" aria-hidden="true" />
+                      <span>{savingConc ? 'Guardando...' : 'Guardar firmas'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="mb-3">
+                {readOnly ? (
+                  concObservaciones ? (
+                    <p className="text-[9px] text-slate-600">
+                      <strong>Observaciones:</strong> {concObservaciones}
+                    </p>
+                  ) : null
+                ) : (
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={concObservaciones}
+                    onChange={(e) => setConcObservaciones(e.target.value)}
+                    placeholder="Observaciones de conciliación (opcional)..."
+                    className="w-full border-b border-dashed border-slate-300 bg-transparent px-1 py-1 text-[9.5px] text-slate-800 focus:border-[#0B5CAD] focus:outline-none print:border-0"
+                  />
+                )}
+              </div>
+
+              <div
+                className={`grid gap-4 pt-2 ${
+                  concFirmantes.length === 1
+                    ? 'grid-cols-1'
+                    : concFirmantes.length === 3
+                      ? 'grid-cols-3'
+                      : 'grid-cols-2'
+                }`}
+              >
+                {concFirmantes.map((f, idx) => (
+                  <div key={idx} className="text-center">
+                    <div className="flex items-center justify-center gap-1">
+                      {readOnly ? (
+                        <span className="text-[9.5px] font-bold text-slate-900">
+                          {f.nombre || '_________________________'}
+                        </span>
+                      ) : (
+                        <input
+                          type="text"
+                          maxLength={150}
+                          value={f.nombre}
+                          onChange={(e) =>
+                            setConcFirmantes((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, nombre: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Nombre y apellidos"
+                          className="w-full max-w-[240px] border-b border-slate-400 bg-transparent px-1 py-0.5 text-center text-[9.5px] font-semibold text-slate-900 focus:border-[#0B5CAD] focus:outline-none"
+                        />
+                      )}
+                      {!readOnly && concFirmantes.length > 1 && (
+                        <button
+                          type="button"
+                          title="Quitar firmante"
+                          onClick={() =>
+                            setConcFirmantes((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="no-print rounded p-0.5 text-slate-400 hover:text-red-600"
                         >
-                          {row.cuentaContable || '—'}
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-0.5">
+                      {readOnly ? (
+                        <span className="text-[8.5px] text-slate-600">{f.cargo || 'Cargo'}</span>
+                      ) : (
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={f.cargo}
+                          onChange={(e) =>
+                            setConcFirmantes((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, cargo: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Cargo de aprobación"
+                          className="w-full max-w-[240px] bg-transparent px-1 text-center text-[8.5px] text-slate-600 focus:text-slate-900 focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* PANEL PLEGABLE PARA EDITAR O ELIMINAR REGISTROS INDIVIDUALES */}
+      <div className="no-print overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => setShowMovementsDetail((prev) => !prev)}
+          className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <span>
+            Ver / editar registros individuales de {monthLabel} {selectedYear} ({totalMovRecords})
+          </span>
+          {showMovementsDetail ? (
+            <ChevronUp className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          )}
+        </button>
+
+        {showMovementsDetail && (
+          <div className="border-t border-slate-200 p-3">
+            {totalMovRecords === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-500">
+                No hay registros individuales en este período.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-center text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Tipo</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Fecha / Doc.</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Código</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Descripción</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Categoría</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Cantidad</th>
+                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Precio</th>
+                      <th className={`px-2.5 py-2 text-center align-middle ${!readOnly ? 'border-r border-slate-200' : ''}`}>
+                        Importe ($)
+                      </th>
+                      {!readOnly && (
+                        <th className="px-2 py-2 text-center align-middle">Acciones</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {computed.saldosIniciales.map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50">
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-semibold text-[#0B4F8A]">
+                          Saldo Inicial
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-500">
+                          Inicio {String(s.month).padStart(2, '0')}/{s.year}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                          {s.codigo}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                          {s.descripcion}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-600">
+                          {s.categoria}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          {formatNumber(s.cantidad)} {s.um}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          {formatNumber(s.precio)}
+                        </td>
+                        <td className={`px-2 py-1.5 font-mono font-semibold tabular-nums ${!readOnly ? 'border-r border-slate-100' : ''}`}>
+                          {formatNumber(s.importe)}
                         </td>
                         {!readOnly && (
-                          <td className="no-print px-2 py-2 text-center align-middle">
-                            <div className="inline-flex items-center justify-center gap-1">
+                          <td className="px-2 py-1.5">
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
                                 title="Editar"
                                 onClick={() =>
-                                  setSaldoModal({ open: true, mode: 'edit', record: row })
+                                  setSaldoModal({ open: true, mode: 'edit', record: s })
                                 }
                                 className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0B5CAD]"
                               >
@@ -764,7 +1320,7 @@ export function LubricantesView({
                               <button
                                 type="button"
                                 title="Eliminar"
-                                onClick={() => setDeleteTarget({ kind: 'saldo', record: row })}
+                                onClick={() => setDeleteTarget({ kind: 'saldo', record: s })}
                                 className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -773,145 +1329,42 @@ export function LubricantesView({
                           </td>
                         )}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
-                    <td
-                      colSpan={5}
-                      className="border-r border-slate-200 px-3 py-2.5 text-center align-middle text-[11px]"
-                    >
-                      TOTAL SALDO INICIAL
-                    </td>
-                    <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums">
-                      {formatNumber(computed.totales.inicialCantidad)}
-                    </td>
-                    <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle text-slate-400">
-                      —
-                    </td>
-                    <td className="border-r border-slate-200 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-[#0B4F8A]">
-                      {formatMoney(computed.totales.inicialImporte)}
-                    </td>
-                    <td colSpan={readOnly ? 1 : 2} className="px-3 py-2.5 text-center align-middle text-slate-400">
-                      —
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </section>
-        )}
+                    ))}
 
-        {/* ======================================================
-            2. ENTRADAS (COMPRAS)
-           ====================================================== */}
-        {!loading && showEntradas && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-emerald-50/70 px-4 py-3">
-              <div>
-                <h2 className="font-display text-sm font-bold text-emerald-900">
-                  2. Entradas (Compras) — {monthLabel} {selectedYear}
-                </h2>
-                <p className="text-[11px] text-emerald-800/80">
-                  Ingresos de stock registrados en el período con número de factura o recepción
-                </p>
-              </div>
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMovModal({
-                      open: true,
-                      mode: 'create',
-                      tipo: 'Entrada',
-                      defaultCategoria: 'ACEITE MOTOR',
-                      record: null,
-                    })
-                  }
-                  className="no-print inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Registrar entrada</span>
-                </button>
-              )}
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Fecha</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Doc. / Factura</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Código</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Descripción</th>
-                    <th className="border-r border-slate-200 px-2 py-2.5 text-center align-middle">UM</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Ubicación</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Cantidad</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Precio ($)</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Importe ($)</th>
-                    <th className="border-r border-slate-200 px-2.5 py-2.5 text-center align-middle">Cuenta</th>
-                    <th className={`px-2.5 py-2.5 text-center align-middle ${!readOnly ? 'border-r border-slate-200' : ''}`}>
-                      Proveedor
-                    </th>
-                    {!readOnly && (
-                      <th className="no-print px-2 py-2.5 text-center align-middle">Acciones</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {computed.entradas.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={readOnly ? 11 : 12}
-                        className="px-4 py-6 text-center align-middle text-xs text-slate-500"
-                      >
-                        Sin entradas registradas en {monthLabel} {selectedYear}.
-                      </td>
-                    </tr>
-                  ) : (
-                    computed.entradas.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono text-slate-700 whitespace-nowrap">
-                          {row.fecha}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-medium text-slate-800">
-                          {row.documento || '—'}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold text-slate-900">
-                          {row.codigo}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
-                          {row.descripcion}
-                        </td>
-                        <td className="border-r border-slate-100 px-2 py-2 text-center align-middle font-medium text-slate-700">
-                          {row.um}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle text-slate-600">
-                          {row.ubicacion || '—'}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold tabular-nums text-emerald-700">
-                          +{formatNumber(row.cantidad)}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono tabular-nums text-slate-600">
-                          {formatNumber(row.precio)}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold tabular-nums text-emerald-800">
-                          {formatNumber(row.importe)}
-                        </td>
-                        <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono text-slate-700">
-                          {row.cuentaContable || '—'}
-                        </td>
+                    {[...computed.entradas, ...computed.salidas].map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50">
                         <td
-                          className={`px-2.5 py-2 text-center align-middle text-slate-600 ${
-                            !readOnly ? 'border-r border-slate-100' : ''
+                          className={`border-r border-slate-100 px-2 py-1.5 font-semibold ${
+                            m.tipo === 'Entrada' ? 'text-emerald-700' : 'text-amber-700'
                           }`}
                         >
-                          {row.contraparte || '—'}
+                          {m.tipo}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono text-slate-600">
+                          {m.fecha} {m.documento ? `· ${m.documento}` : ''}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                          {m.codigo}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                          {m.descripcion}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-600">
+                          {m.categoria}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          {m.tipo === 'Entrada' ? '+' : '−'}
+                          {formatNumber(m.cantidad)} {m.um}
+                        </td>
+                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          {formatNumber(m.precio)}
+                        </td>
+                        <td className={`px-2 py-1.5 font-mono font-semibold tabular-nums ${!readOnly ? 'border-r border-slate-100' : ''}`}>
+                          {formatNumber(m.importe)}
                         </td>
                         {!readOnly && (
-                          <td className="no-print px-2 py-2 text-center align-middle">
-                            <div className="inline-flex items-center justify-center gap-1">
+                          <td className="px-2 py-1.5">
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
                                 title="Editar"
@@ -919,19 +1372,19 @@ export function LubricantesView({
                                   setMovModal({
                                     open: true,
                                     mode: 'edit',
-                                    tipo: 'Entrada',
-                                    defaultCategoria: row.categoria,
-                                    record: row,
+                                    tipo: m.tipo,
+                                    defaultCategoria: m.categoria,
+                                    record: m,
                                   })
                                 }
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-emerald-700"
+                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0B5CAD]"
                               >
                                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
                                 title="Eliminar"
-                                onClick={() => setDeleteTarget({ kind: 'mov', record: row })}
+                                onClick={() => setDeleteTarget({ kind: 'mov', record: m })}
                                 className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -940,570 +1393,12 @@ export function LubricantesView({
                           </td>
                         )}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-emerald-200 bg-emerald-50/60 font-bold text-emerald-950">
-                    <td
-                      colSpan={6}
-                      className="border-r border-emerald-200 px-3 py-2.5 text-center align-middle text-[11px]"
-                    >
-                      TOTAL ENTRADAS DEL MES
-                    </td>
-                    <td className="border-r border-emerald-200 px-2.5 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-800">
-                      +{formatNumber(computed.totales.entradasCantidad)}
-                    </td>
-                    <td className="border-r border-emerald-200 px-2.5 py-2.5 text-center align-middle text-slate-400">
-                      —
-                    </td>
-                    <td className="border-r border-emerald-200 px-2.5 py-2.5 text-center align-middle font-mono tabular-nums text-emerald-800">
-                      {formatMoney(computed.totales.entradasImporte)}
-                    </td>
-                    <td colSpan={readOnly ? 2 : 3} className="px-3 py-2.5 text-center align-middle text-slate-400">
-                      —
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* ======================================================
-            3. SALIDAS (CONSUMO) AGRUPADAS POR CATEGORÍA
-           ====================================================== */}
-        {!loading && showSalidas && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-amber-50/70 px-4 py-3">
-              <div>
-                <h2 className="font-display text-sm font-bold text-amber-900">
-                  3. Salidas (Consumo) por Categoría — {monthLabel} {selectedYear}
-                </h2>
-                <p className="text-[11px] text-amber-800/80">
-                  Agrupadas en GRASAS, ACEITE MOTOR y ACEITE CAJA con subtotales automáticos
-                </p>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMovModal({
-                      open: true,
-                      mode: 'create',
-                      tipo: 'Salida',
-                      defaultCategoria: 'ACEITE MOTOR',
-                      record: null,
-                    })
-                  }
-                  className="no-print inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Registrar salida</span>
-                </button>
-              )}
-            </div>
-
-            <div className="divide-y divide-slate-200">
-              {computed.salidasPorCategoria.map((group) => {
-                const st = CATEGORY_STYLES[group.categoria];
-                return (
-                  <div key={group.categoria}>
-                    <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2 ${st.headerBg}`}>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-xs font-bold tracking-wide ${st.headerText}`}>
-                          {group.categoria}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-600">
-                          ({group.movimientos.length} {group.movimientos.length === 1 ? 'salida' : 'salidas'})
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-800">
-                          Subtotal: {formatNumber(group.totalCantidad)} unid. ·{' '}
-                          {formatMoney(group.totalImporte)}
-                        </span>
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMovModal({
-                                open: true,
-                                mode: 'create',
-                                tipo: 'Salida',
-                                defaultCategoria: group.categoria,
-                                record: null,
-                              })
-                            }
-                            className="no-print inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            <Plus className="h-3 w-3" aria-hidden="true" />
-                            <span>Agregar</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {group.movimientos.length > 0 && (
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-center text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 bg-slate-50/60 text-[11px] font-semibold text-slate-600">
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Fecha</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Vale / Doc.</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Código</th>
-                              <th className="border-r border-slate-200 px-3 py-2 text-center align-middle">Descripción</th>
-                              <th className="border-r border-slate-200 px-2 py-2 text-center align-middle">UM</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Ubicación</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Cantidad</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Precio ($)</th>
-                              <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Importe ($)</th>
-                              <th className={`px-2.5 py-2 text-center align-middle ${!readOnly ? 'border-r border-slate-200' : ''}`}>
-                                Destino / Equipo
-                              </th>
-                              {!readOnly && (
-                                <th className="no-print px-2 py-2 text-center align-middle">Acciones</th>
-                              )}
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {group.movimientos.map((row) => (
-                              <tr key={row.id} className="hover:bg-slate-50">
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono text-slate-700 whitespace-nowrap">
-                                  {row.fecha}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-medium text-slate-800">
-                                  {row.documento || '—'}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold text-slate-900">
-                                  {row.codigo}
-                                </td>
-                                <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
-                                  {row.descripcion}
-                                </td>
-                                <td className="border-r border-slate-100 px-2 py-2 text-center align-middle font-medium text-slate-700">
-                                  {row.um}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle text-slate-600">
-                                  {row.ubicacion || '—'}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold tabular-nums text-amber-700">
-                                  −{formatNumber(row.cantidad)}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono tabular-nums text-slate-600">
-                                  {formatNumber(row.precio)}
-                                </td>
-                                <td className="border-r border-slate-100 px-2.5 py-2 text-center align-middle font-mono font-semibold tabular-nums text-amber-800">
-                                  {formatNumber(row.importe)}
-                                </td>
-                                <td
-                                  className={`px-2.5 py-2 text-center align-middle text-slate-600 ${
-                                    !readOnly ? 'border-r border-slate-100' : ''
-                                  }`}
-                                >
-                                  {row.contraparte || '—'}
-                                </td>
-                                {!readOnly && (
-                                  <td className="no-print px-2 py-2 text-center align-middle">
-                                    <div className="inline-flex items-center justify-center gap-1">
-                                      <button
-                                        type="button"
-                                        title="Editar"
-                                        onClick={() =>
-                                          setMovModal({
-                                            open: true,
-                                            mode: 'edit',
-                                            tipo: 'Salida',
-                                            defaultCategoria: row.categoria,
-                                            record: row,
-                                          })
-                                        }
-                                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-amber-700"
-                                      >
-                                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        title="Eliminar"
-                                        onClick={() => setDeleteTarget({ kind: 'mov', record: row })}
-                                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                      </button>
-                                    </div>
-                                  </td>
-                                )}
-                              </tr>
-                            ))}
-                          </tbody>
-                          <tfoot>
-                            <tr className={`border-t border-slate-200 font-semibold text-slate-800 ${st.subtotalBg}`}>
-                              <td colSpan={6} className="border-r border-slate-200 px-3 py-2 text-center align-middle text-[11px]">
-                                SUBTOTAL {group.categoria}
-                              </td>
-                              <td className="border-r border-slate-200 px-2.5 py-2 text-center align-middle font-mono tabular-nums">
-                                −{formatNumber(group.totalCantidad)}
-                              </td>
-                              <td className="border-r border-slate-200 px-2.5 py-2 text-center align-middle text-slate-400">
-                                —
-                              </td>
-                              <td className="border-r border-slate-200 px-2.5 py-2 text-center align-middle font-mono tabular-nums">
-                                {formatMoney(group.totalImporte)}
-                              </td>
-                              <td colSpan={readOnly ? 1 : 2} className="px-3 py-2 text-center align-middle text-slate-400">
-                                —
-                              </td>
-                            </tr>
-                          </tfoot>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Total general de salidas */}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-100/70 px-4 py-2.5 text-xs font-bold text-amber-950">
-                <span>TOTAL GENERAL DE SALIDAS DEL MES</span>
-                <span className="font-mono tabular-nums">
-                  −{formatNumber(computed.totales.salidasCantidad)} unid. ·{' '}
-                  {formatMoney(computed.totales.salidasImporte)}
-                </span>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ======================================================
-            4. SALDO FINAL (CÁLCULO AUTOMÁTICO EN TIEMPO REAL)
-           ====================================================== */}
-        {!loading && showFinal && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white">
-              <div>
-                <h2 className="font-display text-sm font-bold">
-                  4. Saldo Final — {monthLabel} {selectedYear}
-                </h2>
-                <p className="text-[11px] text-slate-300">
-                  Cálculo automático en tiempo real: Saldo Inicial + Entradas − Salidas
-                </p>
-              </div>
-              <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium">
-                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{computed.saldosFinales.length} renglón(es)</span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Código</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Descripción</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">UM</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Ubicación</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Cantidad</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Precio ($)</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Importe ($)</th>
-                    <th className="px-3 py-2.5 text-center align-middle">Cuenta Contable</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {computed.saldosFinales.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-4 py-6 text-center align-middle text-xs text-slate-500">
-                        Sin datos para calcular el saldo final en {monthLabel} {selectedYear}.
-                      </td>
-                    </tr>
-                  ) : (
-                    computed.saldosFinales.map((row) => (
-                      <tr
-                        key={row.key}
-                        title={`Cálculo: Inicial ${formatNumber(row.inicialCantidad)} + Entradas ${formatNumber(row.entradasCantidad)} − Salidas ${formatNumber(row.salidasCantidad)} = ${formatNumber(row.finalCantidad)} ${row.um}`}
-                        className={row.hasNegativeBalance ? 'bg-red-50/70' : 'hover:bg-slate-50'}
-                      >
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-semibold text-slate-900">
-                          {row.codigo}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
-                          {row.descripcion}
-                        </td>
-                        <td className="border-r border-slate-100 px-2 py-2 text-center align-middle font-medium text-slate-700">
-                          {row.um}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-600">
-                          {row.ubicacion || '—'}
-                        </td>
-                        <td
-                          className={`border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-bold tabular-nums ${
-                            row.hasNegativeBalance ? 'text-red-700' : 'text-slate-900'
-                          }`}
-                        >
-                          {formatNumber(row.finalCantidad)}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-slate-600">
-                          {formatNumber(row.finalPrecio)}
-                        </td>
-                        <td
-                          className={`border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-bold tabular-nums ${
-                            row.hasNegativeBalance ? 'text-red-700' : 'text-slate-900'
-                          }`}
-                        >
-                          {formatNumber(row.finalImporte)}
-                        </td>
-                        <td className="px-3 py-2 text-center align-middle font-mono text-slate-700">
-                          {row.cuentaContable || '—'}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-slate-300 bg-slate-100 font-bold text-slate-900">
-                    <td colSpan={4} className="border-r border-slate-300 px-3 py-2.5 text-center align-middle text-[11px]">
-                      TOTAL SALDO FINAL
-                    </td>
-                    <td className="border-r border-slate-300 px-3 py-2.5 text-center align-middle font-mono tabular-nums">
-                      {formatNumber(computed.totales.finalCantidad)}
-                    </td>
-                    <td className="border-r border-slate-300 px-3 py-2.5 text-center align-middle text-slate-400">
-                      —
-                    </td>
-                    <td className="border-r border-slate-300 px-3 py-2.5 text-center align-middle font-mono tabular-nums text-[#0B4F8A]">
-                      {formatMoney(computed.totales.finalImporte)}
-                    </td>
-                    <td className="px-3 py-2.5 text-center align-middle text-slate-400">—</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* ======================================================
-            RESUMEN MENSUAL POR CATEGORÍA (200 / 220 / 235 / TOTAL)
-           ====================================================== */}
-        {!loading && (activeSection === 'todo' || activeSection === 'final') && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 bg-[#EAF3FC] px-4 py-3">
-              <h2 className="font-display text-sm font-bold text-[#0B4F8A]">
-                Resumen Mensual por Categoría — {monthLabel} {selectedYear}
-              </h2>
-              <p className="text-[11px] text-slate-600">
-                Consolidado por código de producto (200 GRASAS · 220 ACEITE MOTOR · 235 ACEITE CAJA)
-              </p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Código</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Categoría</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Saldo Inicial</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Entradas</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Resumen (Disponible)</th>
-                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Consumo (Salidas)</th>
-                    <th className="px-3 py-2.5 text-center align-middle">Saldo Final</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {computed.resumenMensualCategorias.map((row) => {
-                    const isTotal = row.categoria === 'TOTAL';
-                    return (
-                      <tr
-                        key={row.codigo}
-                        className={isTotal ? 'border-t-2 border-slate-300 bg-slate-100 font-bold text-slate-900' : 'hover:bg-slate-50'}
-                      >
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-semibold text-slate-900">
-                          {row.codigo}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
-                          {row.categoria}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-slate-700">
-                          {formatNumber(row.saldoInicial)}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-emerald-700">
-                          {formatNumber(row.entradas)}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-[#0B4F8A]">
-                          {formatNumber(row.disponible)}
-                        </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-amber-700">
-                          {formatNumber(row.consumo)}
-                        </td>
-                        <td className="px-3 py-2 text-center align-middle font-mono font-bold tabular-nums text-slate-900">
-                          {formatNumber(row.saldoFinal)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* ======================================================
-            5. SECCIÓN DE CONCILIACIÓN Y APROBACIONES
-           ====================================================== */}
-        {!loading && (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-[#0B4F8A]" aria-hidden="true" />
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900">
-                    5. Conciliación y Aprobaciones — {monthLabel} {selectedYear}
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Nombres, cargos de aprobación y observaciones de cierre mensual
-                  </p>
-                </div>
-              </div>
-              {!readOnly && (
-                <div className="no-print flex items-center gap-2">
-                  {concFirmantes.length < 6 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConcFirmantes((prev) => [...prev, { cargo: '', nombre: '' }])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Agregar firma</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveConciliacion}
-                    disabled={savingConc}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4F8A] disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{savingConc ? 'Guardando...' : 'Guardar conciliación'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-4 p-4">
-              <div>
-                <label
-                  htmlFor="lub-conc-obs"
-                  className="mb-1 block text-xs font-medium text-slate-700"
-                >
-                  Observaciones de conciliación
-                </label>
-                {readOnly ? (
-                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                    {concObservaciones || 'Sin observaciones registradas.'}
-                  </p>
-                ) : (
-                  <textarea
-                    id="lub-conc-obs"
-                    rows={2}
-                    maxLength={500}
-                    value={concObservaciones}
-                    onChange={(e) => setConcObservaciones(e.target.value)}
-                    placeholder="Notas de cuadre contable, diferencias aclaradas o referencias de acta..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none print:border-0 print:bg-transparent print:px-0"
-                  />
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {concFirmantes.map((firmante, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 print:border-slate-300 print:bg-white"
-                  >
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#0B4F8A]">
-                        Aprobación {idx + 1}
-                      </span>
-                      {!readOnly && concFirmantes.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConcFirmantes((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          title="Quitar firmante"
-                          className="no-print rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor={`lub-cargo-${idx}`}
-                          className="mb-1 block text-[11px] font-medium text-slate-600"
-                        >
-                          Cargo
-                        </label>
-                        {readOnly ? (
-                          <p className="text-xs font-medium text-slate-800">
-                            {firmante.cargo || '—'}
-                          </p>
-                        ) : (
-                          <input
-                            id={`lub-cargo-${idx}`}
-                            type="text"
-                            maxLength={120}
-                            value={firmante.cargo}
-                            onChange={(e) =>
-                              setConcFirmantes((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, cargo: e.target.value } : item
-                                )
-                              )
-                            }
-                            placeholder="Ej. Esp. Principal Economía"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none print:border-0 print:px-0"
-                          />
-                        )}
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`lub-nombre-${idx}`}
-                          className="mb-1 block text-[11px] font-medium text-slate-600"
-                        >
-                          Nombre y apellidos
-                        </label>
-                        {readOnly ? (
-                          <p className="text-xs font-semibold text-slate-900">
-                            {firmante.nombre || '—'}
-                          </p>
-                        ) : (
-                          <input
-                            id={`lub-nombre-${idx}`}
-                            type="text"
-                            maxLength={150}
-                            value={firmante.nombre}
-                            onChange={(e) =>
-                              setConcFirmantes((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, nombre: e.target.value } : item
-                                )
-                              )
-                            }
-                            placeholder="Nombre del responsable"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none print:border-0 print:px-0"
-                          />
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-5 border-t border-dashed border-slate-300 pt-1 text-center text-[10px] text-slate-400">
-                      Firma
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
+            )}
+          </div>
         )}
       </div>
 
@@ -1540,7 +1435,7 @@ export function LubricantesView({
             ? 'Eliminar renglón de saldo inicial'
             : `Eliminar ${deleteTarget?.record.tipo.toLowerCase() ?? 'movimiento'}`
         }
-        subtitle="El saldo final se recalculará automáticamente"
+        subtitle="El modelo mensual se recalculará automáticamente"
         onClose={() => setDeleteTarget(null)}
         maxWidthClass="max-w-md"
         footer={
@@ -1566,12 +1461,12 @@ export function LubricantesView({
           <p className="text-xs leading-relaxed text-slate-700">
             ¿Confirmas eliminar{' '}
             <strong className="font-mono text-slate-900">{deleteTarget.record.codigo}</strong> —{' '}
-            {deleteTarget.record.descripcion} (
-            {formatNumber(deleteTarget.record.cantidad)} {deleteTarget.record.um} ·{' '}
-            {formatMoney(deleteTarget.record.importe)})?
+            {deleteTarget.record.descripcion} ({formatNumber(deleteTarget.record.cantidad)}{' '}
+            {deleteTarget.record.um})?
           </p>
         )}
       </Modal>
+
       <Modal
         open={seedConfirmOpen}
         title={`Cargar datos semilla (${selectedYear})`}
@@ -1592,18 +1487,17 @@ export function LubricantesView({
               type="button"
               disabled={seeding}
               onClick={handleConfirmLoadSeed}
-              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4F8A] disabled:opacity-50"
+              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
             >
-              {seeding ? 'Cargando...' : 'Cargar datos en Firestore'}
+              {seeding ? 'Cargando...' : 'Cargar datos'}
             </button>
           </>
         }
       >
         <p className="text-xs leading-relaxed text-slate-700">
-          Se cargarán los registros base de <strong>enero a noviembre de {selectedYear}</strong>{' '}
-          (saldos iniciales, entradas de mayo y julio, y consumos mensuales exactos para cuadrar{' '}
-          <strong>Saldo Final = Saldo Inicial + Entradas − Salidas</strong>). Si ya fueron cargados
-          antes para este año, se actualizarán los mismos registros sin duplicarlos.
+          Se cargarán los registros base de <strong>enero a noviembre de {selectedYear}</strong> con
+          el cuadre exacto <strong>Saldo Final = Saldo Inicial + Entradas − Salidas</strong>. Si ya
+          fueron cargados para este año, se actualizan sin duplicarse.
         </p>
       </Modal>
     </div>
