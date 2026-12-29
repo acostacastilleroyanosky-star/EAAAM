@@ -355,6 +355,7 @@ export function MovimientoLubricanteModal({
   onClose,
   onSave,
 }: MovimientoLubricanteModalProps) {
+  const [currentTipo, setCurrentTipo] = useState<LubricanteMovimientoTipo>(tipo);
   const [selectedProdKey, setSelectedProdKey] = useState('__manual__');
   const [fecha, setFecha] = useState('');
   const [documento, setDocumento] = useState('');
@@ -385,6 +386,7 @@ export function MovimientoLubricanteModal({
     if (mode === 'edit' && initialRecord) {
       const k = buildLubricanteLineKey(initialRecord.codigo, initialRecord.ubicacion);
       const exists = productosDisponibles.some((p) => p.key === k);
+      setCurrentTipo(initialRecord.tipo);
       setSelectedProdKey(exists ? k : '__manual__');
       setFecha(initialRecord.fecha);
       setDocumento(initialRecord.documento);
@@ -399,6 +401,7 @@ export function MovimientoLubricanteModal({
       setContraparte(initialRecord.contraparte);
       setObservaciones(initialRecord.observaciones);
     } else {
+      setCurrentTipo(tipo);
       setSelectedProdKey('__manual__');
       setFecha(defaultFecha);
       setDocumento('');
@@ -413,7 +416,7 @@ export function MovimientoLubricanteModal({
       setContraparte('');
       setObservaciones('');
     }
-  }, [open, mode, initialRecord, defaultCategoria, minDate, maxDate, productosDisponibles]);
+  }, [open, mode, tipo, initialRecord, defaultCategoria, minDate, maxDate, productosDisponibles]);
 
   const handleSelectProducto = (key: string) => {
     setSelectedProdKey(key);
@@ -437,7 +440,7 @@ export function MovimientoLubricanteModal({
       : 0;
 
   const stockInfo = useMemo(() => {
-    if (tipo !== 'Salida' || !codigo.trim()) return null;
+    if (currentTipo !== 'Salida' || !codigo.trim()) return null;
     const key = buildLubricanteLineKey(codigo, ubicacion);
     const prod = productosDisponibles.find((p) => p.key === key);
     if (!prod) return { disponible: 0, found: false };
@@ -450,10 +453,10 @@ export function MovimientoLubricanteModal({
         : 0;
     const disponible = round2Lub(prod.finalCantidad + ownPrevQty);
     return { disponible, found: true, um: prod.um };
-  }, [tipo, codigo, ubicacion, productosDisponibles, mode, initialRecord]);
+  }, [currentTipo, codigo, ubicacion, productosDisponibles, mode, initialRecord]);
 
   const exceedsStock =
-    tipo === 'Salida' &&
+    currentTipo === 'Salida' &&
     stockInfo !== null &&
     Number.isFinite(parsedCantidad) &&
     parsedCantidad > stockInfo.disponible + 0.0001;
@@ -487,12 +490,12 @@ export function MovimientoLubricanteModal({
       const id =
         mode === 'edit' && initialRecord
           ? initialRecord.id
-          : `lub_${tipo === 'Entrada' ? 'in' : 'out'}_${year}_${monthStr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          : `lub_${currentTipo === 'Entrada' ? 'in' : 'out'}_${year}_${monthStr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       await onSave({
         id,
         year,
         month,
-        tipo,
+        tipo: currentTipo,
         fecha,
         documento: documento.trim(),
         codigo: codigo.trim().toUpperCase(),
@@ -515,7 +518,7 @@ export function MovimientoLubricanteModal({
     }
   };
 
-  const isEntrada = tipo === 'Entrada';
+  const isEntrada = currentTipo === 'Entrada';
 
   return (
     <Modal
@@ -525,9 +528,7 @@ export function MovimientoLubricanteModal({
           ? isEntrada
             ? 'Editar entrada (compra)'
             : 'Editar salida (consumo)'
-          : isEntrada
-            ? 'Registrar entrada (compra)'
-            : 'Registrar salida (consumo)'
+          : 'Nuevo movimiento'
       }
       subtitle={`Período ${monthStr}/${year} · ${isEntrada ? 'Ingreso de stock al inventario' : 'Consumo agrupado por categoría'}`}
       onClose={onClose}
@@ -564,6 +565,38 @@ export function MovimientoLubricanteModal({
       }
     >
       <div className="space-y-4">
+        {mode === 'create' && (
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-slate-700">
+              Tipo de movimiento *
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentTipo('Entrada')}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  currentTipo === 'Entrada'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Entrada (Compra)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentTipo('Salida')}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  currentTipo === 'Salida'
+                    ? 'border-amber-600 bg-amber-50 text-amber-800 ring-1 ring-amber-500/30'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Salida (Consumo)
+              </button>
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />

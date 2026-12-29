@@ -6,11 +6,11 @@ import {
   ChevronUp,
   Copy,
   Download,
-  FileSpreadsheet,
   Pencil,
   Plus,
   Printer,
   Save,
+  Settings2,
   Trash2,
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
@@ -42,7 +42,6 @@ import {
 import { formatNumber } from '../../../utils/numberFormat';
 import {
   computeLubricantesPeriod,
-  exportLubricantesCsv,
   exportLubricantesPdf,
   getMonthLabelEs,
   getPreviousPeriod,
@@ -371,6 +370,9 @@ export function LubricantesView({
   >(null);
 
   const [carryingPrev, setCarryingPrev] = useState(false);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [configTab, setConfigTab] = useState<'saldo_inicial' | 'firmas'>('saldo_inicial');
+  const [reopenConfigAfterSaldo, setReopenConfigAfterSaldo] = useState(false);
 
   const monthLabel = getMonthLabelEs(selectedMonth);
   const prevMonthLabel = getMonthLabelEs(prevPeriod.month);
@@ -388,6 +390,11 @@ export function LubricantesView({
     try {
       await upsertLubricanteSaldoInicialDb(record);
       setSaldoModal({ open: false, mode: 'create', record: null });
+      if (reopenConfigAfterSaldo) {
+        setReopenConfigAfterSaldo(false);
+        setConfigTab('saldo_inicial');
+        setConfigModalOpen(true);
+      }
       onNotify(
         saldoModal.mode === 'edit' ? 'Saldo inicial actualizado' : 'Producto agregado',
         `${record.codigo} · ${record.descripcion} guardado en ${monthLabel} ${selectedYear}.`,
@@ -432,6 +439,11 @@ export function LubricantesView({
         onNotify(`${deleteTarget.record.tipo} eliminada`, 'El saldo final se recalculó.', 'info');
       }
       setDeleteTarget(null);
+      if (reopenConfigAfterSaldo) {
+        setReopenConfigAfterSaldo(false);
+        setConfigTab('saldo_inicial');
+        setConfigModalOpen(true);
+      }
     } catch (err) {
       onNotify(
         'Error al eliminar',
@@ -500,6 +512,7 @@ export function LubricantesView({
         `Aprobaciones y notas de ${monthLabel} ${selectedYear} guardadas.`,
         'success'
       );
+      setConfigModalOpen(false);
     } catch (err) {
       onNotify(
         'Error al guardar conciliación',
@@ -566,30 +579,6 @@ export function LubricantesView({
             <>
               <button
                 type="button"
-                onClick={() => setSaldoModal({ open: true, mode: 'create', record: null })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
-                <span>Saldo inicial</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setMovModal({
-                    open: true,
-                    mode: 'create',
-                    tipo: 'Entrada',
-                    defaultCategoria: 'ACEITE MOTOR',
-                    record: null,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Entrada</span>
-              </button>
-              <button
-                type="button"
                 onClick={() =>
                   setMovModal({
                     open: true,
@@ -599,34 +588,24 @@ export function LubricantesView({
                     record: null,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Salida</span>
+                <Plus className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+                <span>Nuevo movimiento</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfigTab('saldo_inicial');
+                  setConfigModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/30 bg-[#EAF3FC] px-3.5 py-2 text-xs font-semibold text-[#0B4F8A] transition-colors hover:bg-[#dcebfb]"
+              >
+                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Configurar modelo</span>
               </button>
             </>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              exportLubricantesCsv({
-                year: selectedYear,
-                month: selectedMonth,
-                computed,
-                conciliacion: savedConciliacion,
-              });
-              onNotify(
-                'CSV exportado',
-                `Se descargó la conciliación de lubricantes de ${monthLabel} ${selectedYear}.`,
-                'success'
-              );
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>CSV</span>
-          </button>
 
           <button
             type="button"
@@ -1079,59 +1058,20 @@ export function LubricantesView({
               </table>
             </div>
 
-            {/* Bloque inferior de certificación y firmas (idéntico al espíritu de 5073) */}
+            {/* Bloque inferior de certificación y firmas (editable desde Configurar modelo) */}
             <div className="p-2.5 text-[9px]">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="font-medium text-slate-700">
-                  Certificamos que los saldos y consumos reflejados corresponden a los registros primarios de lubricantes del período.
-                </p>
-                {!readOnly && (
-                  <div className="no-print flex items-center gap-2">
-                    {concFirmantes.length < 6 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConcFirmantes((prev) => [...prev, { cargo: '', nombre: '' }])
-                        }
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        + Firma
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={savingConc}
-                      onClick={handleSaveConciliacion}
-                      className="inline-flex items-center gap-1 rounded bg-[#0B5CAD] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
-                    >
-                      <Save className="h-3 w-3" aria-hidden="true" />
-                      <span>{savingConc ? 'Guardando...' : 'Guardar firmas'}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+              <p className="mb-2 font-medium text-slate-700">
+                Certificamos que los saldos y consumos reflejados corresponden a los registros primarios de lubricantes del período.
+              </p>
 
-              <div className="mb-3">
-                {readOnly ? (
-                  concObservaciones ? (
-                    <p className="text-[9px] text-slate-600">
-                      <strong>Observaciones:</strong> {concObservaciones}
-                    </p>
-                  ) : null
-                ) : (
-                  <input
-                    type="text"
-                    maxLength={500}
-                    value={concObservaciones}
-                    onChange={(e) => setConcObservaciones(e.target.value)}
-                    placeholder="Observaciones de conciliación (opcional)..."
-                    className="w-full border-b border-dashed border-slate-300 bg-transparent px-1 py-1 text-[9.5px] text-slate-800 focus:border-[#0B5CAD] focus:outline-none print:border-0"
-                  />
-                )}
-              </div>
+              {concObservaciones.trim() && (
+                <p className="mb-3 text-[9px] text-slate-600">
+                  <strong>Observaciones:</strong> {concObservaciones}
+                </p>
+              )}
 
               <div
-                className={`grid gap-4 pt-2 ${
+                className={`grid gap-4 pt-3 ${
                   concFirmantes.length === 1
                     ? 'grid-cols-1'
                     : concFirmantes.length === 3
@@ -1141,59 +1081,11 @@ export function LubricantesView({
               >
                 {concFirmantes.map((f, idx) => (
                   <div key={idx} className="text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      {readOnly ? (
-                        <span className="text-[9.5px] font-bold text-slate-900">
-                          {f.nombre || '_________________________'}
-                        </span>
-                      ) : (
-                        <input
-                          type="text"
-                          maxLength={150}
-                          value={f.nombre}
-                          onChange={(e) =>
-                            setConcFirmantes((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, nombre: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder="Nombre y apellidos"
-                          className="w-full max-w-[240px] border-b border-slate-400 bg-transparent px-1 py-0.5 text-center text-[9.5px] font-semibold text-slate-900 focus:border-[#0B5CAD] focus:outline-none"
-                        />
-                      )}
-                      {!readOnly && concFirmantes.length > 1 && (
-                        <button
-                          type="button"
-                          title="Quitar firmante"
-                          onClick={() =>
-                            setConcFirmantes((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="no-print rounded p-0.5 text-slate-400 hover:text-red-600"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        </button>
-                      )}
+                    <div className="mx-auto max-w-[240px] border-b border-slate-800 pb-0.5 text-[9.5px] font-bold text-slate-900">
+                      {f.nombre || '\u00A0'}
                     </div>
-                    <div className="mt-0.5">
-                      {readOnly ? (
-                        <span className="text-[8.5px] text-slate-600">{f.cargo || 'Cargo'}</span>
-                      ) : (
-                        <input
-                          type="text"
-                          maxLength={120}
-                          value={f.cargo}
-                          onChange={(e) =>
-                            setConcFirmantes((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, cargo: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder="Cargo de aprobación"
-                          className="w-full max-w-[240px] bg-transparent px-1 text-center text-[8.5px] text-slate-600 focus:text-slate-900 focus:outline-none"
-                        />
-                      )}
+                    <div className="mt-0.5 text-[8.5px] text-slate-600">
+                      {f.cargo || 'Cargo de aprobación'}
                     </div>
                   </div>
                 ))}
@@ -1372,6 +1264,273 @@ export function LubricantesView({
       </div>
 
       {/* Modales */}
+      <Modal
+        open={configModalOpen}
+        title={`Configurar modelo — Lubricantes (${monthLabel} ${selectedYear})`}
+        subtitle="Gestiona el saldo inicial y los firmantes de certificación del período"
+        onClose={() => setConfigModalOpen(false)}
+        maxWidthClass="max-w-3xl"
+        footer={
+          configTab === 'firmas' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setConfigModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                disabled={savingConc}
+                onClick={handleSaveConciliacion}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{savingConc ? 'Guardando...' : 'Guardar firmas y notas'}</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfigModalOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cerrar
+            </button>
+          )
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex gap-2 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setConfigTab('saldo_inicial')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                configTab === 'saldo_inicial'
+                  ? 'bg-[#EAF3FC] text-[#0B4F8A]'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Saldo inicial ({computed.saldosIniciales.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfigTab('firmas')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                configTab === 'firmas'
+                  ? 'bg-[#EAF3FC] text-[#0B4F8A]'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Firmas y observaciones ({concFirmantes.length})
+            </button>
+          </div>
+
+          {configTab === 'saldo_inicial' ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-600">
+                  Renglones de saldo inicial registrados en <strong>{monthLabel} {selectedYear}</strong>.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canCarryFromPrev && (
+                    <button
+                      type="button"
+                      disabled={carryingPrev}
+                      onClick={handleCarryFromPrev}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EAF3FC] px-3 py-1.5 text-xs font-semibold text-[#0B4F8A] hover:bg-blue-100 disabled:opacity-50"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {carryingPrev ? 'Copiando...' : `Traer de ${prevMonthLabel}`}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfigModalOpen(false);
+                      setReopenConfigAfterSaldo(true);
+                      setSaldoModal({ open: true, mode: 'create', record: null });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5CAD] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#084685]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Agregar renglón</span>
+                  </button>
+                </div>
+              </div>
+
+              {computed.saldosIniciales.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                  No hay renglones de saldo inicial en {monthLabel} {selectedYear}.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full border-collapse text-center text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                        <th className="border-r border-slate-200 px-2.5 py-2">Código</th>
+                        <th className="border-r border-slate-200 px-2.5 py-2">Descripción</th>
+                        <th className="border-r border-slate-200 px-2.5 py-2">Cantidad</th>
+                        <th className="border-r border-slate-200 px-2.5 py-2">Precio</th>
+                        <th className="border-r border-slate-200 px-2.5 py-2">Importe ($)</th>
+                        <th className="px-2 py-2">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {computed.saldosIniciales.map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50">
+                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                            {s.codigo}
+                          </td>
+                          <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                            {s.descripcion}
+                          </td>
+                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                            {formatNumber(s.cantidad)} {s.um}
+                          </td>
+                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                            {formatNumber(s.precio)}
+                          </td>
+                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold tabular-nums">
+                            {formatNumber(s.importe)}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Editar"
+                                onClick={() => {
+                                  setConfigModalOpen(false);
+                                  setReopenConfigAfterSaldo(true);
+                                  setSaldoModal({ open: true, mode: 'edit', record: s });
+                                }}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0B5CAD]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Eliminar"
+                                onClick={() => {
+                                  setConfigModalOpen(false);
+                                  setReopenConfigAfterSaldo(true);
+                                  setDeleteTarget({ kind: 'saldo', record: s });
+                                }}
+                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="lub-cfg-obs" className="mb-1 block text-xs font-medium text-slate-700">
+                  Observaciones de conciliación (opcional)
+                </label>
+                <textarea
+                  id="lub-cfg-obs"
+                  rows={2}
+                  maxLength={500}
+                  value={concObservaciones}
+                  onChange={(e) => setConcObservaciones(e.target.value)}
+                  placeholder="Notas o aclaraciones que aparecerán en el pie del modelo impreso..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Firmantes del modelo (máximo 6)
+                  </span>
+                  {concFirmantes.length < 6 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConcFirmantes((prev) => [...prev, { cargo: '', nombre: '' }])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
+                      <span>Agregar firma</span>
+                    </button>
+                  )}
+                </div>
+
+                {concFirmantes.map((f, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+                  >
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Nombre y apellidos
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={150}
+                        value={f.nombre}
+                        onChange={(e) =>
+                          setConcFirmantes((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, nombre: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Ej. Juan Pérez Gómez"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Cargo de aprobación
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={f.cargo}
+                        onChange={(e) =>
+                          setConcFirmantes((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, cargo: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Ej. Esp. Principal Economía"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
+                      />
+                    </div>
+                    {concFirmantes.length > 1 && (
+                      <button
+                        type="button"
+                        title="Quitar firmante"
+                        onClick={() =>
+                          setConcFirmantes((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="rounded-lg border border-slate-200 bg-white p-2 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
       <SaldoInicialModal
         open={saldoModal.open}
         mode={saldoModal.mode}
@@ -1379,7 +1538,14 @@ export function LubricantesView({
         month={selectedMonth}
         currentUserLabel={currentUserLabel}
         initialRecord={saldoModal.record}
-        onClose={() => setSaldoModal({ open: false, mode: 'create', record: null })}
+        onClose={() => {
+          setSaldoModal({ open: false, mode: 'create', record: null });
+          if (reopenConfigAfterSaldo) {
+            setReopenConfigAfterSaldo(false);
+            setConfigTab('saldo_inicial');
+            setConfigModalOpen(true);
+          }
+        }}
         onSave={handleSaveSaldo}
       />
 
@@ -1405,13 +1571,27 @@ export function LubricantesView({
             : `Eliminar ${deleteTarget?.record.tipo.toLowerCase() ?? 'movimiento'}`
         }
         subtitle="El modelo mensual se recalculará automáticamente"
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => {
+          setDeleteTarget(null);
+          if (reopenConfigAfterSaldo) {
+            setReopenConfigAfterSaldo(false);
+            setConfigTab('saldo_inicial');
+            setConfigModalOpen(true);
+          }
+        }}
         maxWidthClass="max-w-md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setDeleteTarget(null)}
+              onClick={() => {
+                setDeleteTarget(null);
+                if (reopenConfigAfterSaldo) {
+                  setReopenConfigAfterSaldo(false);
+                  setConfigTab('saldo_inicial');
+                  setConfigModalOpen(true);
+                }
+              }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancelar
