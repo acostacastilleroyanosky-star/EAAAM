@@ -165,6 +165,32 @@ export function computeLubricantesPeriod(
     return created;
   };
 
+  // Opción B: incluir todo producto que haya aparecido en el mes seleccionado o en un mes anterior
+  // (misma o menor fecha Año-Mes), aunque su existencia o movimiento en el mes actual sea 0.00.
+  const isPeriodOnOrBeforeSelected = (y: number, m: number): boolean =>
+    y < year || (y === year && m <= month);
+
+  const priorSaldos = allSaldos
+    .filter((s) => isPeriodOnOrBeforeSelected(s.year, s.month))
+    .sort((a, b) => a.year - b.year || a.month - b.month || a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
+
+  const priorMovs = allMovimientos
+    .filter((m) => isPeriodOnOrBeforeSelected(m.year, m.month))
+    .sort(
+      (a, b) =>
+        a.year - b.year ||
+        a.month - b.month ||
+        a.fecha.localeCompare(b.fecha) ||
+        a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
+    );
+
+  for (const s of priorSaldos) {
+    ensureBucket(s);
+  }
+  for (const m of priorMovs) {
+    ensureBucket(m);
+  }
+
   for (const s of saldosIniciales) {
     const b = ensureBucket(s);
     b.inicialCantidad = round2Lub(b.inicialCantidad + s.cantidad);

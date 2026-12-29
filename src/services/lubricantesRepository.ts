@@ -303,33 +303,6 @@ export async function upsertLubricanteMovimientoDb(
   }
 }
 
-export async function upsertLubricantesSeedBatchDb(
-  saldos: LubricanteSaldoInicialRecord[],
-  movimientos: LubricanteMovimientoRecord[]
-): Promise<void> {
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  saldos.forEach((s) => {
-    const payload = buildSaldoPayload(s);
-    ops.push((batch) => batch.set(doc(db, COL_SALDOS, payload.id), payload));
-  });
-  movimientos.forEach((m) => {
-    const payload = buildMovimientoPayload(m);
-    ops.push((batch) => batch.set(doc(db, COL_MOVIMIENTOS, payload.id), payload));
-  });
-  if (ops.length === 0) return;
-
-  const CHUNK = 400;
-  try {
-    for (let i = 0; i < ops.length; i += CHUNK) {
-      const batch = writeBatch(db);
-      ops.slice(i, i + CHUNK).forEach((apply) => apply(batch));
-      await batch.commit();
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, COL_SALDOS);
-  }
-}
-
 export async function deleteLubricanteMovimientoDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
   try {

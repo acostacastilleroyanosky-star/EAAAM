@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Database,
   Download,
   FileSpreadsheet,
   Pencil,
@@ -15,7 +14,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import { buildLubricantesSeedRecords } from '../../../data/lubricantesSeedData';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildLubricanteLineKey,
@@ -29,7 +27,6 @@ import {
   upsertLubricanteMovimientoDb,
   upsertLubricanteSaldoInicialDb,
   upsertLubricanteSaldosBatchDb,
-  upsertLubricantesSeedBatchDb,
 } from '../../../services/lubricantesRepository';
 import {
   DEFAULT_LUBRICANTE_FIRMANTES,
@@ -232,6 +229,11 @@ export function LubricantesView({
       return created;
     };
 
+    // Pre-cargar catálogo acumulado hasta el mes seleccionado (Opción B)
+    for (const f of computed.saldosFinales) {
+      ensureRow(f);
+    }
+
     for (const s of computed.saldosIniciales) {
       const row = ensureRow(s);
       row.saldoRecords.push(s);
@@ -369,8 +371,6 @@ export function LubricantesView({
   >(null);
 
   const [carryingPrev, setCarryingPrev] = useState(false);
-  const [seedConfirmOpen, setSeedConfirmOpen] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   const monthLabel = getMonthLabelEs(selectedMonth);
   const prevMonthLabel = getMonthLabelEs(prevPeriod.month);
@@ -382,29 +382,6 @@ export function LubricantesView({
     });
     return Array.from(set).join(', ') || '184100';
   }, [computed.saldosFinales]);
-
-  const handleConfirmLoadSeed = async () => {
-    if (readOnly) return;
-    setSeeding(true);
-    try {
-      const { saldos, movimientos } = buildLubricantesSeedRecords(selectedYear, currentUserLabel);
-      await upsertLubricantesSeedBatchDb(saldos, movimientos);
-      setSeedConfirmOpen(false);
-      onNotify(
-        'Datos semilla cargados',
-        `Se guardaron ${saldos.length} saldos iniciales y ${movimientos.length} movimientos (enero–noviembre ${selectedYear}).`,
-        'success'
-      );
-    } catch (err) {
-      onNotify(
-        'Error al cargar datos semilla',
-        formatReadableFirebaseError(err, 'No se pudieron guardar los datos semilla en Firestore.'),
-        'error'
-      );
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const handleSaveSaldo = async (record: LubricanteSaldoInicialRecord) => {
     if (readOnly) return;
@@ -626,14 +603,6 @@ export function LubricantesView({
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Salida</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSeedConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EAF3FC] px-3 py-2 text-xs font-medium text-[#0B4F8A] hover:bg-blue-100"
-              >
-                <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Datos semilla</span>
               </button>
             </>
           )}
@@ -933,22 +902,22 @@ export function LubricantesView({
                                 {fmtCell(r.inicialCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
-                                {fmtCell(r.inicialPrecio, true)}
+                                {fmtCell(r.inicialPrecio)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-medium text-slate-900">
                                 {fmtCell(r.inicialImporte)}
                               </td>
                               <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-emerald-700">
-                                {fmtCell(r.entradasCantidad, true)}
+                                {fmtCell(r.entradasCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-emerald-800">
-                                {fmtCell(r.entradasImporte, true)}
+                                {fmtCell(r.entradasImporte)}
                               </td>
                               <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-amber-700">
-                                {fmtCell(r.salidasCantidad, true)}
+                                {fmtCell(r.salidasCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-amber-800">
-                                {fmtCell(r.salidasImporte, true)}
+                                {fmtCell(r.salidasImporte)}
                               </td>
                               <td
                                 className={`border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
@@ -958,7 +927,7 @@ export function LubricantesView({
                                 {fmtCell(r.finalCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
-                                {fmtCell(r.finalPrecio, true)}
+                                {fmtCell(r.finalPrecio)}
                               </td>
                               <td
                                 className={`border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
@@ -1465,40 +1434,6 @@ export function LubricantesView({
             {deleteTarget.record.um})?
           </p>
         )}
-      </Modal>
-
-      <Modal
-        open={seedConfirmOpen}
-        title={`Cargar datos semilla (${selectedYear})`}
-        subtitle="Enero a noviembre · Carga segura sin duplicados"
-        onClose={() => !seeding && setSeedConfirmOpen(false)}
-        maxWidthClass="max-w-md"
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={() => setSeedConfirmOpen(false)}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleConfirmLoadSeed}
-              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#084685] disabled:opacity-50"
-            >
-              {seeding ? 'Cargando...' : 'Cargar datos'}
-            </button>
-          </>
-        }
-      >
-        <p className="text-xs leading-relaxed text-slate-700">
-          Se cargarán los registros base de <strong>enero a noviembre de {selectedYear}</strong> con
-          el cuadre exacto <strong>Saldo Final = Saldo Inicial + Entradas − Salidas</strong>. Si ya
-          fueron cargados para este año, se actualizan sin duplicarse.
-        </p>
       </Modal>
     </div>
   );

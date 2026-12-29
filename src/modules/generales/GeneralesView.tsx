@@ -10,7 +10,6 @@ import {
   Landmark,
   RotateCcw,
   Truck,
-  Upload,
   Users,
   Zap,
 } from 'lucide-react';
@@ -76,7 +75,6 @@ import type { SubmoduleId } from '../../types/navigation';
 import { CatalogDetailModal } from './components/CatalogDetailModal';
 import { CatalogFormModal } from './components/CatalogFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
-import { PadronImportModal } from './components/PadronImportModal';
 import { formatMoney as formatCurrency, formatNumber } from '../../utils/numberFormat';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 
@@ -192,7 +190,6 @@ export function GeneralesView({
 
   const [detailRecord, setDetailRecord] = useState<AnyGeneralesRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AnyGeneralesRecord | null>(null);
-  const [padronModalOpen, setPadronModalOpen] = useState(false);
 
   const currentTab: GeneralesSectionId =
     activeSubmodule && GENERALES_TABS.some((t) => t.id === activeSubmodule)
@@ -1371,17 +1368,6 @@ export function GeneralesView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={generalesLoading}
-              onClick={() => setPadronModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B5CAD]/25 bg-[#0B5CAD]/5 px-3 py-2 text-xs font-medium text-[#0B5CAD] transition-colors hover:bg-[#0B5CAD]/10 disabled:opacity-60 whitespace-nowrap"
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Cargar padrón
-            </button>
-          )}
           <button
             type="button"
             disabled={generalesLoading}
@@ -1733,30 +1719,6 @@ export function GeneralesView({
         cascadeWarning={deleteAnalysis.cascadeWarning}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
-      />
-
-      {/* Modal de carga del padrón de Choferes, Vehículos y Tarjetas */}
-      <PadronImportModal
-        open={padronModalOpen}
-        catalogs={catalogs}
-        onClose={() => setPadronModalOpen(false)}
-        onImported={(nextCatalogs, summary) => {
-          setCatalogs(nextCatalogs);
-          const parts = [
-            summary.choferesCreados > 0 ? `${summary.choferesCreados} chofer(es)` : null,
-            summary.vehiculosCreados > 0 ? `${summary.vehiculosCreados} vehículo(s)` : null,
-            summary.tarjetasCreadas > 0 ? `${summary.tarjetasCreadas} tarjeta(s)` : null,
-          ].filter(Boolean);
-          const links = summary.vehiculosVinculados + summary.tarjetasVinculadas;
-          onNotify(
-            'Padrón sincronizado en Firebase',
-            `Creados: ${parts.length > 0 ? parts.join(', ') : 'ninguno'}${
-              links > 0 ? ` · ${links} vínculo(s) actualizado(s)` : ''
-            }.`,
-            'success'
-          );
-        }}
-        onNotify={onNotify}
       />
     </div>
   );
