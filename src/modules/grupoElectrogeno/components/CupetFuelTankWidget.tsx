@@ -1,4 +1,6 @@
-import { AlertTriangle, CheckCircle2, Droplets, Fuel, Timer } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Check, CheckCircle2, Copy, Droplets, Fuel, Timer } from 'lucide-react';
+import { copyTextToClipboard } from '../../../utils/clipboard';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface CupetFuelTankWidgetProps {
@@ -8,6 +10,12 @@ interface CupetFuelTankWidgetProps {
   generatorLocation: string;
   minReserveLiters: number;
   maxCapacityLiters?: number;
+  periodLabel?: string;
+  onNotify?: (
+    title: string,
+    message: string,
+    variant: 'info' | 'warning' | 'error' | 'success'
+  ) => void;
 }
 
 export function CupetFuelTankWidget({
@@ -17,7 +25,10 @@ export function CupetFuelTankWidget({
   generatorLocation,
   minReserveLiters,
   maxCapacityLiters = 10000,
+  periodLabel,
+  onNotify,
 }: CupetFuelTankWidgetProps) {
+  const [copied, setCopied] = useState(false);
   const hasData = currentLiters !== null && Number.isFinite(currentLiters);
   const safeLiters = hasData ? Math.max(0, currentLiters) : 0;
   const rawPct = maxCapacityLiters > 0 ? (safeLiters / maxCapacityLiters) * 100 : 0;
@@ -58,8 +69,51 @@ export function CupetFuelTankWidget({
       ? `${formatNumber(Math.max(0, coberturaHoras))} h`
       : 'No disponible';
 
+  const handleCopyTank = async () => {
+    const lines = [
+      `Tanque de combustible · CUPET — IDGEE ${generatorCode} (${generatorLocation})`,
+      ...(periodLabel ? [`Período: ${periodLabel}`] : []),
+      `Nivel en tanque: ${hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos'}`,
+      `Cobertura: ${formattedCoverageHours}`,
+    ];
+    const ok = await copyTextToClipboard(lines.join('\n'));
+    if (ok) {
+      setCopied(true);
+      onNotify?.(
+        'Datos copiados',
+        'Se copió la información del tanque CUPET al portapapeles.',
+        'success'
+      );
+      window.setTimeout(() => setCopied(false), 1800);
+    } else {
+      onNotify?.(
+        'No se pudo copiar',
+        'El navegador bloqueó el acceso al portapapeles.',
+        'error'
+      );
+    }
+  };
+
   return (
-    <div className="flex w-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+    <div className="relative flex w-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+      <button
+        type="button"
+        onClick={() => void handleCopyTank()}
+        title={copied ? 'Copiado' : 'Copiar datos del tanque CUPET'}
+        aria-label="Copiar datos del tanque de combustible CUPET"
+        className={`absolute -top-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs transition-colors ${
+          copied
+            ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+            : 'border-slate-200 bg-white text-slate-500 hover:border-[#0B5CAD] hover:text-[#0B5CAD]'
+        }`}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Copy className="h-3 w-3" aria-hidden="true" />
+        )}
+      </button>
+
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#0B5CAD]">
@@ -71,6 +125,7 @@ export function CupetFuelTankWidget({
             </h3>
             <p className="text-[11px] text-slate-500">
               IDGEE {generatorCode} ({generatorLocation})
+              {periodLabel ? ` · ${periodLabel}` : ''}
             </p>
           </div>
         </div>

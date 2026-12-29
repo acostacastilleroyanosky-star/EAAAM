@@ -3,7 +3,9 @@ import {
   Activity,
   AlertTriangle,
   BatteryCharging,
+  Check,
   Clock,
+  Copy,
   FileSpreadsheet,
   FileText,
   Fuel,
@@ -16,6 +18,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
@@ -179,6 +182,9 @@ export function GrupoElectrogenoView({
 
   // Observaciones editables en blanco para el Reporte ANEXO 1
   const [reportObservaciones, setReportObservaciones] = useState<Record<string, string>>({});
+  const [copiedKpis, setCopiedKpis] = useState(false);
+  const [copiedAcumulativoAll, setCopiedAcumulativoAll] = useState(false);
+  const [copiedAcumulativoMonth, setCopiedAcumulativoMonth] = useState<number | null>(null);
 
   const activeGenerator = useMemo(
     () => generators.find((g) => g.id === selectedGeneratorId) ?? generators[0],
@@ -663,67 +669,126 @@ export function GrupoElectrogenoView({
             {renderSharedPeriodControls()}
           </div>
 
-          {/* Tarjetas KPI (4 filas x 2 columnas) a la izquierda + Tanque CUPET a la derecha */}
+          {/* Tarjetas KPI agrupadas en una tarjeta general (izquierda) + Tanque CUPET (derecha) */}
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
-            <div className="grid grid-cols-2 gap-2.5 lg:col-span-7">
-              <KpiCard
-                compact
-                title="Total horas trabajadas"
-                value={`${formatNumber(dashboardStats.totalHorasTrabajadas)} h`}
-                meta={activePeriodLabel}
-                icon={Clock}
-              />
-              <KpiCard
-                compact
-                title="Total energía generada"
-                value={formatNumber(dashboardStats.totalEnergiaGenerada)}
-                meta={`Coef.: ${formatNumber(activeGenerator.parameters.coeficienteEnergia)}`}
-                icon={Zap}
-              />
-              <KpiCard
-                compact
-                title="Combustible abastecido"
-                value={`${formatNumber(dashboardStats.totalCombustibleAbastecido)} L`}
-                meta="Entradas al tanque"
-                icon={Fuel}
-              />
-              <KpiCard
-                compact
-                title="Combustible consumido"
-                value={`${formatNumber(dashboardStats.totalCombustibleConsumido)} L`}
-                meta="Consumo real registrado"
-                icon={Activity}
-              />
-              <KpiCard
-                compact
-                title="Existencia combustible"
-                value={
-                  dashboardStats.existenciaActualCombustible !== null
-                    ? `${formatNumber(dashboardStats.existenciaActualCombustible)} L`
-                    : 'Sin registros'
-                }
-                meta={
-                  dashboardStats.ultimaOperacionPeriodo
+            <div className="relative flex flex-col justify-center rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs lg:col-span-7">
+              <button
+                type="button"
+                onClick={() => {
+                  const existenciaValue =
+                    dashboardStats.existenciaActualCombustible !== null
+                      ? `${formatNumber(dashboardStats.existenciaActualCombustible)} L`
+                      : 'Sin registros';
+                  const existenciaMeta = dashboardStats.ultimaOperacionPeriodo
                     ? `Saldo al ${dashboardStats.ultimaOperacionPeriodo.fecha}`
-                    : 'Sin registros en el período'
-                }
-                icon={BatteryCharging}
-              />
-              <KpiCard
-                compact
-                title="Índice real consumo (IC)"
-                value={
-                  dashboardStats.indiceRealConsumo !== null
-                    ? `${formatNumber(dashboardStats.indiceRealConsumo)} L/h`
-                    : 'No disponible'
-                }
-                meta={
-                  dashboardStats.totalHorasTrabajadas > 0
-                    ? 'Consumido / Horas trabajadas'
-                    : 'Requiere horas > 0.00'
-                }
-                icon={Gauge}
-              />
+                    : 'Sin registros en el período';
+                  const icValue =
+                    dashboardStats.indiceRealConsumo !== null
+                      ? `${formatNumber(dashboardStats.indiceRealConsumo)} L/h`
+                      : 'No disponible';
+                  const text = [
+                    `Grupo electrógeno · IDGEE ${activeGenerator.idgee} (${activeGenerator.entidadObjetivo})`,
+                    `Período: ${activePeriodLabel}`,
+                    `Total horas trabajadas: ${formatNumber(dashboardStats.totalHorasTrabajadas)} h`,
+                    `Total energía generada: ${formatNumber(dashboardStats.totalEnergiaGenerada)}`,
+                    `Combustible abastecido: ${formatNumber(dashboardStats.totalCombustibleAbastecido)} L`,
+                    `Combustible consumido: ${formatNumber(dashboardStats.totalCombustibleConsumido)} L`,
+                    `Existencia combustible: ${existenciaValue} (${existenciaMeta})`,
+                    `Índice real consumo (IC): ${icValue}`,
+                  ].join('\n');
+                  void copyTextToClipboard(text).then((ok) => {
+                    if (ok) {
+                      setCopiedKpis(true);
+                      onNotify(
+                        'Indicadores copiados',
+                        'Se copiaron las 6 tarjetas KPI al portapapeles.',
+                        'success'
+                      );
+                      window.setTimeout(() => setCopiedKpis(false), 1800);
+                    } else {
+                      onNotify(
+                        'No se pudo copiar',
+                        'El navegador bloqueó el acceso al portapapeles.',
+                        'error'
+                      );
+                    }
+                  });
+                }}
+                title={copiedKpis ? 'Copiado' : 'Copiar las 6 tarjetas KPI'}
+                aria-label="Copiar los 6 indicadores KPI del grupo electrógeno"
+                className={`absolute -top-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs transition-colors ${
+                  copiedKpis
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:border-[#0B5CAD] hover:text-[#0B5CAD]'
+                }`}
+              >
+                {copiedKpis ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+              </button>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <KpiCard
+                  compact
+                  title="Total horas trabajadas"
+                  value={`${formatNumber(dashboardStats.totalHorasTrabajadas)} h`}
+                  meta={activePeriodLabel}
+                  icon={Clock}
+                />
+                <KpiCard
+                  compact
+                  title="Total energía generada"
+                  value={formatNumber(dashboardStats.totalEnergiaGenerada)}
+                  meta={`Coef.: ${formatNumber(activeGenerator.parameters.coeficienteEnergia)}`}
+                  icon={Zap}
+                />
+                <KpiCard
+                  compact
+                  title="Combustible abastecido"
+                  value={`${formatNumber(dashboardStats.totalCombustibleAbastecido)} L`}
+                  meta="Entradas al tanque"
+                  icon={Fuel}
+                />
+                <KpiCard
+                  compact
+                  title="Combustible consumido"
+                  value={`${formatNumber(dashboardStats.totalCombustibleConsumido)} L`}
+                  meta="Consumo real registrado"
+                  icon={Activity}
+                />
+                <KpiCard
+                  compact
+                  title="Existencia combustible"
+                  value={
+                    dashboardStats.existenciaActualCombustible !== null
+                      ? `${formatNumber(dashboardStats.existenciaActualCombustible)} L`
+                      : 'Sin registros'
+                  }
+                  meta={
+                    dashboardStats.ultimaOperacionPeriodo
+                      ? `Saldo al ${dashboardStats.ultimaOperacionPeriodo.fecha}`
+                      : 'Sin registros en el período'
+                  }
+                  icon={BatteryCharging}
+                />
+                <KpiCard
+                  compact
+                  title="Índice real consumo (IC)"
+                  value={
+                    dashboardStats.indiceRealConsumo !== null
+                      ? `${formatNumber(dashboardStats.indiceRealConsumo)} L/h`
+                      : 'No disponible'
+                  }
+                  meta={
+                    dashboardStats.totalHorasTrabajadas > 0
+                      ? 'Consumido / Horas trabajadas'
+                      : 'Requiere horas > 0.00'
+                  }
+                  icon={Gauge}
+                />
+              </div>
             </div>
 
             <div className="flex lg:col-span-5">
@@ -734,6 +799,8 @@ export function GrupoElectrogenoView({
                 generatorLocation={activeGenerator.entidadObjetivo}
                 minReserveLiters={reservaMinimaLitros}
                 maxCapacityLiters={10000}
+                periodLabel={activePeriodLabel}
+                onNotify={onNotify}
               />
             </div>
           </div>
@@ -1205,68 +1272,202 @@ export function GrupoElectrogenoView({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
-                    <th className="px-4 py-3">Mes</th>
-                    <th className="px-4 py-3 text-right">Horas trabajadas</th>
-                    <th className="px-4 py-3 text-right">Combustible consumido</th>
-                    <th className="px-4 py-3 text-right">Índice de consumo real</th>
-                    <th className="px-4 py-3 text-right">Energía generada</th>
-                    <th className="px-4 py-3 text-right">Combustible abastecido</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {cumulativeSummary.months.map((row) => (
-                    <tr key={row.month} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-medium text-slate-900">
-                        {row.monthLabel}
+          <div className="relative rounded-xl border border-slate-200 bg-white shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const headerLine = `Resumen acumulativo anual · Año ${selectedYear} — IDGEE ${activeGenerator.idgee} (${activeGenerator.entidadObjetivo})`;
+                const columnsLine = [
+                  'Mes',
+                  'Horas trabajadas',
+                  'Combustible consumido',
+                  'Índice de consumo real',
+                  'Energía generada',
+                  'Combustible abastecido',
+                ].join('\t');
+                const monthLines = cumulativeSummary.months.map((row) =>
+                  [
+                    row.monthLabel,
+                    formatNumber(row.horasTrabajadas),
+                    formatNumber(row.combustibleConsumido),
+                    row.indiceConsumoReal !== null
+                      ? formatNumber(row.indiceConsumoReal)
+                      : 'No disponible',
+                    formatNumber(row.energiaGenerada),
+                    formatNumber(row.combustibleAbastecido),
+                  ].join('\t')
+                );
+                const totalLine = [
+                  `TOTAL ${selectedYear}`,
+                  formatNumber(cumulativeSummary.totals.horasTrabajadas),
+                  formatNumber(cumulativeSummary.totals.combustibleConsumido),
+                  cumulativeSummary.totals.indiceConsumoReal !== null
+                    ? formatNumber(cumulativeSummary.totals.indiceConsumoReal)
+                    : 'No disponible',
+                  formatNumber(cumulativeSummary.totals.energiaGenerada),
+                  formatNumber(cumulativeSummary.totals.combustibleAbastecido),
+                ].join('\t');
+
+                void copyTextToClipboard(
+                  [headerLine, columnsLine, ...monthLines, totalLine].join('\n')
+                ).then((ok) => {
+                  if (ok) {
+                    setCopiedAcumulativoAll(true);
+                    onNotify(
+                      'Tabla copiada',
+                      `Se copió el resumen acumulativo completo del año ${selectedYear}.`,
+                      'success'
+                    );
+                    window.setTimeout(() => setCopiedAcumulativoAll(false), 1800);
+                  } else {
+                    onNotify(
+                      'No se pudo copiar',
+                      'El navegador bloqueó el acceso al portapapeles.',
+                      'error'
+                    );
+                  }
+                });
+              }}
+              title={copiedAcumulativoAll ? 'Copiado' : 'Copiar tabla completa'}
+              aria-label="Copiar tabla completa de resumen acumulativo"
+              className={`absolute -top-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs transition-colors ${
+                copiedAcumulativoAll
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-[#0B5CAD] hover:text-[#0B5CAD]'
+              }`}
+            >
+              {copiedAcumulativoAll ? (
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+
+            <div className="overflow-hidden rounded-xl">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+                      <th className="px-4 py-3">Mes</th>
+                      <th className="px-4 py-3 text-right">Horas trabajadas</th>
+                      <th className="px-4 py-3 text-right">Combustible consumido</th>
+                      <th className="px-4 py-3 text-right">Índice de consumo real</th>
+                      <th className="px-4 py-3 text-right">Energía generada</th>
+                      <th className="px-4 py-3 text-right">Combustible abastecido</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cumulativeSummary.months.map((row) => {
+                      const isRowCopied = copiedAcumulativoMonth === row.month;
+                      return (
+                        <tr key={row.month} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5 font-medium text-slate-900">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{row.monthLabel}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const icText =
+                                    row.indiceConsumoReal !== null
+                                      ? `${formatNumber(row.indiceConsumoReal)} L/h`
+                                      : 'No disponible';
+                                  const text = [
+                                    `${row.monthLabel} ${selectedYear} — IDGEE ${activeGenerator.idgee}`,
+                                    `Horas trabajadas: ${formatNumber(row.horasTrabajadas)} h`,
+                                    `Combustible consumido: ${formatNumber(row.combustibleConsumido)} L`,
+                                    `Índice de consumo real: ${icText}`,
+                                    `Energía generada: ${formatNumber(row.energiaGenerada)}`,
+                                    `Combustible abastecido: ${formatNumber(row.combustibleAbastecido)} L`,
+                                  ].join('\n');
+                                  void copyTextToClipboard(text).then((ok) => {
+                                    if (ok) {
+                                      setCopiedAcumulativoMonth(row.month);
+                                      onNotify(
+                                        'Mes copiado',
+                                        `Se copiaron los datos de ${row.monthLabel} ${selectedYear}.`,
+                                        'success'
+                                      );
+                                      window.setTimeout(
+                                        () =>
+                                          setCopiedAcumulativoMonth((prev) =>
+                                            prev === row.month ? null : prev
+                                          ),
+                                        1800
+                                      );
+                                    } else {
+                                      onNotify(
+                                        'No se pudo copiar',
+                                        'El navegador bloqueó el acceso al portapapeles.',
+                                        'error'
+                                      );
+                                    }
+                                  });
+                                }}
+                                title={
+                                  isRowCopied
+                                    ? 'Copiado'
+                                    : `Copiar datos de ${row.monthLabel}`
+                                }
+                                aria-label={`Copiar datos de ${row.monthLabel}`}
+                                className={`inline-flex h-5 w-5 -translate-y-0.5 items-center justify-center rounded-full border shadow-2xs transition-colors ${
+                                  isRowCopied
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                    : 'border-slate-200 bg-white text-slate-400 hover:border-[#0B5CAD] hover:text-[#0B5CAD]'
+                                }`}
+                              >
+                                {isRowCopied ? (
+                                  <Check className="h-3 w-3" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-2.5 w-2.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
+                            {formatNumber(row.horasTrabajadas)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
+                            {formatNumber(row.combustibleConsumido)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                            {row.indiceConsumoReal !== null
+                              ? formatNumber(row.indiceConsumoReal)
+                              : 'No disponible'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
+                            {formatNumber(row.energiaGenerada)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            {formatNumber(row.combustibleAbastecido)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-300 bg-[#084685]/5 font-semibold text-slate-900">
+                      <td className="px-4 py-3">TOTAL {selectedYear}</td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums">
+                        {formatNumber(cumulativeSummary.totals.horasTrabajadas)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
-                        {formatNumber(row.horasTrabajadas)}
+                      <td className="px-4 py-3 text-right font-mono tabular-nums">
+                        {formatNumber(cumulativeSummary.totals.combustibleConsumido)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
-                        {formatNumber(row.combustibleConsumido)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                        {row.indiceConsumoReal !== null
-                          ? formatNumber(row.indiceConsumoReal)
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B5CAD]">
+                        {cumulativeSummary.totals.indiceConsumoReal !== null
+                          ? formatNumber(cumulativeSummary.totals.indiceConsumoReal)
                           : 'No disponible'}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
-                        {formatNumber(row.energiaGenerada)}
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                        {formatNumber(cumulativeSummary.totals.energiaGenerada)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-700">
-                        {formatNumber(row.combustibleAbastecido)}
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-800">
+                        {formatNumber(cumulativeSummary.totals.combustibleAbastecido)}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-slate-300 bg-[#084685]/5 font-semibold text-slate-900">
-                    <td className="px-4 py-3">TOTAL {selectedYear}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                      {formatNumber(cumulativeSummary.totals.horasTrabajadas)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                      {formatNumber(cumulativeSummary.totals.combustibleConsumido)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B5CAD]">
-                      {cumulativeSummary.totals.indiceConsumoReal !== null
-                        ? formatNumber(cumulativeSummary.totals.indiceConsumoReal)
-                        : 'No disponible'}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
-                      {formatNumber(cumulativeSummary.totals.energiaGenerada)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-800">
-                      {formatNumber(cumulativeSummary.totals.combustibleAbastecido)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           </div>
         </div>
