@@ -328,6 +328,7 @@ export function computeElectricidadConsumoMwhForPeriod(
 export interface GeeMonthlyStats {
   cantidadActivos: number;
   potenciaInstaladaMw: number;
+  abastecidoLitros: number;
   abastecidoMilesL: number;
   consumidoMilesL: number;
   energiaGeneradaMwh: number;
@@ -375,6 +376,7 @@ export function computeGeeStatsForPeriod(
   return {
     cantidadActivos,
     potenciaInstaladaMw,
+    abastecidoLitros: round2(abastecidoL),
     abastecidoMilesL: round2(abastecidoL / 1000),
     consumidoMilesL: round2(consumidoL / 1000),
     energiaGeneradaMwh: round2(energiaKwh / 1000),

@@ -46,6 +46,7 @@ import { Modelo5073HistoricoModal } from './Modelo5073HistoricoModal';
 import {
   computeAsignadoForPeriod,
   computeConsumoForPeriod,
+  computeGeeStatsForPeriod,
   formatPeriodShort,
   getPrevPeriod,
   resolveCol14ForRow,
@@ -380,6 +381,17 @@ export function Modelo5073View({
     ]
   );
 
+  // Estadísticas mensuales de Grupo Electrógeno (incluye combustible abastecido en Resumen acumulativo)
+  const geeStatsForPeriod = useMemo(
+    () =>
+      computeGeeStatsForPeriod(
+        grupoElectrogeno,
+        Number(selectedYear),
+        Number(selectedMonth)
+      ),
+    [grupoElectrogeno, selectedYear, selectedMonth]
+  );
+
   // Inventario Final (Columna 6) para filas 140, 220 y 970
   const col6Map = useMemo(() => {
     const y = Number(selectedYear);
@@ -439,6 +451,21 @@ export function Modelo5073View({
     fila: string,
     colNum: number
   ): { text: string; title?: string; isNegative?: boolean } => {
+    if (
+      colNum === 1 &&
+      (fila === '140' || fila === '970') &&
+      geeStatsForPeriod.abastecidoLitros > 0
+    ) {
+      const formatted = geeStatsForPeriod.abastecidoMilesL.toFixed(2);
+      const sourceNote =
+        fila === '140'
+          ? `Mismo valor que Col. 1, Fila 970 · Abastecido GEE (${selectedMonthLabel} ${selectedYear}): ${formatNumber(geeStatsForPeriod.abastecidoLitros)} L ÷ 1 000 = ${formatted} Miles L (Grupo Electrógeno / Resumen acumulativo)`
+          : `Compras a CUPET / Abastecido GEE (${selectedMonthLabel} ${selectedYear}): ${formatNumber(geeStatsForPeriod.abastecidoLitros)} L ÷ 1 000 = ${formatted} Miles L (Grupo Electrógeno / Resumen acumulativo)`;
+      return {
+        text: formatted,
+        title: sourceNote,
+      };
+    }
     if (colNum === 6 && (fila === '140' || fila === '220' || fila === '970')) {
       const res = col6Map.get(fila);
       if (res && res.value !== null) {
