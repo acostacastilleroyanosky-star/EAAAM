@@ -679,15 +679,11 @@ export function LubricantesView({
                 <p className="mt-0.5 text-[7.5px] font-bold uppercase tracking-tight text-slate-700">
                   Aguas Mariel
                 </p>
-                <p className="text-[8px] font-semibold text-slate-600">República de Cuba</p>
               </div>
 
               <div className="col-span-4 flex flex-col items-center justify-center border-r border-slate-900 p-2 text-center">
                 <p className="text-[10.5px] font-bold uppercase tracking-wide">
                   Gestión y Conciliación de Lubricantes
-                </p>
-                <p className="mt-0.5 text-[8.5px] font-medium text-slate-600">
-                  Balance mensual: Saldo Final = Saldo Inicial + Entradas − Salidas
                 </p>
               </div>
 
@@ -743,27 +739,25 @@ export function LubricantesView({
             ) : (
               <table className="w-full table-fixed border-collapse text-center text-[9.5px] leading-tight">
                 <colgroup>
-                  <col className="w-[8.5%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[4.2%]" />
-                  <col className="w-[6.3%]" />
+                  <col className="w-[9.5%]" />
+                  <col className="w-[20.5%]" />
+                  <col className="w-[5%]" />
                   <col className="w-[5.5%]" />
-                  <col className="w-[5.2%]" />
-                  <col className="w-[6.2%]" />
-                  <col className="w-[7.2%]" />
-                  <col className="w-[5.2%]" />
-                  <col className="w-[6.8%]" />
-                  <col className="w-[5.2%]" />
-                  <col className="w-[6.8%]" />
-                  <col className="w-[5.2%]" />
-                  <col className="w-[6.2%]" />
+                  <col className="w-[6.5%]" />
+                  <col className="w-[7.5%]" />
+                  <col className="w-[5.5%]" />
+                  <col className="w-[7.5%]" />
+                  <col className="w-[5.5%]" />
+                  <col className="w-[7.5%]" />
+                  <col className="w-[5.5%]" />
+                  <col className="w-[6.5%]" />
                   <col className="w-[7.5%]" />
                 </colgroup>
 
                 <thead>
                   <tr className="bg-slate-50 text-[8.5px] font-bold uppercase text-slate-900 print:bg-white">
                     <th
-                      colSpan={5}
+                      colSpan={3}
                       className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle"
                     >
                       IDENTIFICACIÓN DEL PRODUCTO
@@ -798,8 +792,6 @@ export function LubricantesView({
                     <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Código</th>
                     <th className="border-r border-b border-slate-900 px-1.5 py-1.5 text-center align-middle">Descripción</th>
                     <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">U.M.</th>
-                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Ubicación</th>
-                    <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cuenta</th>
                     <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Cant.</th>
                     <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Precio</th>
                     <th className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle">Importe</th>
@@ -814,12 +806,12 @@ export function LubricantesView({
 
                   {/* Fila de numeración de columnas (estilo oficial 5073) */}
                   <tr className="bg-slate-100 font-mono text-[8px] font-bold text-slate-700 print:bg-white">
-                    {Array.from({ length: 15 }, (_, idx) => (
+                    {Array.from({ length: 13 }, (_, idx) => (
                       <th
                         key={idx + 1}
-                        className={`${idx < 14 ? 'border-r' : ''} border-b border-slate-900 px-1 py-0.5 text-center align-middle`}
+                        className={`${idx < 12 ? 'border-r' : ''} border-b border-slate-900 px-1 py-0.5 text-center align-middle`}
                       >
-                        {idx === 0 ? 'A' : idx === 1 ? 'B' : idx === 2 ? 'C' : idx === 3 ? 'D' : idx === 4 ? 'E' : idx - 4}
+                        {idx === 0 ? 'A' : idx === 1 ? 'B' : idx === 2 ? 'C' : idx - 2}
                       </th>
                     ))}
                   </tr>
@@ -832,7 +824,7 @@ export function LubricantesView({
                         {group.codigo}
                       </td>
                       <td
-                        colSpan={14}
+                        colSpan={12}
                         className="border-b border-slate-900 px-2 py-1 text-left align-middle text-[9px] uppercase tracking-wide"
                       >
                         {group.categoria}
@@ -844,10 +836,10 @@ export function LubricantesView({
                       headerRow,
                       ...(group.rows.length === 0
                         ? [
-                            <tr key={`empty-${group.codigo}`} className="text-slate-400 italic">
+                            <tr key={`empty-${group.codigo}`} className="text-slate-500 italic">
                               <td
-                                colSpan={15}
-                                className="border-b border-slate-300 px-2 py-1.5 text-center align-middle text-[9px]"
+                                colSpan={13}
+                                className="border-b border-slate-900 px-2 py-1.5 text-center align-middle text-[9px]"
                               >
                                 Sin existencias ni movimientos de {group.categoria} en {monthLabel} {selectedYear}
                               </td>
@@ -862,54 +854,48 @@ export function LubricantesView({
                                   : 'hover:bg-slate-50/80'
                               }
                             >
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono font-semibold text-slate-900">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono font-semibold text-slate-900">
                                 {r.codigo}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1.5 py-1.5 text-center align-middle font-medium text-slate-800">
+                              <td className="border-r border-b border-slate-900 px-1.5 py-1.5 text-center align-middle font-medium text-slate-800">
                                 {r.descripcion}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle text-slate-700">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle text-slate-700">
                                 {r.um}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle text-slate-600">
-                                {r.ubicacion || '—'}
-                              </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono text-slate-700">
-                                {r.cuentaContable || '—'}
-                              </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-800">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-800">
                                 {fmtCell(r.inicialCantidad)}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
                                 {fmtCell(r.inicialPrecio)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-medium text-slate-900">
                                 {fmtCell(r.inicialImporte)}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-emerald-700">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-emerald-700">
                                 {fmtCell(r.entradasCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-emerald-800">
                                 {fmtCell(r.entradasImporte)}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-amber-700">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-semibold text-amber-700">
                                 {fmtCell(r.salidasCantidad)}
                               </td>
                               <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-amber-800">
                                 {fmtCell(r.salidasImporte)}
                               </td>
                               <td
-                                className={`border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
+                                className={`border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
                                   r.hasNegativeBalance ? 'text-red-700' : 'text-[#0B4F8A] print:text-slate-900'
                                 }`}
                               >
                                 {fmtCell(r.finalCantidad)}
                               </td>
-                              <td className="border-r border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
+                              <td className="border-r border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums text-slate-600">
                                 {fmtCell(r.finalPrecio)}
                               </td>
                               <td
-                                className={`border-b border-slate-300 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
+                                className={`border-b border-slate-900 px-1 py-1.5 text-center align-middle font-mono tabular-nums font-bold ${
                                   r.hasNegativeBalance ? 'text-red-700' : 'text-slate-900'
                                 }`}
                               >
@@ -922,7 +908,7 @@ export function LubricantesView({
                         className="bg-slate-50 font-semibold text-slate-800 print:bg-white"
                       >
                         <td
-                          colSpan={5}
+                          colSpan={3}
                           className="border-r border-b border-slate-900 px-2 py-1 text-center align-middle text-[8.5px] uppercase"
                         >
                           Subtotal {group.codigo} — {group.categoria}
@@ -965,7 +951,7 @@ export function LubricantesView({
                 <tfoot>
                   <tr className="bg-slate-200/80 font-bold text-slate-900 print:bg-slate-100">
                     <td
-                      colSpan={5}
+                      colSpan={3}
                       className="border-r border-b border-slate-900 px-2 py-2 text-center align-middle text-[9.5px] uppercase"
                     >
                       SUMA DE CONTROL (TOTAL GENERAL)
@@ -1120,53 +1106,53 @@ export function LubricantesView({
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-center text-xs">
+                <table className="w-full border-collapse border border-slate-300 text-center text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Tipo</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Fecha / Doc.</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Código</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Descripción</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Categoría</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Cantidad</th>
-                      <th className="border-r border-slate-200 px-2.5 py-2 text-center align-middle">Precio</th>
-                      <th className={`px-2.5 py-2 text-center align-middle ${!readOnly ? 'border-r border-slate-200' : ''}`}>
+                    <tr className="bg-slate-50 text-[11px] font-semibold text-slate-700">
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Tipo</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Fecha / Doc.</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Código</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Descripción</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Categoría</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Cantidad</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">Precio</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">
                         Importe ($)
                       </th>
                       {!readOnly && (
-                        <th className="px-2 py-2 text-center align-middle">Acciones</th>
+                        <th className="border border-slate-300 px-2 py-2 text-center align-middle">Acciones</th>
                       )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {computed.saldosIniciales.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50">
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-semibold text-[#0B4F8A]">
+                        <td className="border border-slate-300 px-2 py-1.5 font-semibold text-[#0B4F8A]">
                           Saldo Inicial
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-500">
+                        <td className="border border-slate-300 px-2 py-1.5 text-slate-500">
                           Inicio {String(s.month).padStart(2, '0')}/{s.year}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold text-slate-900">
                           {s.codigo}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                        <td className="border border-slate-300 px-2 py-1.5 text-slate-800">
                           {s.descripcion}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-600">
+                        <td className="border border-slate-300 px-2 py-1.5 text-slate-600">
                           {s.categoria}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                           {formatNumber(s.cantidad)} {s.um}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                           {formatNumber(s.precio)}
                         </td>
-                        <td className={`px-2 py-1.5 font-mono font-semibold tabular-nums ${!readOnly ? 'border-r border-slate-100' : ''}`}>
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold tabular-nums">
                           {formatNumber(s.importe)}
                         </td>
                         {!readOnly && (
-                          <td className="px-2 py-1.5">
+                          <td className="border border-slate-300 px-2 py-1.5">
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -1195,36 +1181,36 @@ export function LubricantesView({
                     {[...computed.entradas, ...computed.salidas].map((m) => (
                       <tr key={m.id} className="hover:bg-slate-50">
                         <td
-                          className={`border-r border-slate-100 px-2 py-1.5 font-semibold ${
+                          className={`border border-slate-300 px-2 py-1.5 font-semibold ${
                             m.tipo === 'Entrada' ? 'text-emerald-700' : 'text-amber-700'
                           }`}
                         >
                           {m.tipo}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono text-slate-600">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono text-slate-600">
                           {m.fecha} {m.documento ? `· ${m.documento}` : ''}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold text-slate-900">
                           {m.codigo}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                        <td className="border border-slate-300 px-2 py-1.5 text-slate-800">
                           {m.descripcion}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 text-slate-600">
+                        <td className="border border-slate-300 px-2 py-1.5 text-slate-600">
                           {m.categoria}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                           {m.tipo === 'Entrada' ? '+' : '−'}
                           {formatNumber(m.cantidad)} {m.um}
                         </td>
-                        <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                           {formatNumber(m.precio)}
                         </td>
-                        <td className={`px-2 py-1.5 font-mono font-semibold tabular-nums ${!readOnly ? 'border-r border-slate-100' : ''}`}>
+                        <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold tabular-nums">
                           {formatNumber(m.importe)}
                         </td>
                         {!readOnly && (
-                          <td className="px-2 py-1.5">
+                          <td className="border border-slate-300 px-2 py-1.5">
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -1367,37 +1353,37 @@ export function LubricantesView({
                   No hay renglones de saldo inicial en {monthLabel} {selectedYear}.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="overflow-x-auto rounded-lg border border-slate-300">
                   <table className="w-full border-collapse text-center text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                        <th className="border-r border-slate-200 px-2.5 py-2">Código</th>
-                        <th className="border-r border-slate-200 px-2.5 py-2">Descripción</th>
-                        <th className="border-r border-slate-200 px-2.5 py-2">Cantidad</th>
-                        <th className="border-r border-slate-200 px-2.5 py-2">Precio</th>
-                        <th className="border-r border-slate-200 px-2.5 py-2">Importe ($)</th>
-                        <th className="px-2 py-2">Acciones</th>
+                      <tr className="bg-slate-50 text-[11px] font-semibold text-slate-700">
+                        <th className="border border-slate-300 px-2.5 py-2">Código</th>
+                        <th className="border border-slate-300 px-2.5 py-2">Descripción</th>
+                        <th className="border border-slate-300 px-2.5 py-2">Cantidad</th>
+                        <th className="border border-slate-300 px-2.5 py-2">Precio</th>
+                        <th className="border border-slate-300 px-2.5 py-2">Importe ($)</th>
+                        <th className="border border-slate-300 px-2 py-2">Acciones</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {computed.saldosIniciales.map((s) => (
                         <tr key={s.id} className="hover:bg-slate-50">
-                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold text-slate-900">
+                          <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold text-slate-900">
                             {s.codigo}
                           </td>
-                          <td className="border-r border-slate-100 px-2 py-1.5 text-slate-800">
+                          <td className="border border-slate-300 px-2 py-1.5 text-slate-800">
                             {s.descripcion}
                           </td>
-                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                             {formatNumber(s.cantidad)} {s.um}
                           </td>
-                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono tabular-nums">
+                          <td className="border border-slate-300 px-2 py-1.5 font-mono tabular-nums">
                             {formatNumber(s.precio)}
                           </td>
-                          <td className="border-r border-slate-100 px-2 py-1.5 font-mono font-semibold tabular-nums">
+                          <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold tabular-nums">
                             {formatNumber(s.importe)}
                           </td>
-                          <td className="px-2 py-1.5">
+                          <td className="border border-slate-300 px-2 py-1.5">
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
