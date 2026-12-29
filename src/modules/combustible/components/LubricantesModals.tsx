@@ -39,7 +39,6 @@ export function SaldoInicialModal({
   const [descripcion, setDescripcion] = useState('');
   const [categoria, setCategoria] = useState<LubricanteCategoria>('ACEITE MOTOR');
   const [um, setUm] = useState('L');
-  const [ubicacion, setUbicacion] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [precio, setPrecio] = useState('');
   const [cuentaContable, setCuentaContable] = useState('');
@@ -56,7 +55,6 @@ export function SaldoInicialModal({
       setDescripcion(initialRecord.descripcion);
       setCategoria(initialRecord.categoria);
       setUm(initialRecord.um);
-      setUbicacion(initialRecord.ubicacion);
       setCantidad(String(initialRecord.cantidad));
       setPrecio(String(initialRecord.precio));
       setCuentaContable(initialRecord.cuentaContable);
@@ -66,7 +64,6 @@ export function SaldoInicialModal({
       setDescripcion('');
       setCategoria('ACEITE MOTOR');
       setUm('L');
-      setUbicacion('Almacén Principal');
       setCantidad('');
       setPrecio('');
       setCuentaContable('');
@@ -118,7 +115,7 @@ export function SaldoInicialModal({
         descripcion: descripcion.trim(),
         categoria,
         um: um.trim(),
-        ubicacion: ubicacion.trim(),
+        ubicacion: mode === 'edit' && initialRecord ? initialRecord.ubicacion : '',
         cantidad: round2Lub(parsedCantidad),
         precio: Math.round(parsedPrecio * 10000) / 10000,
         importe: computedImporte,
@@ -200,7 +197,7 @@ export function SaldoInicialModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="lub-si-cat" className="mb-1 block text-xs font-medium text-slate-700">
               Categoría *
@@ -235,21 +232,6 @@ export function SaldoInicialModal({
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label htmlFor="lub-si-ubi" className="mb-1 block text-xs font-medium text-slate-700">
-              Ubicación
-            </label>
-            <input
-              id="lub-si-ubi"
-              type="text"
-              maxLength={120}
-              value={ubicacion}
-              onChange={(e) => setUbicacion(e.target.value)}
-              placeholder="Almacén / Taller"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
-            />
           </div>
         </div>
 
@@ -363,7 +345,7 @@ export function MovimientoLubricanteModal({
   const [descripcion, setDescripcion] = useState('');
   const [categoria, setCategoria] = useState<LubricanteCategoria>(defaultCategoria);
   const [um, setUm] = useState('L');
-  const [ubicacion, setUbicacion] = useState('Almacén Principal');
+  const [ubicacion, setUbicacion] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [precio, setPrecio] = useState('');
   const [cuentaContable, setCuentaContable] = useState('');
@@ -409,7 +391,7 @@ export function MovimientoLubricanteModal({
       setDescripcion('');
       setCategoria(defaultCategoria);
       setUm('L');
-      setUbicacion('Almacén Principal');
+      setUbicacion('');
       setCantidad('');
       setPrecio('');
       setCuentaContable('');
@@ -618,7 +600,7 @@ export function MovimientoLubricanteModal({
               <option value="__manual__">— Ingresar manualmente / nuevo producto —</option>
               {productosDisponibles.map((p) => (
                 <option key={p.key} value={p.key}>
-                  {p.codigo} · {p.descripcion} ({p.ubicacion || 'Sin ubic.'}) — Disp.:{' '}
+                  {p.codigo} · {p.descripcion} — Disp.:{' '}
                   {formatNumber(p.finalCantidad)} {p.um}
                 </option>
               ))}
@@ -708,7 +690,7 @@ export function MovimientoLubricanteModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="lub-mov-um" className="mb-1 block text-xs font-medium text-slate-700">
               UM *
@@ -725,21 +707,6 @@ export function MovimientoLubricanteModal({
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label htmlFor="lub-mov-ubi" className="mb-1 block text-xs font-medium text-slate-700">
-              Ubicación
-            </label>
-            <input
-              id="lub-mov-ubi"
-              type="text"
-              maxLength={120}
-              value={ubicacion}
-              onChange={(e) => setUbicacion(e.target.value)}
-              placeholder="Almacén / Taller"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0B5CAD] focus:ring-2 focus:ring-[#0B5CAD]/15 focus:outline-none"
-            />
           </div>
 
           <div>
@@ -785,7 +752,7 @@ export function MovimientoLubricanteModal({
               >
                 {stockInfo.found
                   ? `Disponible: ${formatNumber(stockInfo.disponible)} ${stockInfo.um}`
-                  : 'Sin existencia previa registrada para este código/ubicación'}
+                  : 'Sin existencia previa registrada para este código'}
               </p>
             )}
           </div>

@@ -135,7 +135,7 @@ export function OperationFormModal({
     const hIni = parseReqNum(horometroInicial);
     const hFin = parseReqNum(horometroFinal);
     const abast = parseOptNum(combustibleAbastecido);
-    const cons = parseReqNum(combustibleConsumido);
+    const cons = parseOptNum(combustibleConsumido);
     const exIni =
       existenciaInicialManual.trim() === '' ? null : Number(existenciaInicialManual);
 
@@ -235,7 +235,7 @@ export function OperationFormModal({
 
   const hasAllNumericInputs =
     horometroFinal.trim() !== '' &&
-    combustibleConsumido.trim() !== '';
+    (combustibleConsumido.trim() !== '' || combustibleAbastecido.trim() !== '');
 
   const hasHistoricalCoefDifference =
     isEdit &&
@@ -379,13 +379,13 @@ export function OperationFormModal({
           {/* Par 4: Combustible consumido y Combustible abastecido */}
           <div>
             <label className="block text-[11px] font-medium text-slate-600">
-              Comb. consumido (L) *
+              Comb. consumido (L)
             </label>
             <input
               type="number"
               step="0.01"
               min="0"
-              required
+              placeholder="0.00 (opcional)"
               value={combustibleConsumido}
               onChange={(e) => setCombustibleConsumido(e.target.value)}
               className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 tabular-nums focus:border-blue-600 focus:outline-none"
