@@ -513,6 +513,7 @@
         "capacidadKva": { "type": "number" },
         "idgee": { "type": "string", "maxLength": 60 },
         "estado": { "type": "string", "enum": ["Activo", "En mantenimiento", "Inactivo"] },
+        "tarjetaId": { "type": "string", "maxLength": 128 },
         "parameters": { "type": "object" },
         "parameterHistory": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 64 },

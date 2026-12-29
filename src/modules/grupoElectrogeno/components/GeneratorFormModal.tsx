@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { DEFAULT_REFERENCE_PARAMETERS } from '../../../data/grupoElectrogenoDefaults';
+import type {
+  CombustibleRecord,
+  TarjetaCombustibleRecord,
+  VehiculoRecord,
+} from '../../../types/generales';
 import type { GeneratorParameters, GeneratorRecord } from '../../../types/grupoElectrogeno';
 
 interface GeneratorFormModalProps {
   open: boolean;
   editingGenerator: GeneratorRecord | null;
   existingGenerators: GeneratorRecord[];
+  tarjetas: TarjetaCombustibleRecord[];
+  combustibles: CombustibleRecord[];
+  vehiculos: VehiculoRecord[];
   currentUserLabel: string;
   onClose: () => void;
   onSave: (generator: GeneratorRecord, isEdit: boolean, parameterChangeNote?: string) => void;
@@ -16,6 +24,9 @@ export function GeneratorFormModal({
   open,
   editingGenerator,
   existingGenerators,
+  tarjetas,
+  combustibles,
+  vehiculos,
   currentUserLabel,
   onClose,
   onSave,
@@ -31,6 +42,7 @@ export function GeneratorFormModal({
   const [capacidadKva, setCapacidadKva] = useState('625');
   const [idgee, setIdgee] = useState('');
   const [estado, setEstado] = useState<GeneratorRecord['estado']>('Activo');
+  const [tarjetaId, setTarjetaId] = useState<string>('');
 
   const [indiceSinCargaLh, setIndiceSinCargaLh] = useState('20');
   const [indiceConCargaLh, setIndiceConCargaLh] = useState('55');
@@ -58,6 +70,7 @@ export function GeneratorFormModal({
       setCapacidadKva(String(editingGenerator.capacidadKva));
       setIdgee(editingGenerator.idgee);
       setEstado(editingGenerator.estado);
+      setTarjetaId(editingGenerator.tarjetaId ?? '');
 
       setIndiceSinCargaLh(String(editingGenerator.parameters.indiceSinCargaLh));
       setIndiceConCargaLh(String(editingGenerator.parameters.indiceConCargaLh));
@@ -79,6 +92,7 @@ export function GeneratorFormModal({
       setCapacidadKva('');
       setIdgee('');
       setEstado('Activo');
+      setTarjetaId('');
 
       setIndiceSinCargaLh(String(DEFAULT_REFERENCE_PARAMETERS.indiceSinCargaLh));
       setIndiceConCargaLh(String(DEFAULT_REFERENCE_PARAMETERS.indiceConCargaLh));
@@ -160,6 +174,7 @@ export function GeneratorFormModal({
       capacidadKva: cap,
       idgee: idgee.trim(),
       estado,
+      tarjetaId: tarjetaId.trim() || null,
       parameters: nextParams,
       parameterHistory: editingGenerator?.parameterHistory ?? [],
       createdAt: editingGenerator?.createdAt ?? nowIso,
@@ -307,6 +322,41 @@ export function GeneratorFormModal({
                 <option value="En mantenimiento">En mantenimiento</option>
                 <option value="Inactivo">Inactivo</option>
               </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label
+                htmlFor="gee-tarjeta-asociada"
+                className="block text-[11px] font-medium text-slate-600"
+              >
+                Tarjeta magnética asociada
+              </label>
+              <select
+                id="gee-tarjeta-asociada"
+                value={tarjetaId}
+                onChange={(e) => setTarjetaId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="">Sin tarjeta asociada (Tiro directo)</option>
+                {tarjetas.map((t) => {
+                  const fuelName =
+                    combustibles.find((c) => c.id === t.combustibleId)?.nombre ?? 'Sin combustible';
+                  const veh = t.vehiculoId
+                    ? vehiculos.find((v) => v.id === t.vehiculoId)?.matricula
+                    : null;
+                  const details = [fuelName, veh ? `Veh. ${veh}` : 'Sin vehículo', t.estado].join(
+                    ' · '
+                  );
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {t.numeroTarjeta} — {details}
+                    </option>
+                  );
+                })}
+              </select>
+              <p className="mt-1 text-[10.5px] text-slate-500">
+                Si seleccionas una tarjeta, su consumo mensual se reflejará en el Modelo 5073-09 (Col. 9, Fila 970) y se restará de la Col. 3, Fila 140.
+              </p>
             </div>
           </div>
         </section>

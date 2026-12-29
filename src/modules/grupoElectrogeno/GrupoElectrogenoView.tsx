@@ -147,6 +147,7 @@ export function GrupoElectrogenoView({
   onNotify,
 }: GrupoElectrogenoViewProps) {
   const {
+    catalogs,
     grupoElectrogeno,
     setGrupoElectrogeno,
     geeFilter,
@@ -857,6 +858,34 @@ export function GrupoElectrogenoView({
                   <dt className="text-[11px] text-slate-500">Estado operativo</dt>
                   <dd className="mt-0.5 font-medium text-slate-900">{activeGenerator.estado}</dd>
                 </div>
+                <div className="col-span-2 border-t border-slate-100 pt-2.5">
+                  <dt className="text-[11px] text-slate-500">Tarjeta magnética asociada</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">
+                    {(() => {
+                      if (!activeGenerator.tarjetaId) {
+                        return 'Sin tarjeta asociada (Tiro directo)';
+                      }
+                      const card = catalogs.tarjetas.find(
+                        (t) => t.id === activeGenerator.tarjetaId
+                      );
+                      if (!card) {
+                        return 'Tarjeta no encontrada en el catálogo';
+                      }
+                      const fuelName = catalogs.combustible.find(
+                        (c) => c.id === card.combustibleId
+                      )?.nombre;
+                      return (
+                        <span>
+                          <span className="font-mono font-semibold text-[#0B5CAD]">
+                            {card.numeroTarjeta}
+                          </span>
+                          {fuelName ? ` · ${fuelName}` : ''}
+                          {` · ${card.estado}`}
+                        </span>
+                      );
+                    })()}
+                  </dd>
+                </div>
               </dl>
             </div>
 
@@ -1501,6 +1530,9 @@ export function GrupoElectrogenoView({
         open={genModalOpen}
         editingGenerator={editingGenerator}
         existingGenerators={generators}
+        tarjetas={catalogs.tarjetas}
+        combustibles={catalogs.combustible}
+        vehiculos={catalogs.vehiculos}
         currentUserLabel={currentUserLabel}
         onClose={() => {
           setGenModalOpen(false);

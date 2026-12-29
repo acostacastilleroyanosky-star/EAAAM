@@ -233,7 +233,7 @@ export const MODELO_5073_ROWS: readonly Modelo5073RowDef[] = [
     producto: 'Diesel Total utilizado',
     fila: '970',
     um: 'Miles L',
-    blockedColumns: BLOCKED_TARJETA_COLS,
+    blockedColumns: [7, 8, 10, 11, 12, 13],
   },
   {
     id: 'row-980',

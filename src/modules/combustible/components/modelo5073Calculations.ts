@@ -330,6 +330,7 @@ export interface GeeMonthlyStats {
   potenciaInstaladaMw: number;
   abastecidoLitros: number;
   abastecidoMilesL: number;
+  consumidoLitros: number;
   consumidoMilesL: number;
   energiaGeneradaMwh: number;
   existenciaFinalMilesL: number | null;
@@ -378,10 +379,66 @@ export function computeGeeStatsForPeriod(
     potenciaInstaladaMw,
     abastecidoLitros: round2(abastecidoL),
     abastecidoMilesL: round2(abastecidoL / 1000),
+    consumidoLitros: round2(consumidoL),
     consumidoMilesL: round2(consumidoL / 1000),
     energiaGeneradaMwh: round2(energiaKwh / 1000),
     existenciaFinalMilesL: hasUpToPeriodOp ? round2(existenciaSumL / 1000) : null,
     hasAnyOperations: gee.operations.length > 0,
+  };
+}
+
+export interface GeeTarjetaConsumoStats {
+  hasLinkedCard: boolean;
+  linkedCardNumbers: string[];
+  consumoLitros: number;
+  consumoMilesL: number;
+}
+
+export function computeGeeTarjetaConsumoForPeriod(
+  gee: GrupoElectrogenoPersistedState,
+  combustibles: NonNullable<Parameters<typeof computeCardSubmayorPeriod>[1]>[],
+  tarjetas: Parameters<typeof computeCardSubmayorPeriod>[0][],
+  fuelMovements: Parameters<typeof computeCardSubmayorPeriod>[2],
+  year: number,
+  month: number
+): GeeTarjetaConsumoStats {
+  const uniqueCardIds = Array.from(
+    new Set(
+      gee.generators
+        .map((g) => (typeof g.tarjetaId === 'string' ? g.tarjetaId.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+
+  if (uniqueCardIds.length === 0) {
+    return {
+      hasLinkedCard: false,
+      linkedCardNumbers: [],
+      consumoLitros: 0,
+      consumoMilesL: 0,
+    };
+  }
+
+  const yearStr = String(year);
+  const monthStr = String(month).padStart(2, '0');
+  let consumoLitros = 0;
+  const linkedCardNumbers: string[] = [];
+
+  for (const cardId of uniqueCardIds) {
+    const card = tarjetas.find((t) => t.id === cardId);
+    if (!card) continue;
+    linkedCardNumbers.push(card.numeroTarjeta);
+    const fuel = combustibles.find((f) => f.id === card.combustibleId);
+    if (!fuel) continue;
+    const period = computeCardSubmayorPeriod(card, fuel, fuelMovements, yearStr, monthStr);
+    consumoLitros = round2(consumoLitros + period.totalConsumosLitros);
+  }
+
+  return {
+    hasLinkedCard: linkedCardNumbers.length > 0,
+    linkedCardNumbers,
+    consumoLitros,
+    consumoMilesL: consumoLitros > 0 ? round2(consumoLitros / 1000) : 0,
   };
 }
 

@@ -49,6 +49,7 @@ import type {
 import {
   OperationType,
   auth,
+  clampOptStr,
   clampStr,
   db,
   handleFirestoreError,
@@ -917,6 +918,10 @@ export async function fetchGrupoElectrogenoDb(): Promise<GrupoElectrogenoPersist
       capacidadKva: Number(r.capacidadKva ?? 0),
       idgee: String(r.idgee ?? ''),
       estado: r.estado as GeneratorRecord['estado'],
+      tarjetaId:
+        typeof r.tarjetaId === 'string' && r.tarjetaId.trim().length > 0
+          ? r.tarjetaId.trim()
+          : null,
       parameters: (r.parameters ?? {}) as GeneratorParameters,
       parameterHistory: Array.isArray(r.parameterHistory)
         ? (r.parameterHistory as ParameterChangeHistoryEntry[])
@@ -995,6 +1000,7 @@ export async function upsertGeneratorDb(record: GeneratorRecord): Promise<void> 
     capacidadKva: nonNegativeNum(record.capacidadKva),
     idgee: clampStr(record.idgee, 60),
     estado: record.estado,
+    tarjetaId: clampOptStr(record.tarjetaId, 128),
     parameters: record.parameters,
     parameterHistory: (record.parameterHistory ?? []).slice(-200),
     createdAt: clampStr(record.createdAt, 64),
@@ -1495,6 +1501,10 @@ export function subscribeGrupoElectrogenoDb(
               capacidadKva: Number(r.capacidadKva ?? 0),
               idgee: String(r.idgee ?? ''),
               estado: r.estado as GeneratorRecord['estado'],
+              tarjetaId:
+                typeof r.tarjetaId === 'string' && r.tarjetaId.trim().length > 0
+                  ? r.tarjetaId.trim()
+                  : null,
               parameters: (r.parameters ?? {}) as GeneratorParameters,
               parameterHistory: Array.isArray(r.parameterHistory)
                 ? (r.parameterHistory as ParameterChangeHistoryEntry[])

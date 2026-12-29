@@ -29,6 +29,7 @@ export interface GeneratorRecord {
   capacidadKva: number;
   idgee: string;
   estado: 'Activo' | 'En mantenimiento' | 'Inactivo';
+  tarjetaId?: string | null;
   parameters: GeneratorParameters;
   parameterHistory: ParameterChangeHistoryEntry[];
   createdAt: string;

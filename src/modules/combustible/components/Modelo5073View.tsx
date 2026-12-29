@@ -47,6 +47,7 @@ import {
   computeAsignadoForPeriod,
   computeConsumoForPeriod,
   computeGeeStatsForPeriod,
+  computeGeeTarjetaConsumoForPeriod,
   formatPeriodShort,
   getPrevPeriod,
   resolveCol14ForRow,
@@ -381,7 +382,7 @@ export function Modelo5073View({
     ]
   );
 
-  // Estadísticas mensuales de Grupo Electrógeno (incluye combustible abastecido en Resumen acumulativo)
+  // Estadísticas mensuales de Grupo Electrógeno (incluye combustible abastecido y consumido en Resumen acumulativo)
   const geeStatsForPeriod = useMemo(
     () =>
       computeGeeStatsForPeriod(
@@ -390,6 +391,27 @@ export function Modelo5073View({
         Number(selectedMonth)
       ),
     [grupoElectrogeno, selectedYear, selectedMonth]
+  );
+
+  // Consumo mensual de la tarjeta magnética asociada al GEE (Columna 9, Fila 970)
+  const geeTarjetaCol9 = useMemo(
+    () =>
+      computeGeeTarjetaConsumoForPeriod(
+        grupoElectrogeno,
+        catalogs.combustible,
+        catalogs.tarjetas,
+        fuelMovements,
+        Number(selectedYear),
+        Number(selectedMonth)
+      ),
+    [
+      grupoElectrogeno,
+      catalogs.combustible,
+      catalogs.tarjetas,
+      fuelMovements,
+      selectedYear,
+      selectedMonth,
+    ]
   );
 
   // Inventario Final (Columna 6) para filas 140, 220 y 970
@@ -466,6 +488,31 @@ export function Modelo5073View({
         title: sourceNote,
       };
     }
+    if (colNum === 3 && fila === '970' && geeStatsForPeriod.consumidoLitros > 0) {
+      const formatted = geeStatsForPeriod.consumidoMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Consumo Directo GEE (${selectedMonthLabel} ${selectedYear}): ${formatNumber(geeStatsForPeriod.consumidoLitros)} L ÷ 1 000 = ${formatted} Miles L (Grupo Electrógeno / Resumen acumulativo)`,
+      };
+    }
+    if (colNum === 3 && fila === '140') {
+      const col3Row970 =
+        geeStatsForPeriod.consumidoLitros > 0
+          ? round2(geeStatsForPeriod.consumidoMilesL)
+          : 0;
+      const col9Row970 =
+        geeTarjetaCol9.hasLinkedCard && geeTarjetaCol9.consumoLitros > 0
+          ? round2(geeTarjetaCol9.consumoMilesL)
+          : 0;
+      if (geeStatsForPeriod.consumidoLitros > 0 || col9Row970 > 0) {
+        const diff = round2(col3Row970 - col9Row970);
+        return {
+          text: diff.toFixed(2),
+          title: `Consumo Directo (Fila 140): ${col3Row970.toFixed(2)} (Col. 3, Fila 970) − ${col9Row970.toFixed(2)} (Col. 9, Fila 970) = ${diff.toFixed(2)} Miles L`,
+          isNegative: diff < 0,
+        };
+      }
+    }
     if (colNum === 6 && (fila === '140' || fila === '220' || fila === '970')) {
       const res = col6Map.get(fila);
       if (res && res.value !== null) {
@@ -516,6 +563,19 @@ export function Modelo5073View({
       return {
         text: formatted,
         title: `Consumo ${selectedMonthLabel} ${selectedYear}: ${formatNumber(consumoCol9.dieselLitros)} L ÷ 1 000 = ${formatted} Miles L (Resumen — Diésel)`,
+      };
+    }
+    if (
+      colNum === 9 &&
+      fila === '970' &&
+      geeTarjetaCol9.hasLinkedCard &&
+      geeTarjetaCol9.consumoLitros > 0
+    ) {
+      const formatted = geeTarjetaCol9.consumoMilesL.toFixed(2);
+      const cardsLabel = geeTarjetaCol9.linkedCardNumbers.join(', ');
+      return {
+        text: formatted,
+        title: `Consumo tarjeta asociada al GEE (${cardsLabel} · ${selectedMonthLabel} ${selectedYear}): ${formatNumber(geeTarjetaCol9.consumoLitros)} L ÷ 1 000 = ${formatted} Miles L`,
       };
     }
     if (colNum === 11 && fila === '041' && col11Gasolina.col11 !== null) {
