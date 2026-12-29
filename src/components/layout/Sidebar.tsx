@@ -79,7 +79,25 @@ export function Sidebar({
   const canSeeAlerts = !allowedModuleIds || allowedModuleIds.includes('reportes');
   const alertCount = canSeeAlerts ? alerts.totalCount : 0;
 
-  const [expandedGroup, setExpandedGroup] = useState<ModuleId | null>(() => {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  const [desktopExpandedGroups, setDesktopExpandedGroups] = useState<Set<ModuleId>>(() => {
+    const activeDef = NAVIGATION_MODULES.find((m) => m.id === activeModule);
+    return activeDef && activeDef.submodules.length > 0 ? new Set([activeModule]) : new Set();
+  });
+
+  const [mobileExpandedGroup, setMobileExpandedGroup] = useState<ModuleId | null>(() => {
     const activeDef = NAVIGATION_MODULES.find((m) => m.id === activeModule);
     return activeDef && activeDef.submodules.length > 0 ? activeModule : null;
   });
@@ -87,9 +105,15 @@ export function Sidebar({
   useEffect(() => {
     const activeDef = NAVIGATION_MODULES.find((m) => m.id === activeModule);
     if (activeDef && activeDef.submodules.length > 0) {
-      setExpandedGroup(activeModule);
+      setMobileExpandedGroup(activeModule);
+      setDesktopExpandedGroups((prev) => {
+        if (prev.has(activeModule)) return prev;
+        const next = new Set(prev);
+        next.add(activeModule);
+        return next;
+      });
     } else {
-      setExpandedGroup(null);
+      setMobileExpandedGroup(null);
     }
   }, [activeModule]);
 
@@ -98,13 +122,25 @@ export function Sidebar({
     if (!mod) return;
 
     if (mod.submodules.length === 0) {
-      setExpandedGroup(null);
+      setMobileExpandedGroup(null);
       onNavigate(moduleId, null);
       onCloseMobile();
       return;
     }
 
-    setExpandedGroup((prev) => (prev === moduleId ? null : moduleId));
+    if (isDesktop) {
+      setDesktopExpandedGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(moduleId)) {
+          next.delete(moduleId);
+        } else {
+          next.add(moduleId);
+        }
+        return next;
+      });
+    } else {
+      setMobileExpandedGroup((prev) => (prev === moduleId ? null : moduleId));
+    }
 
     if (activeModule !== moduleId) {
       onNavigate(moduleId, mod.submodules[0].id);
@@ -157,7 +193,9 @@ export function Sidebar({
               const Icon = MODULE_ICONS[mod.id];
               const isCurrentModule = activeModule === mod.id;
               const hasSubmenus = mod.submodules.length > 0;
-              const isOpen = expandedGroup === mod.id;
+              const isOpen = isDesktop
+                ? desktopExpandedGroups.has(mod.id)
+                : mobileExpandedGroup === mod.id;
               const modWriters = activeWriters.filter((w) => w.moduleId === mod.id);
               const modBadge = formatCompactWriters(modWriters);
 
