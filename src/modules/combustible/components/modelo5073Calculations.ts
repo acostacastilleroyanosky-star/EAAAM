@@ -197,18 +197,20 @@ export function computeConsumoForPeriod(
 
 export function getManualSaldoFromRecord(
   record: Modelo5073EntregaRecord | undefined,
-  fuelKey: 'gasolina' | 'diesel'
+  fuelKey: 'gasolina' | 'gasolina_especial' | 'diesel'
 ): number | null {
   if (!record) return null;
   const raw =
     fuelKey === 'gasolina'
       ? record.saldoAnteriorGasolinaMilesL
-      : record.saldoAnteriorDieselMilesL;
+      : fuelKey === 'gasolina_especial'
+        ? record.saldoAnterior042Col11
+        : record.saldoAnteriorDieselMilesL;
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? round2(raw) : null;
 }
 
 export function resolveSaldoAndCol11(
-  fuelKey: 'gasolina' | 'diesel',
+  fuelKey: 'gasolina' | 'gasolina_especial' | 'diesel',
   targetYear: number,
   targetMonth: number,
   entregasByKey: Map<string, Modelo5073EntregaRecord>,
@@ -222,8 +224,20 @@ export function resolveSaldoAndCol11(
     const asig = computeAsignadoForPeriod(boletas, fuelNameById, y, m);
     const cons = computeConsumoForPeriod(combustibles, tarjetas, fuelMovements, y, m);
     return {
-      col7: round2(fuelKey === 'gasolina' ? asig.gasolinaMilesL : asig.dieselMilesL),
-      col9: round2(fuelKey === 'gasolina' ? cons.gasolinaMilesL : cons.dieselMilesL),
+      col7: round2(
+        fuelKey === 'gasolina'
+          ? asig.gasolinaMilesL
+          : fuelKey === 'gasolina_especial'
+            ? asig.gasolinaEspecialMilesL
+            : asig.dieselMilesL
+      ),
+      col9: round2(
+        fuelKey === 'gasolina'
+          ? cons.gasolinaMilesL
+          : fuelKey === 'gasolina_especial'
+            ? cons.gasolinaEspecialMilesL
+            : cons.dieselMilesL
+      ),
     };
   };
 

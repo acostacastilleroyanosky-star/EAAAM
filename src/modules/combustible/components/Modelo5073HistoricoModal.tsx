@@ -54,6 +54,7 @@ interface Modelo5073HistoricoModalProps {
     targetMonth: number
   ) => {
     col041: AutoSaldoStatus;
+    col042: AutoSaldoStatus;
     col140: AutoSaldoStatus;
   };
   savingMesAnterior: boolean;
@@ -398,6 +399,7 @@ export function Modelo5073HistoricoModal({
 
   const getAutoStatusForField = (key: Modelo5073SaldoAnteriorKey): AutoSaldoStatus | null => {
     if (key === 'saldoAnteriorGasolinaMilesL') return autoStatuses.col041;
+    if (key === 'saldoAnterior042Col11') return autoStatuses.col042;
     if (key === 'saldoAnteriorDieselMilesL') return autoStatuses.col140;
     return null;
   };

@@ -330,6 +330,31 @@ export function Modelo5073View({
     ]
   );
 
+  const col11GasolinaEspecial = useMemo(
+    () =>
+      resolveSaldoAndCol11(
+        'gasolina_especial',
+        Number(selectedYear),
+        Number(selectedMonth),
+        entregasByKey,
+        boletas,
+        fuelNameById,
+        catalogs.combustible,
+        catalogs.tarjetas,
+        fuelMovements
+      ),
+    [
+      selectedYear,
+      selectedMonth,
+      entregasByKey,
+      boletas,
+      fuelNameById,
+      catalogs.combustible,
+      catalogs.tarjetas,
+      fuelMovements,
+    ]
+  );
+
   const col11Diesel = useMemo(
     () =>
       resolveSaldoAndCol11(
@@ -431,6 +456,13 @@ export function Modelo5073View({
         title: `Asignado ${selectedMonthLabel} ${selectedYear}: ${formatNumber(asignadoCol7.gasolinaLitros)} L ÷ 1 000 = ${formatted} Miles L (Distribuciones / Asignaciones)`,
       };
     }
+    if (colNum === 7 && fila === '042' && asignadoCol7.gasolinaEspecialLitros > 0) {
+      const formatted = asignadoCol7.gasolinaEspecialMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Asignado ${selectedMonthLabel} ${selectedYear}: ${formatNumber(asignadoCol7.gasolinaEspecialLitros)} L ÷ 1 000 = ${formatted} Miles L (Distribuciones / Asignaciones)`,
+      };
+    }
     if (colNum === 7 && fila === '140' && asignadoCol7.dieselLitros > 0) {
       const formatted = asignadoCol7.dieselMilesL.toFixed(2);
       return {
@@ -445,6 +477,13 @@ export function Modelo5073View({
         title: `Consumo ${selectedMonthLabel} ${selectedYear}: ${formatNumber(consumoCol9.gasolinaLitros)} L ÷ 1 000 = ${formatted} Miles L (Resumen — Gasolina Regular)`,
       };
     }
+    if (colNum === 9 && fila === '042' && consumoCol9.gasolinaEspecialLitros > 0) {
+      const formatted = consumoCol9.gasolinaEspecialMilesL.toFixed(2);
+      return {
+        text: formatted,
+        title: `Consumo ${selectedMonthLabel} ${selectedYear}: ${formatNumber(consumoCol9.gasolinaEspecialLitros)} L ÷ 1 000 = ${formatted} Miles L (Resumen — Gasolina Especial)`,
+      };
+    }
     if (colNum === 9 && fila === '140' && consumoCol9.dieselLitros > 0) {
       const formatted = consumoCol9.dieselMilesL.toFixed(2);
       return {
@@ -457,6 +496,13 @@ export function Modelo5073View({
         text: col11Gasolina.col11.toFixed(2),
         title: formatCol11Tooltip('Gasolina Regular', col11Gasolina),
         isNegative: col11Gasolina.col11 < 0,
+      };
+    }
+    if (colNum === 11 && fila === '042' && col11GasolinaEspecial.col11 !== null) {
+      return {
+        text: col11GasolinaEspecial.col11.toFixed(2),
+        title: formatCol11Tooltip('Gasolina Especial', col11GasolinaEspecial),
+        isNegative: col11GasolinaEspecial.col11 < 0,
       };
     }
     if (colNum === 11 && fila === '140' && col11Diesel.col11 !== null) {
@@ -565,6 +611,17 @@ export function Modelo5073View({
         catalogs.tarjetas,
         fuelMovements
       );
+      const col042 = resolveSaldoAndCol11(
+        'gasolina_especial',
+        targetYear,
+        targetMonth,
+        entregasByKey,
+        boletas,
+        fuelNameById,
+        catalogs.combustible,
+        catalogs.tarjetas,
+        fuelMovements
+      );
       const col140 = resolveSaldoAndCol11(
         'diesel',
         targetYear,
@@ -581,6 +638,11 @@ export function Modelo5073View({
           saldoAnterior: col041.saldoAnterior,
           saldoSource: col041.saldoSource,
           sourcePeriodKey: col041.sourcePeriodKey,
+        },
+        col042: {
+          saldoAnterior: col042.saldoAnterior,
+          saldoSource: col042.saldoSource,
+          sourcePeriodKey: col042.sourcePeriodKey,
         },
         col140: {
           saldoAnterior: col140.saldoAnterior,
