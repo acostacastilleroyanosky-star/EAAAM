@@ -1049,7 +1049,7 @@ function buildGeeOperationDoc(record: GeneratorOperationRecord): GeneratorOperat
     id: sanitizeDocId(record.id),
     generatorId: sanitizeDocId(record.generatorId),
     fecha: clampStr(record.fecha, 20),
-    tipoOperacion: sanitizeDocId(record.tipoOperacion),
+    tipoOperacion: clampStr(record.tipoOperacion.trim(), 40),
     horaInicial: clampStr(record.horaInicial, 16),
     horaFinal: clampStr(record.horaFinal, 16),
     horometroInicial: nonNegativeNum(record.horometroInicial),

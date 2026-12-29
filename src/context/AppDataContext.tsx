@@ -9,6 +9,7 @@ import { createInitialDistribucionesAuxiliary } from '../data/distribucionesDefa
 import {
   createInitialOperationTypes,
   createInitialReferenceGenerator,
+  mergeDefaultOperationTypes,
 } from '../data/grupoElectrogenoDefaults';
 import { formatReadableFirebaseError } from '../services/firebaseClient';
 import {
@@ -259,10 +260,7 @@ export function AppDataProvider({
           remoteGee.generators.length > 0
             ? remoteGee.generators
             : [createInitialReferenceGenerator()],
-        operationTypes:
-          remoteGee.operationTypes.length > 0
-            ? remoteGee.operationTypes
-            : createInitialOperationTypes(),
+        operationTypes: mergeDefaultOperationTypes(remoteGee.operationTypes),
       });
     }
   }, [allowedKey, authUserId]);
@@ -366,7 +364,13 @@ export function AppDataProvider({
     if (canReadGee) {
       unsubs.push(
         subscribeGrupoElectrogenoDb((patch) =>
-          setGrupoElectrogeno((prev) => ({ ...prev, ...patch }))
+          setGrupoElectrogeno((prev) => ({
+            ...prev,
+            ...patch,
+            ...(patch.operationTypes
+              ? { operationTypes: mergeDefaultOperationTypes(patch.operationTypes) }
+              : {}),
+          }))
         )
       );
     }

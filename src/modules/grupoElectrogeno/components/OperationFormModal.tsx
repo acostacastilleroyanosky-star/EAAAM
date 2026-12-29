@@ -14,6 +14,7 @@ import type {
   GeneratorRecord,
   OperationTypeConfig,
 } from '../../../types/grupoElectrogeno';
+import { mergeDefaultOperationTypes } from '../../../data/grupoElectrogenoDefaults';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface OperationFormModalProps {
@@ -48,6 +49,20 @@ export function OperationFormModal({
     if (currentChain.length === 0) return 0;
     return currentChain[currentChain.length - 1].horometroFinal;
   }, [currentChain]);
+
+  const availableOperationTypes = useMemo(() => {
+    const merged = mergeDefaultOperationTypes(operationTypes);
+    if (
+      editingOperation?.tipoOperacion &&
+      !merged.some((t) => t.codigo === editingOperation.tipoOperacion)
+    ) {
+      return [
+        ...merged,
+        { codigo: editingOperation.tipoOperacion, descripcion: '', protectedCode: false },
+      ];
+    }
+    return merged;
+  }, [operationTypes, editingOperation]);
 
   const [fecha, setFecha] = useState('');
   const [tipoOperacion, setTipoOperacion] = useState('IA');
@@ -88,7 +103,7 @@ export function OperationFormModal({
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setFecha(today);
-      setTipoOperacion(operationTypes[0]?.codigo ?? 'IA');
+      setTipoOperacion(availableOperationTypes[0]?.codigo ?? 'IA');
       setHoraInicial('');
       setHoraFinal('');
       setAutoSyncHoraFinal(true);
@@ -99,7 +114,13 @@ export function OperationFormModal({
       setExistenciaInicialManual('');
       setUseCurrentCoef(true);
     }
-  }, [open, editingOperation, generator.parameters.coeficienteEnergia, lastHorometer, operationTypes]);
+  }, [
+    open,
+    editingOperation,
+    generator.parameters.coeficienteEnergia,
+    lastHorometer,
+    availableOperationTypes,
+  ]);
 
   useEffect(() => {
     if (!open || !autoSyncHoraFinal) return;
@@ -308,7 +329,7 @@ export function OperationFormModal({
               onChange={(e) => setTipoOperacion(e.target.value)}
               className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
             >
-              {operationTypes.map((t) => (
+              {availableOperationTypes.map((t) => (
                 <option key={t.codigo} value={t.codigo}>
                   {t.descripcion ? `${t.codigo} — ${t.descripcion}` : t.codigo}
                 </option>

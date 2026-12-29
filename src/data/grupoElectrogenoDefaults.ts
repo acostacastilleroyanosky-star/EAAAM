@@ -48,7 +48,44 @@ export function createInitialOperationTypes(): OperationTypeConfig[] {
     { codigo: 'IA', descripcion: '', protectedCode: true },
     { codigo: 'SC', descripcion: '', protectedCode: true },
     { codigo: 'Abast', descripcion: '', protectedCode: true },
+    { codigo: 'IA+Abast', descripcion: '', protectedCode: true },
   ];
+}
+
+export function mergeDefaultOperationTypes(
+  existing?: OperationTypeConfig[]
+): OperationTypeConfig[] {
+  const defaults = createInitialOperationTypes();
+  if (!Array.isArray(existing) || existing.length === 0) {
+    return defaults;
+  }
+
+  const byCode = new Map<string, OperationTypeConfig>();
+  for (const item of existing) {
+    const code = item?.codigo?.trim();
+    if (!code) continue;
+    byCode.set(code, { ...item, codigo: code });
+  }
+
+  for (const def of defaults) {
+    if (!byCode.has(def.codigo)) {
+      byCode.set(def.codigo, def);
+    }
+  }
+
+  const ordered: OperationTypeConfig[] = [];
+  for (const def of defaults) {
+    const found = byCode.get(def.codigo);
+    if (found) {
+      ordered.push(found);
+      byCode.delete(def.codigo);
+    }
+  }
+
+  const extras = Array.from(byCode.values()).sort((a, b) =>
+    a.codigo.localeCompare(b.codigo, 'es')
+  );
+  return [...ordered, ...extras];
 }
 
 export function createInitialGrupoElectrogenoState(): GrupoElectrogenoPersistedState {
@@ -82,10 +119,7 @@ export function loadGrupoElectrogenoState(): GrupoElectrogenoPersistedState {
         ? parsed.generators
         : defaults.generators;
 
-    const operationTypes =
-      Array.isArray(parsed.operationTypes) && parsed.operationTypes.length > 0
-        ? parsed.operationTypes
-        : defaults.operationTypes;
+    const operationTypes = mergeDefaultOperationTypes(parsed.operationTypes);
 
     const rawOperations = Array.isArray(parsed.operations) ? parsed.operations : [];
     const uneMonthly = Array.isArray(parsed.uneMonthly) ? parsed.uneMonthly : [];
