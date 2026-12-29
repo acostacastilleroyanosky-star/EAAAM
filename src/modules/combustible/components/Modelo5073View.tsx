@@ -420,10 +420,30 @@ export function Modelo5073View({
     const m = Number(selectedMonth);
     const map = new Map<string, Col6Resolution>();
     for (const fila of ['140', '220', '970'] as const) {
-      map.set(fila, resolveCol6Inventory(fila, y, m, entregasByKey, grupoElectrogeno));
+      map.set(
+        fila,
+        resolveCol6Inventory(
+          fila,
+          y,
+          m,
+          entregasByKey,
+          grupoElectrogeno,
+          catalogs.combustible,
+          catalogs.tarjetas,
+          fuelMovements
+        )
+      );
     }
     return map;
-  }, [selectedYear, selectedMonth, entregasByKey, grupoElectrogeno]);
+  }, [
+    selectedYear,
+    selectedMonth,
+    entregasByKey,
+    grupoElectrogeno,
+    catalogs.combustible,
+    catalogs.tarjetas,
+    fuelMovements,
+  ]);
 
   // Consumo Acumulado REAL (Columna 14) para las 10 filas configuradas
   const col14Map = useMemo(() => {

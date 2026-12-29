@@ -456,12 +456,51 @@ function getManualCol6FromRecord(
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? round2(raw) : null;
 }
 
+export interface Row140Flow {
+  col1: number;
+  col2: number;
+  col3: number;
+  col4: number;
+  col5: number;
+}
+
+export function computeRow140FlowForPeriod(
+  gee: GrupoElectrogenoPersistedState,
+  combustibles: NonNullable<Parameters<typeof computeCardSubmayorPeriod>[1]>[],
+  tarjetas: Parameters<typeof computeCardSubmayorPeriod>[0][],
+  fuelMovements: Parameters<typeof computeCardSubmayorPeriod>[2],
+  year: number,
+  month: number
+): Row140Flow {
+  const g = computeGeeStatsForPeriod(gee, year, month);
+  const t = computeGeeTarjetaConsumoForPeriod(
+    gee,
+    combustibles,
+    tarjetas,
+    fuelMovements,
+    year,
+    month
+  );
+  // Col. 1 (Fila 140) = Col. 1 (Fila 970) = combustible abastecido GEE (Miles L)
+  const col1 = g.abastecidoLitros > 0 ? round2(g.abastecidoMilesL) : 0;
+  // Col. 3 (Fila 140) = Col. 3 (Fila 970) − Col. 9 (Fila 970)
+  const col3Row970 = g.consumidoLitros > 0 ? round2(g.consumidoMilesL) : 0;
+  const col9Row970 = t.hasLinkedCard && t.consumoLitros > 0 ? round2(t.consumoMilesL) : 0;
+  const col3 =
+    g.consumidoLitros > 0 || col9Row970 > 0 ? round2(col3Row970 - col9Row970) : 0;
+  // Col. 2, 4 y 5 aún sin fuentes enlazadas (0)
+  return { col1, col2: 0, col3, col4: 0, col5: 0 };
+}
+
 export function resolveCol6Inventory(
   fila: '140' | '220' | '970',
   targetYear: number,
   targetMonth: number,
   entregasByKey: Map<string, Modelo5073EntregaRecord>,
-  gee: GrupoElectrogenoPersistedState
+  gee: GrupoElectrogenoPersistedState,
+  combustibles: NonNullable<Parameters<typeof computeCardSubmayorPeriod>[1]>[] = [],
+  tarjetas: Parameters<typeof computeCardSubmayorPeriod>[0][] = [],
+  fuelMovements: Parameters<typeof computeCardSubmayorPeriod>[2] = []
 ): Col6Resolution {
   const targetKey = buildPeriodKey(targetYear, targetMonth);
   const targetManual = getManualCol6FromRecord(entregasByKey.get(targetKey), fila);
@@ -545,11 +584,92 @@ export function resolveCol6Inventory(
     };
   }
 
-  // Para filas 140 y 220: se arrastra el inventario físico registrado en Datos históricos
-  const note =
-    fila === '140'
-      ? 'Base física de Datos históricos (Col. 1–5 pendientes de enlace).'
-      : 'Base de Datos históricos (sin módulo de lubricantes todavía).';
+  // Para fila 140 (Diesel Regular): Col. 6 mes anterior + Col. 1 + Col. 2 − Col. 3 − Col. 4 − Col. 5
+  if (fila === '140') {
+    const targetFlow = computeRow140FlowForPeriod(
+      gee,
+      combustibles,
+      tarjetas,
+      fuelMovements,
+      targetYear,
+      targetMonth
+    );
+    const entradas = round2(targetFlow.col1 + targetFlow.col2);
+    const salidas = round2(targetFlow.col3 + targetFlow.col4 + targetFlow.col5);
+
+    const buildRow140Tooltip = (base: number, origin: string, total: number) =>
+      `Inventario Final (Fila 140): ${base.toFixed(2)} (${origin}) + ${targetFlow.col1.toFixed(2)} (Col. 1) + ${targetFlow.col2.toFixed(2)} (Col. 2) − ${targetFlow.col3.toFixed(2)} (Col. 3) − ${targetFlow.col4.toFixed(2)} (Col. 4) − ${targetFlow.col5.toFixed(2)} (Col. 5) = ${total.toFixed(2)} Miles L`;
+
+    if (targetManual !== null) {
+      const value = round2(targetManual + entradas - salidas);
+      return {
+        value,
+        source: 'manual',
+        saldoAnterior: targetManual,
+        sourcePeriodKey: null,
+        entradasMilesL: entradas,
+        salidasMilesL: salidas,
+        tooltip: buildRow140Tooltip(targetManual, 'base manual', value),
+      };
+    }
+
+    const chain: { year: number; month: number; key: string; manual: number | null }[] = [];
+    let cursor = getPrevPeriod(targetYear, targetMonth);
+    let anchorFound = false;
+
+    for (let step = 0; step < 36; step += 1) {
+      const key = buildPeriodKey(cursor.year, cursor.month);
+      const manual = getManualCol6FromRecord(entregasByKey.get(key), '140');
+      chain.push({ year: cursor.year, month: cursor.month, key, manual });
+      if (manual !== null) {
+        anchorFound = true;
+        break;
+      }
+      cursor = getPrevPeriod(cursor.year, cursor.month);
+    }
+
+    if (anchorFound) {
+      let running = 0;
+      let lastKey = '';
+      for (let i = chain.length - 1; i >= 0; i -= 1) {
+        const item = chain[i];
+        const saldoIn = item.manual !== null ? item.manual : running;
+        const flow = computeRow140FlowForPeriod(
+          gee,
+          combustibles,
+          tarjetas,
+          fuelMovements,
+          item.year,
+          item.month
+        );
+        running = round2(saldoIn + flow.col1 + flow.col2 - flow.col3 - flow.col4 - flow.col5);
+        lastKey = item.key;
+      }
+      const value = round2(running + entradas - salidas);
+      return {
+        value,
+        source: 'auto',
+        saldoAnterior: running,
+        sourcePeriodKey: lastKey,
+        entradasMilesL: entradas,
+        salidasMilesL: salidas,
+        tooltip: buildRow140Tooltip(running, `heredado ${formatPeriodShort(lastKey)}`, value),
+      };
+    }
+
+    return {
+      value: null,
+      source: 'missing',
+      saldoAnterior: null,
+      sourcePeriodKey: null,
+      entradasMilesL: 0,
+      salidasMilesL: 0,
+      tooltip: '',
+    };
+  }
+
+  // Para fila 220: se arrastra el inventario físico registrado en Datos históricos
+  const note = 'Base de Datos históricos (sin módulo de lubricantes todavía).';
 
   if (targetManual !== null) {
     return {
