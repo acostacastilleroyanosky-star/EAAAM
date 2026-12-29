@@ -703,6 +703,64 @@ service cloud.firestore {
         data.updatedBy is string && data.updatedBy.size() <= 150;
     }
 
+    function isValidLubricanteSaldoInicial(data) {
+      return data.keys().hasAll(['id', 'year', 'month', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.descripcion is string && data.descripcion.size() >= 1 && data.descripcion.size() <= 180 &&
+        data.categoria in ['GRASAS', 'ACEITE MOTOR', 'ACEITE CAJA'] &&
+        data.um is string && data.um.size() >= 1 && data.um.size() <= 20 &&
+        data.ubicacion is string && data.ubicacion.size() <= 120 &&
+        data.cantidad is number && data.cantidad >= 0 && data.cantidad <= 100000000 &&
+        data.precio is number && data.precio >= 0 && data.precio <= 100000000 &&
+        data.importe is number && data.importe >= 0 && data.importe <= 100000000 &&
+        data.cuentaContable is string && data.cuentaContable.size() <= 60 &&
+        data.observaciones is string && data.observaciones.size() <= 300 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidLubricanteMovimiento(data) {
+      return data.keys().hasAll(['id', 'year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdAt', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdAt', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.tipo in ['Entrada', 'Salida'] &&
+        data.fecha is string && data.fecha.size() == 10 && data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.documento is string && data.documento.size() <= 80 &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.descripcion is string && data.descripcion.size() >= 1 && data.descripcion.size() <= 180 &&
+        data.categoria in ['GRASAS', 'ACEITE MOTOR', 'ACEITE CAJA'] &&
+        data.um is string && data.um.size() >= 1 && data.um.size() <= 20 &&
+        data.ubicacion is string && data.ubicacion.size() <= 120 &&
+        data.cantidad is number && data.cantidad >= 0 && data.cantidad <= 100000000 &&
+        data.precio is number && data.precio >= 0 && data.precio <= 100000000 &&
+        data.importe is number && data.importe >= 0 && data.importe <= 100000000 &&
+        data.cuentaContable is string && data.cuentaContable.size() <= 60 &&
+        data.contraparte is string && data.contraparte.size() <= 160 &&
+        data.observaciones is string && data.observaciones.size() <= 300 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidLubricanteConciliacion(data) {
+      return data.keys().hasAll(['id', 'year', 'month', 'observaciones', 'firmantes', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'observaciones', 'firmantes', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) && data.id.matches('^\\d{4}-\\d{2}$') &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.firmantes is list && data.firmantes.size() <= 6 &&
+        (data.firmantes.size() == 0 || data.firmantes[0] is map) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
     // =========================================================================
     // CONNECTION TEST DOCUMENT
     // =========================================================================
@@ -998,6 +1056,33 @@ service cloud.firestore {
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073AcumuladoAnterior(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073AcumuladoAnterior(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+    }
+
+    match /lubricantes_saldos_iniciales/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteSaldoInicial(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteSaldoInicial(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+    }
+
+    match /lubricantes_movimientos/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+    }
+
+    match /lubricantes_conciliaciones/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteConciliacion(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteConciliacion(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'observaciones', 'firmantes', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 

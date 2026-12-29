@@ -252,7 +252,7 @@ export function DashboardCombustiblePanel({
             onClick={() => onNavigate('control_combustible', 'resumen_tarjetas')}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B5CAD] hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <span>Ir a Control de Combustible</span>
+            <span>Ir a Combustible y Lubricantes</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}

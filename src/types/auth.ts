@@ -92,7 +92,7 @@ export interface ConfigurableModuleMeta {
 export const CONFIGURABLE_MODULES: ConfigurableModuleMeta[] = [
   { id: 'dashboard', label: 'Dashboard General', supportsWrite: false, note: 'Vista principal' },
   { id: 'generales', label: 'Generales (Catálogos)', supportsWrite: true },
-  { id: 'control_combustible', label: 'Control de Combustible', supportsWrite: true },
+  { id: 'control_combustible', label: 'Combustible y Lubricantes', supportsWrite: true },
   { id: 'distribuciones', label: 'Distribuciones', supportsWrite: true },
   { id: 'electricidad', label: 'Electricidad', supportsWrite: true },
   { id: 'grupo_electrogeno', label: 'Grupo Electrógeno', supportsWrite: true },

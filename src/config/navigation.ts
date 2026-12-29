@@ -66,8 +66,8 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
   },
   {
     id: 'control_combustible',
-    label: 'Control de Combustible',
-    shortDescription: 'Movimientos diarios, submayores de tarjetas y cuentas FINCIMEX y resúmenes.',
+    label: 'Combustible y Lubricantes',
+    shortDescription: 'Movimientos diarios, submayores, Modelo 5073 y gestión mensual de lubricantes.',
     stage: 'pendiente_bd',
     submodules: [
       {
@@ -99,6 +99,12 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
         label: '5073',
         description: 'Modelo oficial 5073-09 (ONEI): Balance de consumo de portadores energéticos mensual y acumulado.',
         stage: 'pendiente_definicion',
+      },
+      {
+        id: 'lubricantes',
+        label: 'Lubricantes',
+        description: 'Gestión y conciliación mensual de lubricantes: saldo inicial, entradas, salidas por categoría y saldo final.',
+        stage: 'pendiente_bd',
       },
     ],
   },

@@ -43,6 +43,7 @@ import type {
 import { formatChoferLabel } from '../../types/generales';
 import type { SubmoduleId } from '../../types/navigation';
 import { FincimexFormModal } from './components/FincimexFormModal';
+import { LubricantesView } from './components/LubricantesView';
 import { Modelo5073View } from './components/Modelo5073View';
 import { MovementDetailModal } from './components/MovementDetailModal';
 import { MovementFormModal } from './components/MovementFormModal';
@@ -54,7 +55,8 @@ type CombustibleSubId =
   | 'submayor_tarjeta'
   | 'resumen_tarjetas'
   | 'submayor_cuenta'
-  | 'modelo_5073';
+  | 'modelo_5073'
+  | 'lubricantes';
 
 const SUBTABS: { id: CombustibleSubId; label: string }[] = [
   { id: 'movimientos', label: 'Movimientos' },
@@ -62,6 +64,7 @@ const SUBTABS: { id: CombustibleSubId; label: string }[] = [
   { id: 'resumen_tarjetas', label: 'Resumen' },
   { id: 'submayor_cuenta', label: 'Submayor de cuentas' },
   { id: 'modelo_5073', label: '5073' },
+  { id: 'lubricantes', label: 'Lubricantes' },
 ];
 
 const MONTHS_ES = [
@@ -565,10 +568,10 @@ export function CombustibleView({
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-            Control de Combustible
+            Combustible y Lubricantes
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Registro de movimientos, submayores contables de tarjetas y cuentas FINCIMEX, y consolidados por portador
+            Movimientos diarios, submayores contables, Modelo 5073-09 y gestión mensual de lubricantes
           </p>
         </div>
       </div>
@@ -1515,6 +1518,17 @@ export function CombustibleView({
         <Modelo5073View
           readOnly={readOnly}
           isAdmin={isAdmin}
+          currentUserLabel={currentUserLabel}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ==========================================================
+          SECCIÓN 5: GESTIÓN Y CONCILIACIÓN DE LUBRICANTES
+         ========================================================== */}
+      {currentSub === 'lubricantes' && (
+        <LubricantesView
+          readOnly={readOnly}
           currentUserLabel={currentUserLabel}
           onNotify={onNotify}
         />

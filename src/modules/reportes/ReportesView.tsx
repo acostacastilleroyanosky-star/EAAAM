@@ -176,7 +176,7 @@ export function ReportesView({
       {
         id: 'movimientos_combustible_csv',
         title: 'Movimientos de combustible y submayores',
-        moduleLabel: 'Control de Combustible',
+        moduleLabel: 'Combustible y Lubricantes',
         requiredModules: ['control_combustible'],
         formats: 'CSV (Excel) · Impresión',
         description:

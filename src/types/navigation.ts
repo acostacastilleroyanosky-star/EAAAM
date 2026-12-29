@@ -24,6 +24,7 @@ export type SubmoduleId =
   | 'resumen_tarjetas'
   | 'submayor_cuenta'
   | 'modelo_5073'
+  | 'lubricantes'
   | 'dist_panel'
   | 'dist_planes'
   | 'dist_asignaciones'

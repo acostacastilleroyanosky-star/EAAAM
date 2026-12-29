@@ -661,6 +661,72 @@
         "updatedBy": { "type": "string", "maxLength": 150 }
       },
       "required": ["id", "fecha", "year", "month", "numeroBoleta", "lineas", "totalLitros", "totalImporteCup", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "LubricanteSaldoInicial": {
+      "title": "LubricanteSaldoInicial",
+      "description": "Renglón de saldo inicial mensual para gestión y conciliación de lubricantes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "descripcion": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "categoria": { "type": "string", "enum": ["GRASAS", "ACEITE MOTOR", "ACEITE CAJA"] },
+        "um": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "ubicacion": { "type": "string", "maxLength": 120 },
+        "cantidad": { "type": "number" },
+        "precio": { "type": "number" },
+        "importe": { "type": "number" },
+        "cuentaContable": { "type": "string", "maxLength": 60 },
+        "observaciones": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "codigo", "descripcion", "categoria", "um", "ubicacion", "cantidad", "precio", "importe", "cuentaContable", "observaciones", "updatedAt", "updatedBy"]
+    },
+    "LubricanteMovimiento": {
+      "title": "LubricanteMovimiento",
+      "description": "Movimiento mensual de entrada (compra) o salida (consumo) de lubricantes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "tipo": { "type": "string", "enum": ["Entrada", "Salida"] },
+        "fecha": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "documento": { "type": "string", "maxLength": 80 },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "descripcion": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "categoria": { "type": "string", "enum": ["GRASAS", "ACEITE MOTOR", "ACEITE CAJA"] },
+        "um": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "ubicacion": { "type": "string", "maxLength": 120 },
+        "cantidad": { "type": "number" },
+        "precio": { "type": "number" },
+        "importe": { "type": "number" },
+        "cuentaContable": { "type": "string", "maxLength": 60 },
+        "contraparte": { "type": "string", "maxLength": 160 },
+        "observaciones": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "tipo", "fecha", "documento", "codigo", "descripcion", "categoria", "um", "ubicacion", "cantidad", "precio", "importe", "cuentaContable", "contraparte", "observaciones", "createdAt", "updatedAt", "updatedBy"]
+    },
+    "LubricanteConciliacion": {
+      "title": "LubricanteConciliacion",
+      "description": "Datos de conciliación y firmas de aprobación mensuales de lubricantes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "firmantes": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "observaciones", "firmantes", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -799,6 +865,18 @@
     "/distribuciones_boletas_asignacion/{docId}": {
       "schema": { "$ref": "#/entities/BoletaAsignacion" },
       "description": "Asignaciones de combustible por No. Boleta con desglose por tipo de combustible e importe según tarifa vigente."
+    },
+    "/lubricantes_saldos_iniciales/{docId}": {
+      "schema": { "$ref": "#/entities/LubricanteSaldoInicial" },
+      "description": "Saldos iniciales mensuales por renglón de lubricante."
+    },
+    "/lubricantes_movimientos/{docId}": {
+      "schema": { "$ref": "#/entities/LubricanteMovimiento" },
+      "description": "Entradas (compras) y salidas (consumos) mensuales de lubricantes."
+    },
+    "/lubricantes_conciliaciones/{docId}": {
+      "schema": { "$ref": "#/entities/LubricanteConciliacion" },
+      "description": "Aprobaciones, firmantes y observaciones de conciliación mensual de lubricantes."
     }
   }
 }
