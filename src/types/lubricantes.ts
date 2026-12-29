@@ -7,6 +7,7 @@ export const LUBRICANTE_CATEGORIAS: readonly LubricanteCategoria[] = [
 ] as const;
 
 export const LUBRICANTE_UM_OPTIONS: readonly string[] = [
+  'LTS',
   'L',
   'Kg',
   'Gal',

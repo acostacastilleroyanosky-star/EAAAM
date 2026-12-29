@@ -39,11 +39,22 @@ export interface LubricanteCategoryGroup {
   totalImporte: number;
 }
 
+export interface LubricanteCategorySummaryRow {
+  codigo: string;
+  categoria: LubricanteCategoria | 'TOTAL';
+  saldoInicial: number;
+  entradas: number;
+  disponible: number;
+  consumo: number;
+  saldoFinal: number;
+}
+
 export interface LubricantePeriodComputation {
   saldosIniciales: LubricanteSaldoInicialRecord[];
   entradas: LubricanteMovimientoRecord[];
   salidas: LubricanteMovimientoRecord[];
   salidasPorCategoria: LubricanteCategoryGroup[];
+  resumenMensualCategorias: LubricanteCategorySummaryRow[];
   saldosFinales: LubricanteSaldoFinalRow[];
   totales: {
     inicialCantidad: number;
@@ -223,11 +234,56 @@ export function computeLubricantesPeriod(
   const aceiteMotorSalidasCantidad =
     salidasPorCategoria.find((g) => g.categoria === 'ACEITE MOTOR')?.totalCantidad ?? 0;
 
+  const CATEGORY_CODES: Record<LubricanteCategoria, string> = {
+    GRASAS: '200',
+    'ACEITE MOTOR': '220',
+    'ACEITE CAJA': '235',
+  };
+
+  const resumenMensualCategorias: LubricanteCategorySummaryRow[] = LUBRICANTE_CATEGORIAS.map(
+    (categoria) => {
+      const catIni = round2Lub(
+        saldosIniciales
+          .filter((s) => s.categoria === categoria)
+          .reduce((acc, s) => acc + s.cantidad, 0)
+      );
+      const catEnt = round2Lub(
+        entradas
+          .filter((e) => e.categoria === categoria)
+          .reduce((acc, e) => acc + e.cantidad, 0)
+      );
+      const catSal = round2Lub(
+        salidas
+          .filter((out) => out.categoria === categoria)
+          .reduce((acc, out) => acc + out.cantidad, 0)
+      );
+      return {
+        codigo: CATEGORY_CODES[categoria],
+        categoria,
+        saldoInicial: catIni,
+        entradas: catEnt,
+        disponible: round2Lub(catIni + catEnt),
+        consumo: catSal,
+        saldoFinal: round2Lub(catIni + catEnt - catSal),
+      };
+    }
+  );
+  resumenMensualCategorias.push({
+    codigo: 'TOTAL',
+    categoria: 'TOTAL',
+    saldoInicial: inicialCantidad,
+    entradas: entradasCantidad,
+    disponible: round2Lub(inicialCantidad + entradasCantidad),
+    consumo: salidasCantidad,
+    saldoFinal: finalCantidad,
+  });
+
   return {
     saldosIniciales,
     entradas,
     salidas,
     salidasPorCategoria,
+    resumenMensualCategorias,
     saldosFinales,
     totales: {
       inicialCantidad,

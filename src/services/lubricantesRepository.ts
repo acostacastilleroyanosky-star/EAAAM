@@ -256,9 +256,7 @@ export async function deleteLubricanteSaldoInicialDb(id: string): Promise<void> 
   }
 }
 
-export async function upsertLubricanteMovimientoDb(
-  record: LubricanteMovimientoRecord
-): Promise<LubricanteMovimientoRecord> {
+function buildMovimientoPayload(record: LubricanteMovimientoRecord): LubricanteMovimientoRecord {
   const cantidad = clampBounded(record.cantidad);
   const precio = clampBounded(record.precio);
   const importe = clampBounded(
@@ -268,7 +266,7 @@ export async function upsertLubricanteMovimientoDb(
     ? record.fecha
     : `${String(record.year).padStart(4, '0')}-${String(record.month).padStart(2, '0')}-01`;
 
-  const payload: LubricanteMovimientoRecord = {
+  return {
     id: sanitizeDocId(record.id),
     year: Math.min(2100, Math.max(2000, Math.round(record.year))),
     month: Math.min(12, Math.max(1, Math.round(record.month))),
@@ -290,12 +288,45 @@ export async function upsertLubricanteMovimientoDb(
     updatedAt: clampStr(record.updatedAt || new Date().toISOString(), 64),
     updatedBy: clampStr(record.updatedBy || 'Usuario EAAAM', 150),
   };
+}
+
+export async function upsertLubricanteMovimientoDb(
+  record: LubricanteMovimientoRecord
+): Promise<LubricanteMovimientoRecord> {
+  const payload = buildMovimientoPayload(record);
 
   try {
     await setDoc(doc(db, COL_MOVIMIENTOS, payload.id), payload);
     return payload;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COL_MOVIMIENTOS}/${payload.id}`);
+  }
+}
+
+export async function upsertLubricantesSeedBatchDb(
+  saldos: LubricanteSaldoInicialRecord[],
+  movimientos: LubricanteMovimientoRecord[]
+): Promise<void> {
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  saldos.forEach((s) => {
+    const payload = buildSaldoPayload(s);
+    ops.push((batch) => batch.set(doc(db, COL_SALDOS, payload.id), payload));
+  });
+  movimientos.forEach((m) => {
+    const payload = buildMovimientoPayload(m);
+    ops.push((batch) => batch.set(doc(db, COL_MOVIMIENTOS, payload.id), payload));
+  });
+  if (ops.length === 0) return;
+
+  const CHUNK = 400;
+  try {
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + CHUNK).forEach((apply) => apply(batch));
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, COL_SALDOS);
   }
 }
 

@@ -5,6 +5,7 @@ import {
   ArrowUpCircle,
   Calendar,
   Copy,
+  Database,
   Download,
   FileSpreadsheet,
   FileText,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { KpiCard } from '../../../components/ui/KpiCard';
 import { Modal } from '../../../components/ui/Modal';
+import { buildLubricantesSeedRecords } from '../../../data/lubricantesSeedData';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import {
   buildLubricantePeriodKey,
@@ -31,6 +33,7 @@ import {
   upsertLubricanteMovimientoDb,
   upsertLubricanteSaldoInicialDb,
   upsertLubricanteSaldosBatchDb,
+  upsertLubricantesSeedBatchDb,
 } from '../../../services/lubricantesRepository';
 import {
   DEFAULT_LUBRICANTE_FIRMANTES,
@@ -252,9 +255,34 @@ export function LubricantesView({
   >(null);
 
   const [carryingPrev, setCarryingPrev] = useState(false);
+  const [seedConfirmOpen, setSeedConfirmOpen] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   const monthLabel = getMonthLabelEs(selectedMonth);
   const prevMonthLabel = getMonthLabelEs(prevPeriod.month);
+
+  const handleConfirmLoadSeed = async () => {
+    if (readOnly) return;
+    setSeeding(true);
+    try {
+      const { saldos, movimientos } = buildLubricantesSeedRecords(selectedYear, currentUserLabel);
+      await upsertLubricantesSeedBatchDb(saldos, movimientos);
+      setSeedConfirmOpen(false);
+      onNotify(
+        'Datos semilla cargados',
+        `Se guardaron ${saldos.length} saldos iniciales y ${movimientos.length} movimientos (enero–noviembre ${selectedYear}).`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(
+        'Error al cargar datos semilla',
+        formatReadableFirebaseError(err, 'No se pudieron guardar los datos semilla en Firestore.'),
+        'error'
+      );
+    } finally {
+      setSeeding(false);
+    }
+  };
 
   const handleSaveSaldo = async (record: LubricanteSaldoInicialRecord) => {
     if (readOnly) return;
@@ -443,6 +471,17 @@ export function LubricantesView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setSeedConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-[#EAF3FC] px-3 py-1.5 text-xs font-medium text-[#0B4F8A] hover:bg-blue-100"
+            >
+              <Database className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cargar datos semilla</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -1242,6 +1281,70 @@ export function LubricantesView({
         )}
 
         {/* ======================================================
+            RESUMEN MENSUAL POR CATEGORÍA (200 / 220 / 235 / TOTAL)
+           ====================================================== */}
+        {!loading && (activeSection === 'todo' || activeSection === 'final') && (
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 bg-[#EAF3FC] px-4 py-3">
+              <h2 className="font-display text-sm font-bold text-[#0B4F8A]">
+                Resumen Mensual por Categoría — {monthLabel} {selectedYear}
+              </h2>
+              <p className="text-[11px] text-slate-600">
+                Consolidado por código de producto (200 GRASAS · 220 ACEITE MOTOR · 235 ACEITE CAJA)
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-center text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Código</th>
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Categoría</th>
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Saldo Inicial</th>
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Entradas</th>
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Resumen (Disponible)</th>
+                    <th className="border-r border-slate-200 px-3 py-2.5 text-center align-middle">Consumo (Salidas)</th>
+                    <th className="px-3 py-2.5 text-center align-middle">Saldo Final</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {computed.resumenMensualCategorias.map((row) => {
+                    const isTotal = row.categoria === 'TOTAL';
+                    return (
+                      <tr
+                        key={row.codigo}
+                        className={isTotal ? 'border-t-2 border-slate-300 bg-slate-100 font-bold text-slate-900' : 'hover:bg-slate-50'}
+                      >
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono font-semibold text-slate-900">
+                          {row.codigo}
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle text-slate-800">
+                          {row.categoria}
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-slate-700">
+                          {formatNumber(row.saldoInicial)}
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-emerald-700">
+                          {formatNumber(row.entradas)}
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-[#0B4F8A]">
+                          {formatNumber(row.disponible)}
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-2 text-center align-middle font-mono tabular-nums text-amber-700">
+                          {formatNumber(row.consumo)}
+                        </td>
+                        <td className="px-3 py-2 text-center align-middle font-mono font-bold tabular-nums text-slate-900">
+                          {formatNumber(row.saldoFinal)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* ======================================================
             5. SECCIÓN DE CONCILIACIÓN Y APROBACIONES
            ====================================================== */}
         {!loading && (
@@ -1468,6 +1571,40 @@ export function LubricantesView({
             {formatMoney(deleteTarget.record.importe)})?
           </p>
         )}
+      </Modal>
+      <Modal
+        open={seedConfirmOpen}
+        title={`Cargar datos semilla (${selectedYear})`}
+        subtitle="Enero a noviembre · Carga segura sin duplicados"
+        onClose={() => !seeding && setSeedConfirmOpen(false)}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={() => setSeedConfirmOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={handleConfirmLoadSeed}
+              className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4F8A] disabled:opacity-50"
+            >
+              {seeding ? 'Cargando...' : 'Cargar datos en Firestore'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-slate-700">
+          Se cargarán los registros base de <strong>enero a noviembre de {selectedYear}</strong>{' '}
+          (saldos iniciales, entradas de mayo y julio, y consumos mensuales exactos para cuadrar{' '}
+          <strong>Saldo Final = Saldo Inicial + Entradas − Salidas</strong>). Si ya fueron cargados
+          antes para este año, se actualizarán los mismos registros sin duplicarlos.
+        </p>
       </Modal>
     </div>
   );
