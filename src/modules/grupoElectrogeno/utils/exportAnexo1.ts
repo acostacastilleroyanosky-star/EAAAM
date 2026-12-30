@@ -35,6 +35,34 @@ export interface AcumulativoExportParams {
 }
 
 
+const COMPANY_LOGO_URL = '/assets/aistudio/Logo_f3a2e24c.jpg';
+let cachedLogoDataUrl: string | null | undefined;
+
+async function loadCompanyLogoDataUrl(): Promise<string | null> {
+  if (cachedLogoDataUrl !== undefined) {
+    return cachedLogoDataUrl;
+  }
+  try {
+    const res = await fetch(COMPANY_LOGO_URL);
+    if (!res.ok) {
+      cachedLogoDataUrl = null;
+      return null;
+    }
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    cachedLogoDataUrl = dataUrl;
+    return dataUrl;
+  } catch {
+    cachedLogoDataUrl = null;
+    return null;
+  }
+}
+
 function formatNumCell(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   return formatNumber(value);
@@ -382,13 +410,14 @@ export function exportAnexo1Pdf(params: Anexo1ExportParams): void {
   doc.save(`${buildSafeFileSlug('eaaam_anexo1_gee', generator.idgee)}.pdf`);
 }
 
-export function exportOperacionesExcel(params: OperacionesExportParams): void {
+export async function exportOperacionesExcel(params: OperacionesExportParams): Promise<void> {
   const { generator, periodLabel, operations } = params;
+  const logoDataUrl = await loadCompanyLogoDataUrl();
 
   const bodyRowsHtml =
     operations.length === 0
       ? `<tr>
-          <td colspan="10" style="text-align:center;padding:14px;color:#64748b;">
+          <td colspan="10" style="text-align:center;vertical-align:middle;padding:14px;color:#64748b;">
             No existen operaciones registradas para los criterios consultados.
           </td>
         </tr>`
@@ -398,21 +427,25 @@ export function exportOperacionesExcel(params: OperacionesExportParams): void {
               op.horaInicial && op.horaFinal
                 ? `${op.horaInicial}-${op.horaFinal}`
                 : op.horaInicial || op.horaFinal || '—';
-            const horometros = `${formatNumCell(op.horometroInicial)}→${formatNumCell(op.horometroFinal)}`;
+            const horometros = `${formatNumCell(op.horometroInicial)}-${formatNumCell(op.horometroFinal)}`;
             return `<tr>
-              <td style="text-align:left;mso-number-format:'\\@';">${escapeHtmlCell(op.fecha)}</td>
-              <td style="text-align:center;font-weight:bold;">${escapeHtmlCell(op.tipoOperacion)}</td>
-              <td style="text-align:center;mso-number-format:'\\@';">${escapeHtmlCell(horario)}</td>
-              <td style="text-align:left;mso-number-format:'\\@';">${escapeHtmlCell(horometros)}</td>
-              <td style="text-align:right;">${formatNumCell(op.tiempoTrabajado)}</td>
-              <td style="text-align:right;">${formatNumCell(op.energiaGenerada)}</td>
-              <td style="text-align:right;color:#047857;">${formatNumCell(op.combustibleAbastecido)}</td>
-              <td style="text-align:right;color:#b45309;">${formatNumCell(op.combustibleConsumido)}</td>
-              <td style="text-align:right;font-weight:bold;">${formatNumCell(op.existenciaActual)}</td>
-              <td style="text-align:right;">${op.ic !== null ? formatNumCell(op.ic) : 'N/D'}</td>
+              <td style="text-align:center;vertical-align:middle;mso-number-format:'\\@';">${escapeHtmlCell(op.fecha)}</td>
+              <td style="text-align:center;vertical-align:middle;font-weight:bold;">${escapeHtmlCell(op.tipoOperacion)}</td>
+              <td style="text-align:center;vertical-align:middle;mso-number-format:'\\@';">${escapeHtmlCell(horario)}</td>
+              <td style="text-align:center;vertical-align:middle;mso-number-format:'\\@';">${escapeHtmlCell(horometros)}</td>
+              <td style="text-align:center;vertical-align:middle;">${formatNumCell(op.tiempoTrabajado)}</td>
+              <td style="text-align:center;vertical-align:middle;">${formatNumCell(op.energiaGenerada)}</td>
+              <td style="text-align:center;vertical-align:middle;color:#047857;">${formatNumCell(op.combustibleAbastecido)}</td>
+              <td style="text-align:center;vertical-align:middle;color:#b45309;">${formatNumCell(op.combustibleConsumido)}</td>
+              <td style="text-align:center;vertical-align:middle;font-weight:bold;">${formatNumCell(op.existenciaActual)}</td>
+              <td style="text-align:center;vertical-align:middle;">${op.ic !== null ? formatNumCell(op.ic) : 'N/D'}</td>
             </tr>`;
           })
           .join('');
+
+  const logoCellHtml = logoDataUrl
+    ? `<img src="${logoDataUrl}" width="58" height="58" alt="Logo Aguas Mariel" />`
+    : '';
 
   const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
@@ -439,31 +472,37 @@ export function exportOperacionesExcel(params: OperacionesExportParams): void {
   <style>
     @page { size: landscape; mso-page-orientation: landscape; margin: 0.35in; }
     table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 10pt; width: 100%; }
-    th, td { border: 1px solid #94a3b8; padding: 4px 6px; white-space: nowrap; }
-    .hdr-org { font-size: 9.5pt; font-weight: bold; color: #334155; border: none; text-transform: uppercase; }
-    .hdr-title { font-size: 12.5pt; font-weight: bold; color: #0f172a; border: none; }
-    .hdr-period { font-size: 10pt; color: #475569; border: none; border-bottom: 2px solid #1e293b; padding-bottom: 6px; }
-    .meta-cell { background: #f8fafc; color: #0f172a; font-size: 9.5pt; border: 1px solid #cbd5e1; }
-    .th-head { background: #e2e8f0; color: #0f172a; font-weight: bold; }
+    th, td { border: 1px solid #94a3b8; padding: 4px 6px; white-space: nowrap; text-align: center; vertical-align: middle; }
+    .hdr-logo { border: none; text-align: left; vertical-align: middle; }
+    .hdr-spacer { border: none; }
+    .hdr-org { font-size: 13pt; font-weight: bold; color: #0f172a; border: none; text-transform: uppercase; text-align: center; vertical-align: middle; }
+    .hdr-title { font-size: 9.5pt; font-weight: normal; color: #334155; border: none; text-align: center; vertical-align: middle; }
+    .hdr-period { font-size: 9.5pt; font-weight: normal; color: #475569; border: none; text-align: center; vertical-align: middle; }
+    .hdr-divider td { border: none; border-bottom: 2px solid #1e293b; padding: 0; height: 6px; }
+    .meta-cell { background: #f8fafc; color: #0f172a; font-size: 9.5pt; border: 1px solid #cbd5e1; text-align: center; vertical-align: middle; }
+    .th-head { background: #e2e8f0; color: #0f172a; font-weight: bold; text-align: center; vertical-align: middle; }
   </style>
 </head>
 <body>
   <table>
     <tr>
-      <td colspan="10" class="hdr-org">
-        Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
+      <td rowspan="3" class="hdr-logo">${logoCellHtml}</td>
+      <td colspan="8" class="hdr-org">
+        EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL
+      </td>
+      <td rowspan="3" class="hdr-spacer"></td>
+    </tr>
+    <tr>
+      <td colspan="8" class="hdr-title">
+        Registro de operaciones · Grupo electrógeno
       </td>
     </tr>
     <tr>
-      <td colspan="10" class="hdr-title">
-        REGISTRO DE OPERACIONES · GRUPO ELECTRÓGENO
-      </td>
-    </tr>
-    <tr>
-      <td colspan="10" class="hdr-period">
+      <td colspan="8" class="hdr-period">
         Período: ${escapeHtmlCell(periodLabel)}
       </td>
     </tr>
+    <tr class="hdr-divider"><td colspan="10"></td></tr>
     <tr>
       <td colspan="3" class="meta-cell">IDGEE: <strong>${escapeHtmlCell(generator.idgee)}</strong></td>
       <td colspan="3" class="meta-cell">Entidad u objetivo: <strong>${escapeHtmlCell(generator.entidadObjetivo)}</strong></td>
@@ -471,16 +510,16 @@ export function exportOperacionesExcel(params: OperacionesExportParams): void {
       <td colspan="2" class="meta-cell">Capacidad: <strong>${formatNumCell(generator.capacidadKva)} kVA</strong></td>
     </tr>
     <tr>
-      <th class="th-head" style="text-align:left;">Fecha</th>
-      <th class="th-head" style="text-align:center;">Tipo</th>
-      <th class="th-head" style="text-align:center;">Horario</th>
-      <th class="th-head" style="text-align:left;">Horómetro</th>
-      <th class="th-head" style="text-align:right;">Tiempo (h)</th>
-      <th class="th-head" style="text-align:right;">Energía</th>
-      <th class="th-head" style="text-align:right;">Abast. (L)</th>
-      <th class="th-head" style="text-align:right;">Cons. (L)</th>
-      <th class="th-head" style="text-align:right;">Exist. (L)</th>
-      <th class="th-head" style="text-align:right;">IC (L/h)</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Fecha</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Tipo</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Horario</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Horómetro</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Tiempo (h)</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Energía</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Abast. (L)</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Cons. (L)</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">Exist. (L)</th>
+      <th class="th-head" style="text-align:center;vertical-align:middle;">IC (L/h)</th>
     </tr>
     ${bodyRowsHtml}
   </table>
@@ -490,8 +529,9 @@ export function exportOperacionesExcel(params: OperacionesExportParams): void {
   downloadExcelHtml(html, `${buildSafeFileSlug('eaaam_operaciones_gee', generator.idgee)}.xls`);
 }
 
-export function exportOperacionesPdf(params: OperacionesExportParams): void {
+export async function exportOperacionesPdf(params: OperacionesExportParams): Promise<void> {
   const { generator, periodLabel, operations } = params;
+  const logoDataUrl = await loadCompanyLogoDataUrl();
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -501,28 +541,43 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
 
   const marginX = 10;
   const pageWidth = doc.internal.pageSize.getWidth();
+  const centerX = pageWidth / 2;
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'JPEG', marginX, 7.5, 17, 17);
+    } catch {
+      // Continuar exportación si el logo no pudiera incrustarse
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL (EAAAM)', marginX, 12);
-
-  doc.setFontSize(12);
+  doc.setFontSize(12.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('REGISTRO DE OPERACIONES · GRUPO ELECTRÓGENO', marginX, 18);
+  doc.text('EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL', centerX, 12.5, {
+    align: 'center',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(51, 65, 85);
+  doc.text('Registro de operaciones · Grupo electrógeno', centerX, 17.8, {
+    align: 'center',
+  });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `IDGEE ${generator.idgee} · ${generator.entidadObjetivo} (${formatNumCell(generator.capacidadKva)} kVA)  |  Período: ${periodLabel}`,
-    marginX,
-    23.5
+    `IDGEE ${generator.idgee} · ${generator.entidadObjetivo}  |  Período: ${periodLabel}`,
+    centerX,
+    22.8,
+    { align: 'center' }
   );
 
   doc.setDrawColor(30, 41, 59);
   doc.setLineWidth(0.5);
-  doc.line(marginX, 26, pageWidth - marginX, 26);
+  doc.line(marginX, 26.5, pageWidth - marginX, 26.5);
 
   const tableRows =
     operations.length === 0
@@ -533,6 +588,7 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
               colSpan: 10,
               styles: {
                 halign: 'center' as const,
+                valign: 'middle' as const,
                 textColor: [100, 116, 139] as [number, number, number],
               },
             },
@@ -543,7 +599,7 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
             op.horaInicial && op.horaFinal
               ? `${op.horaInicial}-${op.horaFinal}`
               : op.horaInicial || op.horaFinal || '—';
-          const horometros = `${formatNumCell(op.horometroInicial)}→${formatNumCell(op.horometroFinal)}`;
+          const horometros = `${formatNumCell(op.horometroInicial)}-${formatNumCell(op.horometroFinal)}`;
           return [
             op.fecha,
             op.tipoOperacion,
@@ -559,7 +615,7 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
         });
 
   autoTable(doc, {
-    startY: 30,
+    startY: 30.5,
     margin: { left: marginX, right: marginX, bottom: 10 },
     theme: 'grid',
     head: [
@@ -584,6 +640,8 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
       lineColor: [148, 163, 184],
       lineWidth: 0.2,
       textColor: [15, 23, 42],
+      halign: 'center',
+      valign: 'middle',
     },
     headStyles: {
       fillColor: [241, 245, 249],
@@ -591,18 +649,20 @@ export function exportOperacionesPdf(params: OperacionesExportParams): void {
       fontStyle: 'bold',
       lineColor: [148, 163, 184],
       lineWidth: 0.25,
+      halign: 'center',
+      valign: 'middle',
     },
     columnStyles: {
-      0: { halign: 'left', cellWidth: 24 },
+      0: { halign: 'center', cellWidth: 24 },
       1: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
       2: { halign: 'center', cellWidth: 30 },
-      3: { halign: 'left', cellWidth: 45 },
-      4: { halign: 'right', cellWidth: 25 },
-      5: { halign: 'right', cellWidth: 28 },
-      6: { halign: 'right', cellWidth: 27 },
-      7: { halign: 'right', cellWidth: 27 },
-      8: { halign: 'right', cellWidth: 28, fontStyle: 'bold' },
-      9: { halign: 'right', cellWidth: 25 },
+      3: { halign: 'center', cellWidth: 45 },
+      4: { halign: 'center', cellWidth: 25 },
+      5: { halign: 'center', cellWidth: 28 },
+      6: { halign: 'center', cellWidth: 27 },
+      7: { halign: 'center', cellWidth: 27 },
+      8: { halign: 'center', cellWidth: 28, fontStyle: 'bold' },
+      9: { halign: 'center', cellWidth: 25 },
     },
   });
 

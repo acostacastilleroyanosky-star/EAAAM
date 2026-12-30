@@ -91,14 +91,14 @@ interface GrupoElectrogenoViewProps {
 }
 
 const OPERATIONS_COLUMNS: TableColumn[] = [
-  { key: 'fecha', label: 'Fecha', sortable: true, sortType: 'date' },
-  { key: 'tipoOperacion', label: 'Tipo', sortable: true },
-  { key: 'horario', label: 'Horario', mono: true },
-  { key: 'horometros', label: 'Horómetro', mono: true },
+  { key: 'fecha', label: 'Fecha', align: 'center', sortable: true, sortType: 'date' },
+  { key: 'tipoOperacion', label: 'Tipo', align: 'center', sortable: true },
+  { key: 'horario', label: 'Horario', align: 'center', mono: true },
+  { key: 'horometros', label: 'Horómetro', align: 'center', mono: true },
   {
     key: 'tiempoTrabajado',
     label: 'Tiempo (h)',
-    align: 'right',
+    align: 'center',
     mono: true,
     sortable: true,
     sortType: 'number',
@@ -106,7 +106,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
   {
     key: 'energiaGenerada',
     label: 'Energía',
-    align: 'right',
+    align: 'center',
     mono: true,
     sortable: true,
     sortType: 'number',
@@ -114,7 +114,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
   {
     key: 'combustibleAbastecido',
     label: 'Abast. (L)',
-    align: 'right',
+    align: 'center',
     mono: true,
     sortable: true,
     sortType: 'number',
@@ -122,7 +122,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
   {
     key: 'combustibleConsumido',
     label: 'Cons. (L)',
-    align: 'right',
+    align: 'center',
     mono: true,
     sortable: true,
     sortType: 'number',
@@ -130,7 +130,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
   {
     key: 'existenciaActual',
     label: 'Exist. (L)',
-    align: 'right',
+    align: 'center',
     mono: true,
     sortable: true,
     sortType: 'number',
@@ -138,7 +138,7 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
   {
     key: 'icLabel',
     label: 'IC (L/h)',
-    align: 'right',
+    align: 'center',
     mono: true,
   },
 ];
@@ -498,7 +498,7 @@ export function GrupoElectrogenoView({
       op.horaInicial && op.horaFinal
         ? `${op.horaInicial}-${op.horaFinal}`
         : op.horaInicial || op.horaFinal || '—',
-    horometros: `${formatNumber(op.horometroInicial)}→${formatNumber(op.horometroFinal)}`,
+    horometros: `${formatNumber(op.horometroInicial)}-${formatNumber(op.horometroFinal)}`,
     tiempoTrabajado: op.tiempoTrabajado,
     energiaGenerada: op.energiaGenerada,
     combustibleAbastecido: op.combustibleAbastecido,
@@ -1118,87 +1118,153 @@ export function GrupoElectrogenoView({
             )}
           </div>
 
-          <DataTable<OperationTableRow>
-            compact
-            columns={OPERATIONS_COLUMNS}
-            rows={operationsTableRows}
-            sortable
-            pageSize={30}
-            showSearch={false}
-            emptyTitle="Sin operaciones registradas"
-            emptyDescription="No hay operaciones cargadas para este grupo electrógeno y período. Registra la primera operación indicando la existencia inicial física de combustible."
-            emptyActionLabel="Registrar primera operación"
-            renderCell={(colKey, value, row) => {
-              const full = filteredOperationsChain.find((o) => o.id === row.id);
-              if (colKey === 'tiempoTrabajado' && full) {
-                return (
-                  <span className="inline-flex items-center gap-1">
-                    <span>{formatNumber(full.tiempoTrabajado)}</span>
-                    {full.hasTimeMismatchWarning && (
-                      <span
-                        title={full.timeMismatchMessage ?? 'Diferencia horómetro vs horario'}
-                        className="text-amber-600"
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+          {/* Hoja Registro de operaciones con encabezado institucional */}
+          <div className="print-area rounded-xl border border-slate-300 bg-white p-6 text-slate-900">
+            {/* Encabezado institucional */}
+            <div className="flex flex-col items-center gap-2 border-b-2 border-slate-800 pb-4 sm:grid sm:grid-cols-[80px_1fr_80px] sm:items-center sm:gap-4">
+              <div className="flex items-center justify-center sm:justify-start">
+                <img
+                  src="/assets/aistudio/Logo_f3a2e24c.jpg"
+                  alt="Logo Aguas Mariel"
+                  className="h-16 w-16 object-contain"
+                />
+              </div>
+              <div className="text-center">
+                <h3 className="font-display text-base font-bold tracking-wide text-slate-900 uppercase sm:text-lg">
+                  Empresa de Acueducto y Alcantarillado Aguas Mariel
+                </h3>
+                <p className="mt-1 text-[11px] font-normal text-slate-700">
+                  Registro de operaciones · Grupo electrógeno
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  IDGEE {activeGenerator.idgee} · {activeGenerator.entidadObjetivo} &nbsp;|&nbsp; Período: {activePeriodLabel}
+                </p>
+              </div>
+              <div className="hidden sm:block" aria-hidden="true" />
+            </div>
+
+            {/* Datos generales del grupo electrógeno */}
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded border border-slate-300 bg-slate-50/70 p-3 text-xs sm:grid-cols-4">
+              <div>
+                <span className="text-slate-500">Provincia: </span>
+                <strong className="text-slate-900">{activeGenerator.provincia}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Municipio: </span>
+                <strong className="text-slate-900">{activeGenerator.municipio}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Organismo: </span>
+                <strong className="text-slate-900">{activeGenerator.organismo}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Empresa: </span>
+                <strong className="text-slate-900">{activeGenerator.empresa}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Entidad u objetivo: </span>
+                <strong className="text-slate-900">{activeGenerator.entidadObjetivo}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Marca: </span>
+                <strong className="text-slate-900">{activeGenerator.marca}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Capacidad: </span>
+                <strong className="font-mono text-slate-900 tabular-nums">
+                  {formatNumber(activeGenerator.capacidadKva)} kVA
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">IDGEE: </span>
+                <strong className="font-mono text-slate-900">{activeGenerator.idgee}</strong>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <DataTable<OperationTableRow>
+                compact
+                columns={OPERATIONS_COLUMNS}
+                rows={operationsTableRows}
+                sortable
+                pageSize={30}
+                showSearch={false}
+                emptyTitle="Sin operaciones registradas"
+                emptyDescription="No hay operaciones cargadas para este grupo electrógeno y período. Registra la primera operación indicando la existencia inicial física de combustible."
+                emptyActionLabel="Registrar primera operación"
+                renderCell={(colKey, value, row) => {
+                  const full = filteredOperationsChain.find((o) => o.id === row.id);
+                  if (colKey === 'tiempoTrabajado' && full) {
+                    return (
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <span>{formatNumber(full.tiempoTrabajado)}</span>
+                        {full.hasTimeMismatchWarning && (
+                          <span
+                            title={full.timeMismatchMessage ?? 'Diferencia horómetro vs horario'}
+                            className="text-amber-600"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                );
-              }
-              if (colKey === 'energiaGenerada' && full) {
-                return formatNumber(full.energiaGenerada);
-              }
-              if (colKey === 'combustibleAbastecido' && full) {
-                return full.combustibleAbastecido > 0 ? (
-                  <span className="font-semibold text-emerald-700">
-                    +{formatNumber(full.combustibleAbastecido)}
-                  </span>
-                ) : (
-                  '0.00'
-                );
-              }
-              if (colKey === 'combustibleConsumido' && full) {
-                return full.combustibleConsumido > 0 ? (
-                  <span className="font-semibold text-amber-700">
-                    -{formatNumber(full.combustibleConsumido)}
-                  </span>
-                ) : (
-                  '0.00'
-                );
-              }
-              if (colKey === 'existenciaActual' && full) {
-                return (
-                  <span className="font-semibold text-slate-900">
-                    {formatNumber(full.existenciaActual)}
-                  </span>
-                );
-              }
-              return value ?? '—';
-            }}
-            onViewRow={(row) => {
-              const found = filteredOperationsChain.find((o) => o.id === row.id);
-              if (found) setDetailOp(found);
-            }}
-            onEditRow={
-              readOnly
-                ? undefined
-                : (row) => {
-                    const found = operations.find((o) => o.id === row.id);
-                    if (found) {
-                      setEditingOp(found);
-                      setOpModalOpen(true);
-                    }
+                    );
                   }
-            }
-            onDeleteRow={
-              readOnly
-                ? undefined
-                : (row) => {
-                    const found = filteredOperationsChain.find((o) => o.id === row.id);
-                    if (found) setDeleteTargetOp(found);
+                  if (colKey === 'energiaGenerada' && full) {
+                    return formatNumber(full.energiaGenerada);
                   }
-            }
-          />
+                  if (colKey === 'combustibleAbastecido' && full) {
+                    return full.combustibleAbastecido > 0 ? (
+                      <span className="font-semibold text-emerald-700">
+                        +{formatNumber(full.combustibleAbastecido)}
+                      </span>
+                    ) : (
+                      '0.00'
+                    );
+                  }
+                  if (colKey === 'combustibleConsumido' && full) {
+                    return full.combustibleConsumido > 0 ? (
+                      <span className="font-semibold text-amber-700">
+                        -{formatNumber(full.combustibleConsumido)}
+                      </span>
+                    ) : (
+                      '0.00'
+                    );
+                  }
+                  if (colKey === 'existenciaActual' && full) {
+                    return (
+                      <span className="font-semibold text-slate-900">
+                        {formatNumber(full.existenciaActual)}
+                      </span>
+                    );
+                  }
+                  return value ?? '—';
+                }}
+                onViewRow={(row) => {
+                  const found = filteredOperationsChain.find((o) => o.id === row.id);
+                  if (found) setDetailOp(found);
+                }}
+                onEditRow={
+                  readOnly
+                    ? undefined
+                    : (row) => {
+                        const found = operations.find((o) => o.id === row.id);
+                        if (found) {
+                          setEditingOp(found);
+                          setOpModalOpen(true);
+                        }
+                      }
+                }
+                onDeleteRow={
+                  readOnly
+                    ? undefined
+                    : (row) => {
+                        const found = filteredOperationsChain.find((o) => o.id === row.id);
+                        if (found) setDeleteTargetOp(found);
+                      }
+                }
+              />
+            </div>
+          </div>
         </div>
       )}
 
