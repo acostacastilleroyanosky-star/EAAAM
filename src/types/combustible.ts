@@ -15,6 +15,9 @@ export interface FuelMovementRecord {
   precioAplicado: number;
   importeCup: number;
   observaciones: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ComputedCardMovement extends FuelMovementRecord {
@@ -54,6 +57,9 @@ export interface FincimexMovementRecord {
   otrasEntradas: number;
   otrasSalidas: number;
   observaciones: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ComputedFincimexMovement extends FincimexMovementRecord {

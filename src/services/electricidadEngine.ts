@@ -26,6 +26,42 @@ export function sortReadingsChronologically(
   });
 }
 
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return '';
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function getNextExpectedReadingDate(
+  readings: AutolecturaRecord[],
+  servicioId: string
+): {
+  hasPriorReadings: boolean;
+  lastReading: AutolecturaRecord | null;
+  nextDate: string | null;
+} {
+  if (!servicioId) {
+    return { hasPriorReadings: false, lastReading: null, nextDate: null };
+  }
+  const ordered = sortReadingsChronologically(
+    readings.filter((r) => r.servicioId === servicioId)
+  );
+  if (ordered.length === 0) {
+    return { hasPriorReadings: false, lastReading: null, nextDate: null };
+  }
+  const lastReading = ordered[ordered.length - 1];
+  const nextDate = addDaysToIsoDate(lastReading.fecha, 1) || lastReading.fecha;
+  return {
+    hasPriorReadings: true,
+    lastReading,
+    nextDate,
+  };
+}
+
 /**
  * Calcula variaciones entre lecturas acumuladas consecutivas de un servicio.
  * No altera registros históricos ni asume fórmulas de facturación eléctrica.

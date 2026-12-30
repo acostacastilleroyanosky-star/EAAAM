@@ -70,6 +70,7 @@ export interface LubricanteMovimientoRecord {
   contraparte: string;
   observaciones: string;
   createdAt: string;
+  createdBy?: string;
   updatedAt: string;
   updatedBy: string;
 }

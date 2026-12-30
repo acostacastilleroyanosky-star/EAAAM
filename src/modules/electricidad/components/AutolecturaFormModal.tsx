@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, History, Zap } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
+  getNextExpectedReadingDate,
   round2,
   sortReadingsChronologically,
   validateAutolectura,
@@ -17,6 +18,7 @@ interface AutolecturaFormModalProps {
   initialRecord: AutolecturaRecord | null;
   services: ServicioElectricoRecord[];
   existingReadings: AutolecturaRecord[];
+  currentUserLabel?: string;
   onClose: () => void;
   onSave: (record: AutolecturaRecord) => void;
 }
@@ -28,6 +30,7 @@ export function AutolecturaFormModal({
   initialRecord,
   services,
   existingReadings,
+  currentUserLabel,
   onClose,
   onSave,
 }: AutolecturaFormModalProps) {
@@ -62,14 +65,35 @@ export function AutolecturaFormModal({
       return;
     }
 
-    setServicioId(defaultServicioId || services[0]?.id || '');
-    setFecha(new Date().toISOString().slice(0, 10));
+    const initServId = defaultServicioId || services[0]?.id || '';
+    const nextInfo = getNextExpectedReadingDate(existingReadings, initServId);
+    setServicioId(initServId);
+    setFecha(nextInfo.nextDate ?? new Date().toISOString().slice(0, 10));
     setLecturaPico('');
     setLecturaDia('');
     setLecturaMadrugada('');
     setLecturaReactivo('');
     setObservaciones('');
-  }, [open, mode, defaultServicioId, initialRecord, services]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, defaultServicioId, initialRecord]);
+
+  const expectedNextInfo = useMemo(
+    () => getNextExpectedReadingDate(existingReadings, servicioId),
+    [existingReadings, servicioId]
+  );
+
+  const isDateLocked =
+    mode === 'create' &&
+    Boolean(servicioId) &&
+    expectedNextInfo.hasPriorReadings &&
+    Boolean(expectedNextInfo.nextDate);
+
+  useEffect(() => {
+    if (!open || mode !== 'create') return;
+    if (expectedNextInfo.nextDate && fecha !== expectedNextInfo.nextDate) {
+      setFecha(expectedNextInfo.nextDate);
+    }
+  }, [open, mode, expectedNextInfo.nextDate, fecha]);
 
   // Última lectura previa registrada del servicio seleccionado (referencia rápida)
   const previousReference = useMemo(() => {
@@ -96,8 +120,26 @@ export function AutolecturaFormModal({
     });
   };
 
+  const handleKeepPreviousReading = () => {
+    if (!previousReference) return;
+    setLecturaPico(String(round2(previousReference.lecturaPico)));
+    setLecturaDia(String(round2(previousReference.lecturaDia)));
+    setLecturaMadrugada(String(round2(previousReference.lecturaMadrugada)));
+    setLecturaReactivo(String(round2(previousReference.lecturaReactivo)));
+    clearError(
+      'lecturaPico',
+      'lecturaDia',
+      'lecturaMadrugada',
+      'lecturaReactivo',
+      'previousComparison'
+    );
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+
+    const effectiveFecha =
+      isDateLocked && expectedNextInfo.nextDate ? expectedNextInfo.nextDate : fecha;
 
     const pico = lecturaPico === '' ? Number.NaN : Number(lecturaPico);
     const dia = lecturaDia === '' ? Number.NaN : Number(lecturaDia);
@@ -108,7 +150,7 @@ export function AutolecturaFormModal({
       candidate: {
         id: mode === 'edit' && initialRecord ? initialRecord.id : undefined,
         servicioId,
-        fecha,
+        fecha: effectiveFecha,
         lecturaPico: pico,
         lecturaDia: dia,
         lecturaMadrugada: madrugada,
@@ -123,19 +165,31 @@ export function AutolecturaFormModal({
       return;
     }
 
+    const nowIso = new Date().toISOString();
+    const actorName = (currentUserLabel ?? '').trim() || 'Usuario EAAAM';
+    const preservedCreatedBy =
+      mode === 'edit' && initialRecord?.createdBy
+        ? initialRecord.createdBy
+        : mode === 'create'
+          ? actorName
+          : undefined;
+
     const record: AutolecturaRecord = {
       id: mode === 'edit' && initialRecord ? initialRecord.id : `alec-${Date.now()}`,
       servicioId,
-      fecha,
+      fecha: effectiveFecha,
       createdAt:
         mode === 'edit' && initialRecord
           ? initialRecord.createdAt
-          : new Date().toISOString(),
+          : nowIso,
       lecturaPico: round2(pico),
       lecturaDia: round2(dia),
       lecturaMadrugada: round2(madrugada),
       lecturaReactivo: round2(reactivo),
       observaciones: observaciones.trim(),
+      ...(preservedCreatedBy ? { createdBy: preservedCreatedBy } : {}),
+      updatedAt: nowIso,
+      updatedBy: actorName,
     };
 
     onSave(record);
@@ -183,7 +237,12 @@ export function AutolecturaFormModal({
                 id="alec-servicio"
                 value={servicioId}
                 onChange={(e) => {
-                  setServicioId(e.target.value);
+                  const nextId = e.target.value;
+                  setServicioId(nextId);
+                  if (mode === 'create') {
+                    const nextInfo = getNextExpectedReadingDate(existingReadings, nextId);
+                    setFecha(nextInfo.nextDate ?? new Date().toISOString().slice(0, 10));
+                  }
                   clearError('servicioId', 'fecha', 'previousComparison');
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
@@ -216,11 +275,19 @@ export function AutolecturaFormModal({
                 id="alec-fecha"
                 type="date"
                 value={fecha}
+                readOnly={isDateLocked}
+                disabled={isDateLocked}
+                title={
+                  isDateLocked
+                    ? 'Asignada automáticamente al día siguiente del último registro para mantener la secuencia diaria'
+                    : undefined
+                }
                 onChange={(e) => {
+                  if (isDateLocked) return;
                   setFecha(e.target.value);
                   clearError('fecha', 'previousComparison');
                 }}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600"
               />
               {errors.fecha && (
                 <p role="alert" className="mt-1 flex items-center gap-1 text-[11px] font-medium text-red-600">
@@ -249,10 +316,24 @@ export function AutolecturaFormModal({
 
         {/* Datos de lectura */}
         <div className="space-y-3.5 border-t border-slate-100 pt-4">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#084685]">
-            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            Datos de lectura acumulada del metro
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[#084685]">
+              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              Datos de lectura acumulada del metro
+            </h3>
+
+            {previousReference && (
+              <button
+                type="button"
+                onClick={handleKeepPreviousReading}
+                title={`Copiar valores registrados el ${previousReference.fecha}`}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-[#0B5CAD] transition-colors hover:border-[#0B5CAD] hover:bg-blue-100"
+              >
+                <History className="h-3 w-3" aria-hidden="true" />
+                Mantener lectura anterior
+              </button>
+            )}
+          </div>
 
           {errors.previousComparison && (
             <div

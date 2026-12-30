@@ -38,6 +38,10 @@ export interface CombustibleRecord {
   estado: CombustibleEstado;
   observaciones: string;
   historialPrecios: FuelPriceHistoryEntry[];
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ChoferRecord {
@@ -49,6 +53,10 @@ export interface ChoferRecord {
   observaciones: string;
   fechaInicio?: string;
   fechaBaja?: string;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export const CHOFER_CAJA_ID = '__caja__';
@@ -119,6 +127,10 @@ export interface VehiculoRecord {
   indiceConsumoKm: number;
   indiceConsumoHoras: number;
   estado: VehiculoEstado;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface TarjetaCombustibleRecord {
@@ -130,6 +142,10 @@ export interface TarjetaCombustibleRecord {
   fechaVencimiento: string;
   saldoInicial: number;
   observaciones: string;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface CuentaFincimexRecord {
@@ -140,6 +156,10 @@ export interface CuentaFincimexRecord {
   saldoCorrespondiente: number;
   estado: CuentaFincimexEstado;
   observaciones: string;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export const SERVICIO_ELECTRICO_ACTIVIDADES = [
@@ -170,6 +190,10 @@ export interface ServicioElectricoRecord {
   numeroMetroActivo: string;
   actividad?: string;
   observaciones: string;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ActividadRecord {
@@ -178,6 +202,10 @@ export interface ActividadRecord {
   nombre: string;
   descripcion: string;
   estado: ActividadEstado;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface AreaRecord {
@@ -186,6 +214,10 @@ export interface AreaRecord {
   nombre: string;
   descripcion: string;
   estado: AreaEstado;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface GeneralesCatalogState {

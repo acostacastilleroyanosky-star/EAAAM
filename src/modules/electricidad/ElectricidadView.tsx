@@ -26,6 +26,8 @@ import {
 } from '../../services/operativosRepository';
 import { compareServiciosElectricos } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { recordAuditSafely } from '../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 import type { TableColumn } from '../../types/domain';
 import type {
@@ -292,6 +294,7 @@ export function ElectricidadView({
       sortType: 'number',
     },
     { key: 'observaciones', label: 'Observaciones' },
+    { key: 'auditSummary', label: 'Auditoría', sortable: false },
   ];
 
   const autolecturaRows: ReadingTableRow[] = useMemo(() => {
@@ -322,6 +325,8 @@ export function ElectricidadView({
           lecturaMadrugada: r.lecturaMadrugada,
           lecturaReactivo: r.lecturaReactivo,
           observaciones: r.observaciones || '—',
+          auditSummary: formatCompactAuditLabel(r),
+          auditTooltip: formatAuditTooltip(r),
         };
       });
   }, [
@@ -348,8 +353,17 @@ export function ElectricidadView({
 
   const handleSaveReading = async (record: AutolecturaRecord) => {
     const isEdit = formState.mode === 'edit';
+    const nowIso = new Date().toISOString();
+    const actor = currentUserLabel?.trim() || 'Usuario EAAAM';
+    const stampedRecord: AutolecturaRecord = {
+      ...record,
+      createdAt: record.createdAt || nowIso,
+      createdBy: record.createdBy || actor,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    };
     try {
-      await upsertAutolecturaDb(record);
+      await upsertAutolecturaDb(stampedRecord, actor);
     } catch (err) {
       onNotify(
         'Error al guardar en Firebase',
@@ -358,21 +372,39 @@ export function ElectricidadView({
       );
       return;
     }
+    const svcName = serviceById.get(stampedRecord.servicioId)?.nombreServicio ?? stampedRecord.servicioId;
+    recordAuditSafely({
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      module: 'electricidad',
+      entity: 'Autolectura eléctrica',
+      recordId: stampedRecord.id,
+      summary: `${svcName} · ${stampedRecord.fecha} (Pico ${stampedRecord.lecturaPico} / Día ${stampedRecord.lecturaDia})`,
+      actorName: actor,
+      metadata: {
+        fecha: stampedRecord.fecha,
+        servicioId: stampedRecord.servicioId,
+        pico: stampedRecord.lecturaPico,
+        dia: stampedRecord.lecturaDia,
+        madrugada: stampedRecord.lecturaMadrugada,
+        reactivo: stampedRecord.lecturaReactivo,
+      },
+    });
     setElectricidadReadings((prev) =>
-      isEdit ? prev.map((r) => (r.id === record.id ? record : r)) : [...prev, record]
+      isEdit ? prev.map((r) => (r.id === stampedRecord.id ? stampedRecord : r)) : [...prev, stampedRecord]
     );
     setFormState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Autolectura actualizada' : 'Autolectura registrada',
-      `Lectura del ${record.fecha} guardada en Firebase Firestore.`,
+      `Lectura del ${stampedRecord.fecha} guardada en Firebase Firestore.`,
       'success'
     );
   };
 
   const handleConfirmDeleteReading = async () => {
     if (!deleteTarget) return;
+    const targetToDelete = deleteTarget;
     try {
-      await deleteAutolecturaDb(deleteTarget.id);
+      await deleteAutolecturaDb(targetToDelete.id);
     } catch (err) {
       onNotify(
         'No se pudo eliminar en Firebase',
@@ -381,7 +413,21 @@ export function ElectricidadView({
       );
       return;
     }
-    setElectricidadReadings((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+    const svcName = serviceById.get(targetToDelete.servicioId)?.nombreServicio ?? targetToDelete.servicioId;
+    recordAuditSafely({
+      action: 'ELIMINAR',
+      module: 'electricidad',
+      entity: 'Autolectura eléctrica',
+      recordId: targetToDelete.id,
+      summary: `Eliminada lectura ${svcName} del ${targetToDelete.fecha}`,
+      actorName: currentUserLabel,
+      sensitive: true,
+      metadata: {
+        fecha: targetToDelete.fecha,
+        servicioId: targetToDelete.servicioId,
+      },
+    });
+    setElectricidadReadings((prev) => prev.filter((r) => r.id !== targetToDelete.id));
     setDeleteTarget(null);
     onNotify(
       'Autolectura eliminada',
@@ -394,8 +440,17 @@ export function ElectricidadView({
     recordsToSave: AutolecturaRecord[],
     summary: { created: number; updated: number; serviceName: string; servicioId: string }
   ) => {
+    const nowIso = new Date().toISOString();
+    const actor = currentUserLabel?.trim() || 'Usuario EAAAM';
+    const stampedRecords = recordsToSave.map((rec) => ({
+      ...rec,
+      createdAt: rec.createdAt || nowIso,
+      createdBy: rec.createdBy || actor,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    }));
     try {
-      await upsertAutolecturasBatchDb(recordsToSave);
+      await upsertAutolecturasBatchDb(stampedRecords, actor);
     } catch (err) {
       onNotify(
         'Error al importar en Firebase',
@@ -405,9 +460,24 @@ export function ElectricidadView({
       return;
     }
 
+    recordAuditSafely({
+      action: 'IMPORTAR',
+      module: 'electricidad',
+      entity: 'Autolecturas eléctricas',
+      recordId: summary.servicioId,
+      summary: `Importadas ${stampedRecords.length} lecturas de ${summary.serviceName} (${summary.created} nuevas, ${summary.updated} actualizadas)`,
+      actorName: actor,
+      metadata: {
+        servicioId: summary.servicioId,
+        count: stampedRecords.length,
+        created: summary.created,
+        updated: summary.updated,
+      },
+    });
+
     setElectricidadReadings((prev) => {
       const byId = new Map(prev.map((r) => [r.id, r]));
-      recordsToSave.forEach((rec) => {
+      stampedRecords.forEach((rec) => {
         byId.set(rec.id, rec);
       });
       return Array.from(byId.values());
@@ -416,12 +486,12 @@ export function ElectricidadView({
     setAutoServiceId(summary.servicioId);
     setAutoRuta('todos');
     const currentPrefix = `${currentYearStr}-${currentMonthStr}`;
-    const hasCurrentMonthImport = recordsToSave.some((r) => r.fecha.startsWith(currentPrefix));
-    if (hasCurrentMonthImport || recordsToSave.length === 0) {
+    const hasCurrentMonthImport = stampedRecords.some((r) => r.fecha.startsWith(currentPrefix));
+    if (hasCurrentMonthImport || stampedRecords.length === 0) {
       setAutoYear(currentYearStr);
       setAutoMonth(currentMonthStr);
     } else {
-      const latestImportedFecha = recordsToSave
+      const latestImportedFecha = stampedRecords
         .map((r) => r.fecha)
         .filter((f) => /^\d{4}-\d{2}/.test(f))
         .sort()
@@ -444,6 +514,20 @@ export function ElectricidadView({
   }): Promise<boolean> => {
     try {
       const saved = await saveElectricidadPlanMensualBatchDb(params);
+      recordAuditSafely({
+        action: 'EDITAR',
+        module: 'electricidad',
+        entity: 'Plan mensual eléctrico',
+        recordId: saved.monthlyPlan.id,
+        summary: `Plan ${String(saved.monthlyPlan.month).padStart(2, '0')}/${saved.monthlyPlan.year} (${saved.monthlyPlan.planMensualAsignado} kWh)`,
+        actorName: currentUserLabel,
+        metadata: {
+          year: saved.monthlyPlan.year,
+          month: saved.monthlyPlan.month,
+          planMensualAsignado: saved.monthlyPlan.planMensualAsignado,
+          serviciosCount: saved.serviceAllocations.length,
+        },
+      });
       setElectricidadPlanes((prev) => {
         const monthlyPlans = [
           ...prev.monthlyPlans.filter((p) => p.id !== saved.monthlyPlan.id),
@@ -480,6 +564,16 @@ export function ElectricidadView({
   ): Promise<boolean> => {
     try {
       await deleteElectricidadPlanMensualDb(planMensualId, serviceIdsToDelete);
+      recordAuditSafely({
+        action: 'ELIMINAR',
+        module: 'electricidad',
+        entity: 'Plan mensual eléctrico',
+        recordId: planMensualId,
+        summary: `Eliminado plan eléctrico de ${periodLabel}`,
+        actorName: currentUserLabel,
+        sensitive: true,
+        metadata: { periodLabel, deletedServices: serviceIdsToDelete.length },
+      });
       setElectricidadPlanes((prev) => ({
         monthlyPlans: prev.monthlyPlans.filter((p) => p.id !== planMensualId),
         servicePlans: prev.servicePlans.filter((sp) => sp.planMensualId !== planMensualId),
@@ -999,7 +1093,7 @@ export function ElectricidadView({
               </select>
             </div>
           }
-          renderCell={(colKey, value) => {
+          renderCell={(colKey, value, row) => {
             if (
               colKey === 'lecturaPico' ||
               colKey === 'lecturaDia' ||
@@ -1013,6 +1107,16 @@ export function ElectricidadView({
               return (
                 <span className="block max-w-[220px] truncate" title={str}>
                   {str}
+                </span>
+              );
+            }
+            if (colKey === 'auditSummary') {
+              return (
+                <span
+                  className="text-[11px] text-slate-500 whitespace-nowrap"
+                  title={String(row.auditTooltip ?? '')}
+                >
+                  {value || '—'}
                 </span>
               );
             }
@@ -1710,6 +1814,7 @@ export function ElectricidadView({
         initialRecord={formState.record}
         services={services}
         existingReadings={electricidadReadings}
+        currentUserLabel={currentUserLabel}
         onClose={() => setFormState({ open: false, mode: 'create', record: null })}
         onSave={handleSaveReading}
       />

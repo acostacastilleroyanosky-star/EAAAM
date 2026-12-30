@@ -154,6 +154,9 @@ export async function fetchCombustibleDb(): Promise<{
       precioAplicado: Number(r.precioAplicado ?? 0),
       importeCup: Number(r.importeCup ?? 0),
       observaciones: String(r.observaciones ?? ''),
+      ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+      ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+      ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
     })),
     fetchList(COL.movFincimex, (id, r): FincimexMovementRecord => ({
       id: String(r.id ?? id),
@@ -168,6 +171,9 @@ export async function fetchCombustibleDb(): Promise<{
       otrasEntradas: Number(r.otrasEntradas ?? 0),
       otrasSalidas: Number(r.otrasSalidas ?? 0),
       observaciones: String(r.observaciones ?? ''),
+      ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+      ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+      ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
     })),
   ]);
 
@@ -185,8 +191,21 @@ export async function fetchCombustibleDb(): Promise<{
   return { fuelMovements, fincimexMovements };
 }
 
-function buildFuelMovementDoc(record: FuelMovementRecord): FuelMovementRecord {
+function resolveOpActorName(preferred?: string): string {
+  return clampStr(
+    preferred?.trim() || auth.currentUser?.displayName || auth.currentUser?.email || 'Usuario EAAAM',
+    150
+  );
+}
+
+function buildFuelMovementDoc(
+  record: FuelMovementRecord,
+  actorName?: string
+): FuelMovementRecord {
   const id = sanitizeDocId(record.id);
+  const nowIso = new Date().toISOString();
+  const actor = resolveOpActorName(actorName);
+  const cleanCreatedBy = record.createdBy?.trim() ? clampStr(record.createdBy, 150) : '';
   return {
     id,
     fecha: clampStr(record.fecha, 20),
@@ -202,11 +221,17 @@ function buildFuelMovementDoc(record: FuelMovementRecord): FuelMovementRecord {
     precioAplicado: nonNegativeNum(record.precioAplicado),
     importeCup: nonNegativeNum(record.importeCup),
     observaciones: clampStr(record.observaciones, 500),
+    ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
+    updatedAt: clampStr(record.updatedAt?.trim() || nowIso, 64),
+    updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
   };
 }
 
-export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<void> {
-  const payload = buildFuelMovementDoc(record);
+export async function upsertFuelMovementDb(
+  record: FuelMovementRecord,
+  actorName?: string
+): Promise<void> {
+  const payload = buildFuelMovementDoc(record, actorName);
 
   try {
     await setDoc(doc(db, COL.movCombustible, payload.id), payload);
@@ -216,10 +241,11 @@ export async function upsertFuelMovementDb(record: FuelMovementRecord): Promise<
 }
 
 export async function upsertFuelMovementsBatchDb(
-  records: FuelMovementRecord[]
+  records: FuelMovementRecord[],
+  actorName?: string
 ): Promise<FuelMovementRecord[]> {
   if (records.length === 0) return [];
-  const payloads = records.map(buildFuelMovementDoc);
+  const payloads = records.map((r) => buildFuelMovementDoc(r, actorName));
   const ops = payloads.map(
     (payload) => (batch: ReturnType<typeof writeBatch>) =>
       batch.set(doc(db, COL.movCombustible, payload.id), payload)
@@ -237,8 +263,14 @@ export async function deleteFuelMovementDb(id: string): Promise<void> {
   }
 }
 
-export async function upsertFincimexMovementDb(record: FincimexMovementRecord): Promise<void> {
+export async function upsertFincimexMovementDb(
+  record: FincimexMovementRecord,
+  actorName?: string
+): Promise<void> {
   const id = sanitizeDocId(record.id);
+  const nowIso = new Date().toISOString();
+  const actor = resolveOpActorName(actorName);
+  const cleanCreatedBy = record.createdBy?.trim() ? clampStr(record.createdBy, 150) : '';
   const payload: FincimexMovementRecord = {
     id,
     cuentaId: sanitizeDocId(record.cuentaId),
@@ -252,6 +284,9 @@ export async function upsertFincimexMovementDb(record: FincimexMovementRecord): 
     otrasEntradas: nonNegativeNum(record.otrasEntradas),
     otrasSalidas: nonNegativeNum(record.otrasSalidas),
     observaciones: clampStr(record.observaciones, 500),
+    ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
+    updatedAt: clampStr(record.updatedAt?.trim() || nowIso, 64),
+    updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
   };
 
   try {
@@ -287,6 +322,9 @@ export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
       lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
       lecturaReactivo: Number(r.lecturaReactivo ?? 0),
       observaciones: String(r.observaciones ?? ''),
+      ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+      ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+      ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
     }),
     5000
   );
@@ -299,7 +337,13 @@ export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
   return readings;
 }
 
-function buildAutolecturaDoc(record: AutolecturaRecord): AutolecturaRecord {
+function buildAutolecturaDoc(
+  record: AutolecturaRecord,
+  actorName?: string
+): AutolecturaRecord {
+  const nowIso = new Date().toISOString();
+  const actor = resolveOpActorName(actorName);
+  const cleanCreatedBy = record.createdBy?.trim() ? clampStr(record.createdBy, 150) : '';
   return {
     id: sanitizeDocId(record.id),
     servicioId: sanitizeDocId(record.servicioId),
@@ -310,11 +354,17 @@ function buildAutolecturaDoc(record: AutolecturaRecord): AutolecturaRecord {
     lecturaMadrugada: nonNegativeNum(record.lecturaMadrugada),
     lecturaReactivo: nonNegativeNum(record.lecturaReactivo),
     observaciones: clampStr(record.observaciones, 500),
+    ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
+    updatedAt: clampStr(record.updatedAt?.trim() || nowIso, 64),
+    updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
   };
 }
 
-export async function upsertAutolecturaDb(record: AutolecturaRecord): Promise<void> {
-  const payload = buildAutolecturaDoc(record);
+export async function upsertAutolecturaDb(
+  record: AutolecturaRecord,
+  actorName?: string
+): Promise<void> {
+  const payload = buildAutolecturaDoc(record, actorName);
 
   try {
     await setDoc(doc(db, COL.autolecturas, payload.id), payload);
@@ -323,10 +373,13 @@ export async function upsertAutolecturaDb(record: AutolecturaRecord): Promise<vo
   }
 }
 
-export async function upsertAutolecturasBatchDb(records: AutolecturaRecord[]): Promise<void> {
+export async function upsertAutolecturasBatchDb(
+  records: AutolecturaRecord[],
+  actorName?: string
+): Promise<void> {
   if (records.length === 0) return;
   const ops = records.map((record) => {
-    const payload = buildAutolecturaDoc(record);
+    const payload = buildAutolecturaDoc(record, actorName);
     return (batch: ReturnType<typeof writeBatch>) =>
       batch.set(doc(db, COL.autolecturas, payload.id), payload);
   });
@@ -1149,6 +1202,9 @@ export function subscribeCombustibleDb(
             precioAplicado: Number(r.precioAplicado ?? 0),
             importeCup: Number(r.importeCup ?? 0),
             observaciones: String(r.observaciones ?? ''),
+            ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+            ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+            ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
           };
         })
         .sort((a, b) => {
@@ -1181,6 +1237,9 @@ export function subscribeCombustibleDb(
             otrasEntradas: Number(r.otrasEntradas ?? 0),
             otrasSalidas: Number(r.otrasSalidas ?? 0),
             observaciones: String(r.observaciones ?? ''),
+            ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+            ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+            ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
           };
         })
         .sort((a, b) => {
@@ -1218,6 +1277,9 @@ export function subscribeElectricidadDb(
             lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
             lecturaReactivo: Number(r.lecturaReactivo ?? 0),
             observaciones: String(r.observaciones ?? ''),
+            ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+            ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+            ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
           };
         })
         .sort((a, b) => {

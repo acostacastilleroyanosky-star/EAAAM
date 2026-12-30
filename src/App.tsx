@@ -677,6 +677,7 @@ export default function App() {
                   <GeneralesView
                     activeSubmodule={effectiveRoute.submoduleId}
                     readOnly={isCurrentModuleReadOnly}
+                    currentUserLabel={userSessionInfo.displayName}
                     activeWriters={activeWriters}
                     onSelectSubmodule={(sub) => navigate('generales', sub)}
                     onNotify={notify}
@@ -749,6 +750,7 @@ export default function App() {
                 {effectiveRoute.moduleId === 'usuarios' && isProfileAdmin(userProfile, rolesList) && (
                   <UsuariosView
                     currentUserId={authUser.uid}
+                    currentUserLabel={userSessionInfo.displayName}
                     onRolesChanged={setRolesList}
                     onNotify={notify}
                   />

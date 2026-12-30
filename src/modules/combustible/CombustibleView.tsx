@@ -33,6 +33,8 @@ import {
   upsertFuelMovementDb,
 } from '../../services/operativosRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { recordAuditSafely } from '../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { TableColumn } from '../../types/domain';
 import type {
@@ -260,6 +262,7 @@ export function CombustibleView({
     },
     { key: 'fechaCaducidad', label: 'Caducidad TM', mono: true, sortable: true, sortType: 'date' },
     { key: 'observaciones', label: 'Observaciones', sortable: true },
+    { key: 'auditSummary', label: 'Auditoría', sortable: false },
   ];
 
   const movementRows: MovementTableRow[] = useMemo(
@@ -284,6 +287,8 @@ export function CombustibleView({
           saldoFinalCup: m.saldoFinalCup,
           fechaCaducidad: card?.fechaVencimiento ?? '—',
           observaciones: m.observaciones || '—',
+          auditSummary: formatCompactAuditLabel(m),
+          auditTooltip: formatAuditTooltip(m),
         };
       }),
     [filteredMovements, cardById, vehicleById, driverById, fuelById]
@@ -292,8 +297,16 @@ export function CombustibleView({
   const handleSaveMovement = async (record: FuelMovementRecord) => {
     if (readOnly) return;
     const isEdit = movModalState.mode === 'edit';
+    const nowIso = new Date().toISOString();
+    const stampedRecord: FuelMovementRecord = {
+      ...record,
+      createdAt: record.createdAt || nowIso,
+      createdBy: record.createdBy || currentUserLabel,
+      updatedAt: nowIso,
+      updatedBy: currentUserLabel,
+    };
     try {
-      await upsertFuelMovementDb(record);
+      await upsertFuelMovementDb(stampedRecord, currentUserLabel);
     } catch (err) {
       onNotify(
         'Error al guardar en Firebase',
@@ -302,17 +315,34 @@ export function CombustibleView({
       );
       return;
     }
+    const cardNum = cardById.get(stampedRecord.tarjetaId)?.numeroTarjeta ?? stampedRecord.tarjetaId;
+    recordAuditSafely({
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      module: 'control_combustible',
+      entity: 'Movimiento de tarjeta',
+      recordId: stampedRecord.id,
+      summary: `${stampedRecord.tipoOperacion} · Tarjeta ${cardNum} · Comp. ${stampedRecord.numeroComprobante} (${formatNumber(stampedRecord.litros)} L)`,
+      actorName: currentUserLabel,
+      metadata: {
+        fecha: stampedRecord.fecha,
+        tipoOperacion: stampedRecord.tipoOperacion,
+        tarjeta: cardNum,
+        numeroComprobante: stampedRecord.numeroComprobante,
+        litros: stampedRecord.litros,
+        importeCup: stampedRecord.importeCup,
+      },
+    });
     setFuelMovements((prev) => {
       const map = new Map(prev.map((m) => [m.id, m]));
-      map.set(record.id, record);
+      map.set(stampedRecord.id, stampedRecord);
       return Array.from(map.values());
     });
     if (currentSub === 'submayor_tarjeta') {
       if (subCardId !== 'all') {
-        setSubCardId(record.tarjetaId);
+        setSubCardId(stampedRecord.tarjetaId);
       }
-      const recordYear = record.fecha.slice(0, 4);
-      const recordMonth = record.fecha.slice(5, 7);
+      const recordYear = stampedRecord.fecha.slice(0, 4);
+      const recordMonth = stampedRecord.fecha.slice(5, 7);
       if (subCardYear !== 'all' && recordYear && subCardYear !== recordYear) {
         setSubCardYear(recordYear);
       }
@@ -323,7 +353,7 @@ export function CombustibleView({
     setMovModalState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Movimiento actualizado' : 'Movimiento registrado',
-      `${record.tipoOperacion} de ${formatNumber(record.litros)} L (${formatMoney(record.importeCup)}) aplicado correctamente.`,
+      `${stampedRecord.tipoOperacion} de ${formatNumber(stampedRecord.litros)} L (${formatMoney(stampedRecord.importeCup)}) aplicado correctamente.`,
       'success'
     );
   };
@@ -348,8 +378,9 @@ export function CombustibleView({
 
   const handleConfirmDeleteMovement = async () => {
     if (readOnly || !movDeleteTarget || movDeleteError) return;
+    const target = movDeleteTarget;
     try {
-      await deleteFuelMovementDb(movDeleteTarget.id);
+      await deleteFuelMovementDb(target.id);
     } catch (err) {
       onNotify(
         'No se pudo eliminar en Firebase',
@@ -358,7 +389,23 @@ export function CombustibleView({
       );
       return;
     }
-    setFuelMovements((prev) => prev.filter((m) => m.id !== movDeleteTarget.id));
+    const cardNum = cardById.get(target.tarjetaId)?.numeroTarjeta ?? target.tarjetaId;
+    recordAuditSafely({
+      action: 'ELIMINAR',
+      module: 'control_combustible',
+      entity: 'Movimiento de tarjeta',
+      recordId: target.id,
+      summary: `Eliminado ${target.tipoOperacion} · Tarjeta ${cardNum} · Comp. ${target.numeroComprobante}`,
+      actorName: currentUserLabel,
+      sensitive: true,
+      metadata: {
+        fecha: target.fecha,
+        tarjeta: cardNum,
+        numeroComprobante: target.numeroComprobante,
+        litros: target.litros,
+      },
+    });
+    setFuelMovements((prev) => prev.filter((m) => m.id !== target.id));
     setMovDeleteTarget(null);
     onNotify(
       'Movimiento eliminado',
@@ -512,8 +559,16 @@ export function CombustibleView({
   const handleSaveFincimex = async (entry: FincimexMovementRecord) => {
     if (readOnly) return;
     const isEdit = finModalState.mode === 'edit';
+    const nowIso = new Date().toISOString();
+    const stampedEntry: FincimexMovementRecord = {
+      ...entry,
+      createdAt: entry.createdAt || nowIso,
+      createdBy: entry.createdBy || currentUserLabel,
+      updatedAt: nowIso,
+      updatedBy: currentUserLabel,
+    };
     try {
-      await upsertFincimexMovementDb(entry);
+      await upsertFincimexMovementDb(stampedEntry, currentUserLabel);
     } catch (err) {
       onNotify(
         'Error al guardar en Firebase',
@@ -522,13 +577,28 @@ export function CombustibleView({
       );
       return;
     }
+    recordAuditSafely({
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      module: 'control_combustible',
+      entity: 'Movimiento cuenta FINCIMEX',
+      recordId: stampedEntry.id,
+      summary: `Doc. ${stampedEntry.documento} · ${stampedEntry.fecha}`,
+      actorName: currentUserLabel,
+      metadata: {
+        fecha: stampedEntry.fecha,
+        documento: stampedEntry.documento,
+        cuentaId: stampedEntry.cuentaId,
+        credito: stampedEntry.credito,
+        debito: stampedEntry.debito,
+      },
+    });
     setFincimexMovements((prev) =>
-      isEdit ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry]
+      isEdit ? prev.map((e) => (e.id === stampedEntry.id ? stampedEntry : e)) : [...prev, stampedEntry]
     );
     setFinModalState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Movimiento FINCIMEX actualizado' : 'Movimiento FINCIMEX registrado',
-      `Documento ${entry.documento} contabilizado en el submayor de cuenta.`,
+      `Documento ${stampedEntry.documento} contabilizado en el submayor de cuenta.`,
       'success'
     );
   };
@@ -547,8 +617,9 @@ export function CombustibleView({
 
   const handleConfirmDeleteFincimex = async () => {
     if (readOnly || !finDeleteTarget || finDeleteError) return;
+    const target = finDeleteTarget;
     try {
-      await deleteFincimexMovementDb(finDeleteTarget.id);
+      await deleteFincimexMovementDb(target.id);
     } catch (err) {
       onNotify(
         'No se pudo eliminar en Firebase',
@@ -557,7 +628,17 @@ export function CombustibleView({
       );
       return;
     }
-    setFincimexMovements((prev) => prev.filter((e) => e.id !== finDeleteTarget.id));
+    recordAuditSafely({
+      action: 'ELIMINAR',
+      module: 'control_combustible',
+      entity: 'Movimiento cuenta FINCIMEX',
+      recordId: target.id,
+      summary: `Eliminado Doc. ${target.documento} (${target.fecha})`,
+      actorName: currentUserLabel,
+      sensitive: true,
+      metadata: { fecha: target.fecha, documento: target.documento, cuentaId: target.cuentaId },
+    });
+    setFincimexMovements((prev) => prev.filter((e) => e.id !== target.id));
     setFinDeleteTarget(null);
     onNotify('Registro de cuenta eliminado', 'Los saldos de la cuenta fueron recalculados.', 'info');
   };
@@ -644,10 +725,11 @@ export function CombustibleView({
                 : () => setMovModalState({ open: true, mode: 'create', record: null })
             }
             onExportAction={() => {
+              const exportCols = movementColumns.filter((c) => c.key !== 'auditSummary');
               downloadCsv(
                 'eaaam_movimientos_combustible.csv',
-                movementColumns.map((c) => c.label),
-                movementRows.map((r) => movementColumns.map((c) => String(r[c.key] ?? '')))
+                exportCols.map((c) => c.label),
+                movementRows.map((r) => exportCols.map((c) => String(r[c.key] ?? '')))
               );
               onNotify(
                 'Exportación completada',
@@ -730,7 +812,7 @@ export function CombustibleView({
                 </select>
               </div>
             }
-            renderCell={(colKey, value) => {
+            renderCell={(colKey, value, row) => {
               if (colKey === 'saldoInicialCup') {
                 return (
                   <span className="text-slate-600">{formatMoney(Number(value ?? 0))}</span>
@@ -762,6 +844,16 @@ export function CombustibleView({
               if (colKey === 'observaciones') {
                 return (
                   <span className="mx-auto block max-w-[200px] truncate text-center text-slate-600" title={String(value ?? '')}>
+                    {value || '—'}
+                  </span>
+                );
+              }
+              if (colKey === 'auditSummary') {
+                return (
+                  <span
+                    className="text-[11px] text-slate-500 whitespace-nowrap"
+                    title={String(row.auditTooltip ?? '')}
+                  >
                     {value || '—'}
                   </span>
                 );
@@ -1305,13 +1397,14 @@ export function CombustibleView({
                         <th className="px-3 py-2.5 text-center align-middle">Eng. POS</th>
                         <th className="px-3 py-2.5 text-center align-middle">Otras sal.</th>
                         <th className="px-3 py-2.5 text-center align-middle">Saldo final</th>
+                        <th className="no-print px-3 py-2.5 text-center align-middle">Auditoría</th>
                         <th className="no-print px-3 py-2.5 text-center align-middle">Acciones</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {finPeriodResult.movimientos.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="px-4 py-8 text-center align-middle text-slate-500">
+                          <td colSpan={12} className="px-4 py-8 text-center align-middle text-slate-500">
                             Sin movimientos financieros registrados para este período. Saldo
                             mantenido: <span className="font-mono font-semibold text-slate-900">{formatMoney(finPeriodResult.saldoFinal)}</span>
                           </td>
@@ -1348,6 +1441,12 @@ export function CombustibleView({
                             </td>
                             <td className="px-3 py-2.5 text-center align-middle font-mono font-semibold tabular-nums text-slate-900">
                               {formatNumber(m.saldoFinal)}
+                            </td>
+                            <td
+                              className="no-print px-3 py-2 text-center align-middle whitespace-nowrap text-[11px] text-slate-500"
+                              title={formatAuditTooltip(m)}
+                            >
+                              {formatCompactAuditLabel(m)}
                             </td>
                             <td className="no-print px-3 py-2 text-center align-middle whitespace-nowrap">
                               {readOnly ? (
@@ -1407,6 +1506,7 @@ export function CombustibleView({
                         <td className="px-3 py-2.5 text-center align-middle font-mono tabular-nums">
                           {formatNumber(finPeriodResult.saldoFinal)}
                         </td>
+                        <td className="no-print" />
                         <td className="no-print" />
                       </tr>
                     </tfoot>
@@ -1542,6 +1642,7 @@ export function CombustibleView({
         defaultCardId={movModalState.defaultCardId}
         catalogs={catalogs}
         allMovements={fuelMovements}
+        currentUserLabel={currentUserLabel}
         onClose={() => setMovModalState({ open: false, mode: 'create', record: null })}
         onSave={handleSaveMovement}
       />
@@ -1615,6 +1716,7 @@ export function CombustibleView({
         initialRecord={finModalState.record}
         catalogs={catalogs}
         allEntries={fincimexMovements}
+        currentUserLabel={currentUserLabel}
         onClose={() => setFinModalState({ open: false, mode: 'create', record: null })}
         onSave={handleSaveFincimex}
       />

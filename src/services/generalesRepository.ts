@@ -109,6 +109,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       fechaVigencia: String(row.fechaVigencia ?? ''),
       estado: row.estado as CombustibleEstado,
       observaciones: String(row.observaciones ?? ''),
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.historialPrecios, (id, row) => ({
       id: String(row.id ?? id),
@@ -128,6 +132,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       observaciones: String(row.observaciones ?? ''),
       fechaInicio: String(row.fechaInicio ?? ''),
       fechaBaja: String(row.fechaBaja ?? ''),
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.vehiculos, (id, row): VehiculoRecord => ({
       id: String(row.id ?? id),
@@ -141,6 +149,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       indiceConsumoKm: Number(row.indiceConsumoKm ?? 0),
       indiceConsumoHoras: Number(row.indiceConsumoHoras ?? 0),
       estado: row.estado as VehiculoEstado,
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.tarjetas, (id, row): TarjetaCombustibleRecord => ({
       id: String(row.id ?? id),
@@ -151,6 +163,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       fechaVencimiento: String(row.fechaVencimiento ?? ''),
       saldoInicial: Number(row.saldoInicial ?? 0),
       observaciones: String(row.observaciones ?? ''),
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.fincimex, (id, row): CuentaFincimexRecord => ({
       id: String(row.id ?? id),
@@ -160,6 +176,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       saldoCorrespondiente: Number(row.saldoCorrespondiente ?? 0),
       estado: row.estado as CuentaFincimexEstado,
       observaciones: String(row.observaciones ?? ''),
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.serviciosElectricos, (id, row): ServicioElectricoRecord => ({
       id: String(row.id ?? id),
@@ -174,6 +194,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
       actividad: String(row.actividad ?? ''),
       observaciones: String(row.observaciones ?? ''),
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.actividades, (id, row): ActividadRecord => ({
       id: String(row.id ?? id),
@@ -181,6 +205,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       nombre: String(row.nombre ?? ''),
       descripcion: String(row.descripcion ?? ''),
       estado: row.estado as ActividadEstado,
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.areas, (id, row): AreaRecord => ({
       id: String(row.id ?? id),
@@ -188,6 +216,10 @@ export async function fetchAllGeneralesCatalogs(options?: {
       nombre: String(row.nombre ?? ''),
       descripcion: String(row.descripcion ?? ''),
       estado: row.estado as AreaEstado,
+      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
     fetchCollectionBounded(COL.tiposVehiculo, (id, row): TipoVehiculoRecord => ({
       id: String(row.id ?? id),
@@ -375,6 +407,10 @@ export function subscribeGeneralesCatalogs(
             fechaVigencia: String(row.fechaVigencia ?? ''),
             estado: row.estado as CombustibleEstado,
             observaciones: String(row.observaciones ?? ''),
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.combustibles);
@@ -416,6 +452,10 @@ export function subscribeGeneralesCatalogs(
             observaciones: String(row.observaciones ?? ''),
             fechaInicio: String(row.fechaInicio ?? ''),
             fechaBaja: String(row.fechaBaja ?? ''),
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.choferes);
@@ -440,6 +480,10 @@ export function subscribeGeneralesCatalogs(
             indiceConsumoKm: Number(row.indiceConsumoKm ?? 0),
             indiceConsumoHoras: Number(row.indiceConsumoHoras ?? 0),
             estado: row.estado as VehiculoEstado,
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.vehiculos);
@@ -461,6 +505,10 @@ export function subscribeGeneralesCatalogs(
             fechaVencimiento: String(row.fechaVencimiento ?? ''),
             saldoInicial: Number(row.saldoInicial ?? 0),
             observaciones: String(row.observaciones ?? ''),
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.tarjetas);
@@ -481,6 +529,10 @@ export function subscribeGeneralesCatalogs(
             saldoCorrespondiente: Number(row.saldoCorrespondiente ?? 0),
             estado: row.estado as CuentaFincimexEstado,
             observaciones: String(row.observaciones ?? ''),
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.fincimex);
@@ -506,6 +558,10 @@ export function subscribeGeneralesCatalogs(
             numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
             actividad: String(row.actividad ?? ''),
             observaciones: String(row.observaciones ?? ''),
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.serviciosElectricos);
@@ -524,6 +580,10 @@ export function subscribeGeneralesCatalogs(
             nombre: String(row.nombre ?? ''),
             descripcion: String(row.descripcion ?? ''),
             estado: row.estado as ActividadEstado,
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.actividades);
@@ -542,6 +602,10 @@ export function subscribeGeneralesCatalogs(
             nombre: String(row.nombre ?? ''),
             descripcion: String(row.descripcion ?? ''),
             estado: row.estado as AreaEstado,
+            ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+            ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+            ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+            ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
           };
         });
         loadedKeys.add(COL.areas);
@@ -624,13 +688,42 @@ export function compareServiciosElectricos(
   });
 }
 
+function buildAuditPatchForSave(
+  existingMeta: { createdAt?: string; createdBy?: string } | undefined,
+  isCreate: boolean,
+  actorName?: string
+): { createdAt?: string; createdBy?: string; updatedAt: string; updatedBy: string } {
+  const nowIso = new Date().toISOString();
+  const actor = clampStr(
+    actorName?.trim() || auth.currentUser?.displayName || auth.currentUser?.email || 'Usuario EAAAM',
+    150
+  );
+  const cleanCreatedAt = existingMeta?.createdAt ? clampStr(existingMeta.createdAt, 64) : '';
+  const cleanCreatedBy = existingMeta?.createdBy ? clampStr(existingMeta.createdBy, 150) : '';
+  if (isCreate) {
+    return {
+      createdAt: cleanCreatedAt || nowIso,
+      createdBy: cleanCreatedBy || actor,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    };
+  }
+  return {
+    ...(cleanCreatedAt ? { createdAt: cleanCreatedAt } : {}),
+    ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
+    updatedAt: nowIso,
+    updatedBy: actor,
+  };
+}
+
 // ============================================================================
 // CRUD TARJETAS DE COMBUSTIBLE
 // ============================================================================
 
 export async function saveTarjetaDb(
   record: Omit<TarjetaCombustibleRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<TarjetaCombustibleRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: TarjetaCombustibleRecord = {
@@ -642,6 +735,7 @@ export async function saveTarjetaDb(
     fechaVencimiento: clampStr(record.fechaVencimiento, 20),
     saldoInicial: nonNegativeNum(record.saldoInicial),
     observaciones: clampStr(record.observaciones, 500),
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -673,7 +767,8 @@ export async function deleteTarjetaDb(id: string): Promise<void> {
 
 export async function saveFincimexDb(
   record: Omit<CuentaFincimexRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<CuentaFincimexRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: CuentaFincimexRecord = {
@@ -684,6 +779,7 @@ export async function saveFincimexDb(
     saldoCorrespondiente: Number(record.saldoCorrespondiente ?? 0) || 0,
     estado: record.estado,
     observaciones: clampStr(record.observaciones, 500),
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -715,7 +811,8 @@ export async function deleteFincimexDb(id: string): Promise<void> {
 
 export async function saveVehiculoDb(
   record: Omit<VehiculoRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<VehiculoRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: VehiculoRecord = {
@@ -730,6 +827,7 @@ export async function saveVehiculoDb(
     indiceConsumoKm: nonNegativeNum(record.indiceConsumoKm),
     indiceConsumoHoras: nonNegativeNum(record.indiceConsumoHoras),
     estado: record.estado,
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -769,7 +867,8 @@ export async function deleteVehiculoDb(id: string): Promise<void> {
 
 export async function saveChoferDb(
   record: Omit<ChoferRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<ChoferRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: ChoferRecord = {
@@ -781,6 +880,7 @@ export async function saveChoferDb(
     observaciones: clampStr(record.observaciones, 500),
     fechaInicio: clampStr(record.fechaInicio ?? '', 20),
     fechaBaja: clampStr(record.fechaBaja ?? '', 20),
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -820,7 +920,8 @@ export async function deleteChoferDb(id: string): Promise<void> {
 
 export async function saveServicioElectricoDb(
   record: Omit<ServicioElectricoRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<ServicioElectricoRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: ServicioElectricoRecord = {
@@ -836,6 +937,7 @@ export async function saveServicioElectricoDb(
     numeroMetroActivo: clampStr(record.numeroMetroActivo, 60),
     actividad: clampStr(record.actividad, 100),
     observaciones: clampStr(record.observaciones, 500),
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -865,16 +967,20 @@ export async function deleteServicioElectricoDb(id: string): Promise<void> {
 // CRUD COMBUSTIBLES + HISTORIAL DE PRECIOS
 // ============================================================================
 
-export async function createCombustibleDb(input: {
-  nombre: string;
-  precioPorLitro: number;
-  fechaVigencia: string;
-  estado: CombustibleEstado;
-  observaciones: string;
-}): Promise<CombustibleRecord> {
+export async function createCombustibleDb(
+  input: {
+    nombre: string;
+    precioPorLitro: number;
+    fechaVigencia: string;
+    estado: CombustibleEstado;
+    observaciones: string;
+  },
+  actorName?: string
+): Promise<CombustibleRecord> {
   const id = createUuid();
   const histId = createUuid();
   const nowIso = new Date().toISOString();
+  const auditPatch = buildAuditPatchForSave(undefined, true, actorName);
 
   const fuelDoc = {
     id,
@@ -883,6 +989,7 @@ export async function createCombustibleDb(input: {
     fechaVigencia: clampStr(input.fechaVigencia, 20),
     estado: input.estado,
     observaciones: clampStr(input.observaciones, 500),
+    ...auditPatch,
   };
 
   const histDoc = {
@@ -929,11 +1036,13 @@ export async function updateCombustibleDb(
     estado: CombustibleEstado;
     observaciones: string;
   },
-  closedDateForPreviousPrice: string
+  closedDateForPreviousPrice: string,
+  actorName?: string
 ): Promise<CombustibleRecord> {
   const priceChanged =
     Number(input.precioPorLitro.toFixed(2)) !== Number(existing.precioPorLitro.toFixed(2));
   const fuelId = sanitizeDocId(existing.id);
+  const auditPatch = buildAuditPatchForSave(existing, false, actorName);
 
   const fuelDoc = {
     id: fuelId,
@@ -942,6 +1051,7 @@ export async function updateCombustibleDb(
     fechaVigencia: clampStr(input.fechaVigencia, 20),
     estado: input.estado,
     observaciones: clampStr(input.observaciones, 500),
+    ...auditPatch,
   };
 
   try {
@@ -952,6 +1062,8 @@ export async function updateCombustibleDb(
       fechaVigencia: fuelDoc.fechaVigencia,
       estado: fuelDoc.estado,
       observaciones: fuelDoc.observaciones,
+      updatedAt: auditPatch.updatedAt,
+      updatedBy: auditPatch.updatedBy,
     });
 
     let updatedHistory = existing.historialPrecios;
@@ -1032,7 +1144,8 @@ export async function deleteCombustibleDb(id: string): Promise<void> {
 
 export async function saveActividadDb(
   record: Omit<ActividadRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<ActividadRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: ActividadRecord = {
@@ -1041,6 +1154,7 @@ export async function saveActividadDb(
     nombre: clampStr(record.nombre, 140),
     descripcion: clampStr(record.descripcion, 500),
     estado: record.estado,
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {
@@ -1072,7 +1186,8 @@ export async function deleteActividadDb(id: string): Promise<void> {
 
 export async function saveAreaDb(
   record: Omit<AreaRecord, 'id'> & { id?: string },
-  isCreate: boolean
+  isCreate: boolean,
+  actorName?: string
 ): Promise<AreaRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
   const payload: AreaRecord = {
@@ -1081,6 +1196,7 @@ export async function saveAreaDb(
     nombre: clampStr(record.nombre, 140),
     descripcion: clampStr(record.descripcion ?? '', 500),
     estado: record.estado ?? 'Activa',
+    ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
   try {

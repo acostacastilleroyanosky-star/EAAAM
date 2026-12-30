@@ -39,6 +39,8 @@ import {
   upsertGeneratorDb,
 } from '../../services/operativosRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { recordAuditSafely } from '../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import type { TableColumn } from '../../types/domain';
 import type {
   ComputedGeneratorOperation,
@@ -140,6 +142,12 @@ const OPERATIONS_COLUMNS: TableColumn[] = [
     label: 'IC (L/h)',
     align: 'center',
     mono: true,
+  },
+  {
+    key: 'auditSummary',
+    label: 'Auditoría',
+    align: 'center',
+    sortable: false,
   },
 ];
 
@@ -312,6 +320,22 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    recordAuditSafely({
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      module: 'grupo_electrogeno',
+      entity: 'Operación Grupo Electrógeno',
+      recordId: record.id,
+      summary: `IDGEE ${activeGenerator?.idgee ?? record.generatorId} · ${record.fecha} ${record.horaInicial} (${record.tipoOperacion})`,
+      actorName: currentUserLabel,
+      metadata: {
+        generatorId: record.generatorId,
+        fecha: record.fecha,
+        tipoOperacion: record.tipoOperacion,
+        combustibleAbastecido: record.combustibleAbastecido,
+        combustibleConsumido: record.combustibleConsumido,
+      },
+    });
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
       operations: isEdit
@@ -346,8 +370,9 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    const target = deleteTargetOp;
     try {
-      await deleteGeneratorOperationDb(deleteTargetOp.id);
+      await deleteGeneratorOperationDb(target.id);
     } catch (err) {
       onNotify(
         'No se pudo eliminar en Firebase',
@@ -357,14 +382,29 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    recordAuditSafely({
+      action: 'ELIMINAR',
+      module: 'grupo_electrogeno',
+      entity: 'Operación Grupo Electrógeno',
+      recordId: target.id,
+      summary: `Eliminada operación IDGEE ${activeGenerator.idgee} · ${target.fecha} ${target.horaInicial} (${target.tipoOperacion})`,
+      actorName: currentUserLabel,
+      sensitive: true,
+      metadata: {
+        generatorId: target.generatorId,
+        fecha: target.fecha,
+        tipoOperacion: target.tipoOperacion,
+      },
+    });
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
-      operations: prev.operations.filter((op) => op.id !== deleteTargetOp.id),
+      operations: prev.operations.filter((op) => op.id !== target.id),
     }));
 
     onNotify(
       'Operación eliminada',
-      `Se eliminó el registro del ${deleteTargetOp.fecha} (${deleteTargetOp.horaInicial}).`,
+      `Se eliminó el registro del ${target.fecha} (${target.horaInicial}).`,
       'info'
     );
     setDeleteTargetOp(null);
@@ -420,6 +460,21 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    recordAuditSafely({
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      module: 'grupo_electrogeno',
+      entity: 'Ficha Grupo Electrógeno',
+      recordId: finalGen.id,
+      summary: `IDGEE ${finalGen.idgee} · ${finalGen.marca} (${finalGen.capacidadKva} kVA)${paramsChanged ? ' · Parámetros técnicos modificados' : ''}`,
+      actorName: currentUserLabel,
+      sensitive: Boolean(paramsChanged),
+      metadata: {
+        idgee: finalGen.idgee,
+        paramsChanged: Boolean(paramsChanged),
+        note: parameterChangeNote ?? '',
+      },
+    });
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
       generators: isEdit
@@ -464,6 +519,17 @@ export function GrupoElectrogenoView({
       return;
     }
 
+    recordAuditSafely({
+      action: 'CONFIG',
+      module: 'grupo_electrogeno',
+      entity: 'Recálculo energía histórica',
+      recordId: activeGenerator.id,
+      summary: `Coeficiente ${coef} aplicado a ${updatedOps.length} operaciones de IDGEE ${activeGenerator.idgee}`,
+      actorName: currentUserLabel,
+      sensitive: true,
+      metadata: { generatorId: activeGenerator.id, coef, operationsCount: updatedOps.length },
+    });
+
     setGrupoElectrogeno((prev) => ({
       ...prev,
       operations: prev.operations.map((op) =>
@@ -505,6 +571,8 @@ export function GrupoElectrogenoView({
     combustibleConsumido: op.combustibleConsumido,
     existenciaActual: op.existenciaActual,
     icLabel: op.ic !== null ? formatNumber(op.ic) : 'N/D',
+    auditSummary: formatCompactAuditLabel(op),
+    auditTooltip: formatAuditTooltip(op),
   }));
 
   const reservaMinimaLitros = round2(
@@ -1234,6 +1302,16 @@ export function GrupoElectrogenoView({
                     return (
                       <span className="font-semibold text-slate-900">
                         {formatNumber(full.existenciaActual)}
+                      </span>
+                    );
+                  }
+                  if (colKey === 'auditSummary') {
+                    return (
+                      <span
+                        className="text-[11px] text-slate-500 whitespace-nowrap"
+                        title={String(row.auditTooltip ?? '')}
+                      >
+                        {value || '—'}
                       </span>
                     );
                   }

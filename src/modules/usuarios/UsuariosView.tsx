@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   EyeOff,
+  History,
   KeyRound,
   Lock,
   Mail,
@@ -38,6 +40,7 @@ import {
   subscribeAllUserProfilesAndRoles,
 } from '../../services/authProfileRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { fetchAuditEventsDb, recordAuditSafely } from '../../services/auditRepository';
 import {
   ACCOUNT_STATUS_LABELS,
   BASE_LEVEL_LABELS,
@@ -53,10 +56,14 @@ import {
   type UserAccountStatus,
   type UserProfileRecord,
 } from '../../types/auth';
+import type { AuditActionType, AuditEventRecord, AuditModuleId } from '../../types/audit';
 import type { ModuleId } from '../../types/navigation';
+import { formatFullAuditDateTime, formatShortAuditDate } from '../../utils/auditFormat';
+import { escapeCsvCell } from '../../utils/exportSanitize';
 
 interface UsuariosViewProps {
   currentUserId: string;
+  currentUserLabel?: string;
   onRolesChanged?: (roles: RoleDefinitionRecord[]) => void;
   onNotify: (
     title: string,
@@ -64,6 +71,25 @@ interface UsuariosViewProps {
     variant: 'info' | 'warning' | 'error' | 'success'
   ) => void;
 }
+
+const AUDIT_MODULE_LABELS: Record<AuditModuleId, string> = {
+  electricidad: 'Electricidad',
+  control_combustible: 'Control de Combustible',
+  distribuciones: 'Distribuciones',
+  grupo_electrogeno: 'Grupo Electrógeno',
+  generales: 'Generales',
+  usuarios: 'Usuarios y Seguridad',
+};
+
+const AUDIT_ACTION_BADGE_CLASSES: Record<AuditActionType, string> = {
+  CREAR: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  EDITAR: 'border-blue-200 bg-blue-50 text-blue-800',
+  ELIMINAR: 'border-red-200 bg-red-50 text-red-800',
+  IMPORTAR: 'border-cyan-200 bg-cyan-50 text-cyan-800',
+  CERRAR: 'border-amber-200 bg-amber-50 text-amber-800',
+  REABRIR: 'border-purple-200 bg-purple-50 text-purple-800',
+  CONFIG: 'border-slate-300 bg-slate-100 text-slate-800',
+};
 
 function buildRoleDefaultPermissions(roleDef: RoleDefinitionRecord): ModulePermissionsMap {
   const next: ModulePermissionsMap = {};
@@ -132,10 +158,11 @@ function countAccessSummary(
 
 export function UsuariosView({
   currentUserId,
+  currentUserLabel = 'Administrador',
   onRolesChanged,
   onNotify,
 }: UsuariosViewProps) {
-  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles' | 'config'>('usuarios');
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles' | 'config' | 'auditoria'>('usuarios');
   const [profiles, setProfiles] = useState<UserProfileRecord[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -183,6 +210,42 @@ export function UsuariosView({
   const [authSettings, setAuthSettings] = useState<AuthPublicSettings>(DEFAULT_AUTH_PUBLIC_SETTINGS);
   const [savingConfig, setSavingConfig] = useState(false);
 
+  // Bitácora centralizada de Auditoría
+  const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditLoadedOnce, setAuditLoadedOnce] = useState(false);
+  const [auditModuleFilter, setAuditModuleFilter] = useState<'todos' | AuditModuleId>('todos');
+  const [auditActionFilter, setAuditActionFilter] = useState<'todos' | AuditActionType>('todos');
+  const [auditUserFilter, setAuditUserFilter] = useState<string>('todos');
+  const [auditSensitiveOnly, setAuditSensitiveOnly] = useState(false);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditFromDate, setAuditFromDate] = useState('');
+  const [auditToDate, setAuditToDate] = useState('');
+  const [selectedAuditEvent, setSelectedAuditEvent] = useState<AuditEventRecord | null>(null);
+
+  const loadAuditEvents = useCallback(async () => {
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const items = await fetchAuditEventsDb(500);
+      setAuditEvents(items);
+      setAuditLoadedOnce(true);
+    } catch (err) {
+      setAuditError(
+        formatReadableFirebaseError(err, 'No se pudo cargar el historial de auditoría desde Firestore.')
+      );
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'auditoria' && !auditLoadedOnce) {
+      void loadAuditEvents();
+    }
+  }, [activeTab, auditLoadedOnce, loadAuditEvents]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -221,6 +284,15 @@ export function UsuariosView({
         supportContact: authSettings.supportContact,
       });
       setAuthSettings(saved);
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Configuración de acceso',
+        recordId: 'auth_public_settings',
+        action: 'CONFIG',
+        sensitive: true,
+        summary: `Actualizada política de acceso (auto-registro: ${saved.allowSelfRegistration ? 'Sí' : 'No'}, expiración: ${saved.sessionTimeoutMinutes} min)`,
+        actorName: currentUserLabel,
+      });
       onNotify(
         'Configuración guardada',
         'Las políticas de registro y expiración de sesión quedaron actualizadas.',
@@ -386,6 +458,16 @@ export function UsuariosView({
       });
       setProfiles((prev) => [...prev.filter((p) => p.id !== created.id), created]);
       setCreateUserModalOpen(false);
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Usuario',
+        recordId: created.id,
+        action: 'CREAR',
+        sensitive: true,
+        summary: `Creado usuario ${created.username ? `@${created.username}` : created.email} (${created.nombreCompleto}) · Rol ${roleDef.nombre}`,
+        actorName: currentUserLabel,
+        metadata: { rol: created.rol, estado: created.estado },
+      });
       onNotify(
         'Usuario creado y autorizado',
         `${created.username ? `@${created.username}` : created.email} · Rol ${roleDef.nombre} listo para iniciar sesión.`,
@@ -456,6 +538,16 @@ export function UsuariosView({
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setEditingUser(null);
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Permisos y rol de usuario',
+        recordId: updated.id,
+        action: 'EDITAR',
+        sensitive: true,
+        summary: `Actualizado acceso de ${updated.email} · Rol ${roleDef.nombre} · Estado ${ACCOUNT_STATUS_LABELS[updated.estado]}`,
+        actorName: currentUserLabel,
+        metadata: { rol: updated.rol, estado: updated.estado },
+      });
       onNotify(
         'Usuario autorizado y configurado',
         `${updated.email} · Rol ${roleDef.nombre} guardado correctamente.`,
@@ -483,6 +575,15 @@ export function UsuariosView({
         actorUserId: currentUserId,
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Bloqueo de usuario',
+        recordId: updated.id,
+        action: 'EDITAR',
+        sensitive: true,
+        summary: `Bloqueado acceso de ${updated.email}`,
+        actorName: currentUserLabel,
+      });
       onNotify('Acceso bloqueado', `Se suspendió el acceso de ${updated.email}.`, 'warning');
     } catch (err) {
       onNotify(
@@ -501,6 +602,15 @@ export function UsuariosView({
     try {
       await adminDeleteUserProfile(deleteUserTarget.id);
       setProfiles((prev) => prev.filter((p) => p.id !== deleteUserTarget.id));
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Usuario',
+        recordId: deleteUserTarget.id,
+        action: 'ELIMINAR',
+        sensitive: true,
+        summary: `Eliminado perfil de acceso de ${deleteUserTarget.email}`,
+        actorName: currentUserLabel,
+      });
       onNotify(
         'Perfil eliminado',
         `Se eliminó el perfil de acceso de ${deleteUserTarget.email}.`,
@@ -593,6 +703,15 @@ export function UsuariosView({
         return next;
       });
       setRoleModalOpen(false);
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Rol de acceso',
+        recordId: saved.codigo,
+        action: 'CONFIG',
+        sensitive: true,
+        summary: `${roleIsNew ? 'Creado' : 'Actualizado'} rol "${saved.nombre}" (${saved.codigo}) · Base ${BASE_LEVEL_LABELS[saved.nivelBase]}`,
+        actorName: currentUserLabel,
+      });
       onNotify('Rol guardado', `El rol "${saved.nombre}" quedó disponible para asignarse.`, 'success');
     } catch (err) {
       onNotify(
@@ -614,6 +733,15 @@ export function UsuariosView({
         onRolesChanged?.(next);
         return next;
       });
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Rol de acceso',
+        recordId: deleteRoleTarget.codigo,
+        action: 'ELIMINAR',
+        sensitive: true,
+        summary: `Eliminado rol personalizado "${deleteRoleTarget.nombre}" (${deleteRoleTarget.codigo})`,
+        actorName: currentUserLabel,
+      });
       onNotify('Rol eliminado', `Se eliminó el rol "${deleteRoleTarget.nombre}".`, 'info');
       setDeleteRoleTarget(null);
     } catch (err) {
@@ -623,6 +751,90 @@ export function UsuariosView({
         'error'
       );
     }
+  };
+
+  const auditActorOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ev of auditEvents) {
+      if (ev.actorName && !map.has(ev.actorName)) {
+        map.set(ev.actorName, ev.actorFirstName || ev.actorName);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], 'es'));
+  }, [auditEvents]);
+
+  const filteredAuditEvents = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditEvents.filter((ev) => {
+      if (auditModuleFilter !== 'todos' && ev.module !== auditModuleFilter) return false;
+      if (auditActionFilter !== 'todos' && ev.action !== auditActionFilter) return false;
+      if (auditUserFilter !== 'todos' && ev.actorName !== auditUserFilter) return false;
+      if (auditSensitiveOnly && !ev.sensitive) return false;
+      const datePart = ev.createdAt.slice(0, 10);
+      if (auditFromDate && datePart < auditFromDate) return false;
+      if (auditToDate && datePart > auditToDate) return false;
+      if (q) {
+        const hay = `${ev.actorName} ${ev.actorFirstName} ${ev.entity} ${ev.summary} ${ev.recordId} ${AUDIT_MODULE_LABELS[ev.module] ?? ev.module}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    auditEvents,
+    auditModuleFilter,
+    auditActionFilter,
+    auditUserFilter,
+    auditSensitiveOnly,
+    auditFromDate,
+    auditToDate,
+    auditSearch,
+  ]);
+
+  const auditStats = useMemo(() => {
+    return {
+      total: filteredAuditEvents.length,
+      creaciones: filteredAuditEvents.filter((e) => e.action === 'CREAR').length,
+      ediciones: filteredAuditEvents.filter((e) => e.action === 'EDITAR').length,
+      sensibles: filteredAuditEvents.filter((e) => e.action === 'ELIMINAR' || e.sensitive).length,
+    };
+  }, [filteredAuditEvents]);
+
+  const handleExportAuditCsv = () => {
+    const headers = [
+      'Fecha y hora',
+      'Usuario',
+      'Primer nombre',
+      'Módulo',
+      'Entidad',
+      'ID registro',
+      'Acción',
+      'Sensible',
+      'Detalle',
+    ];
+    const rows = filteredAuditEvents.map((ev) => [
+      formatFullAuditDateTime(ev.createdAt),
+      ev.actorName,
+      ev.actorFirstName,
+      AUDIT_MODULE_LABELS[ev.module] ?? ev.module,
+      ev.entity,
+      ev.recordId,
+      ev.action,
+      ev.sensitive ? 'Sí' : 'No',
+      ev.summary,
+    ]);
+    const csv = `\uFEFF${[
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((r) => r.map(escapeCsvCell).join(',')),
+    ].join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `EAAAM_Auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const modalRoleDef = findRoleDefinition(modalRoleCode, roles);
@@ -677,6 +889,18 @@ export function UsuariosView({
               <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               Configuración de acceso
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('auditoria')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'auditoria'
+                  ? 'bg-[#0B5CAD] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              Auditoría
+            </button>
           </div>
 
           {activeTab === 'usuarios' && (
@@ -690,13 +914,30 @@ export function UsuariosView({
             </button>
           )}
 
+          {activeTab === 'auditoria' && (
+            <button
+              type="button"
+              onClick={handleExportAuditCsv}
+              disabled={filteredAuditEvents.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Exportar CSV
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => void loadData()}
-            disabled={loading}
+            onClick={() =>
+              activeTab === 'auditoria' ? void loadAuditEvents() : void loadData()
+            }
+            disabled={activeTab === 'auditoria' ? auditLoading : loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${(activeTab === 'auditoria' ? auditLoading : loading) ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             Actualizar
           </button>
         </div>
@@ -1170,6 +1411,260 @@ export function UsuariosView({
                   {savingConfig ? 'Guardando...' : 'Guardar configuración'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'auditoria' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <KpiCard
+              compact
+              title="Total eventos"
+              value={String(auditStats.total)}
+              meta={auditEvents.length >= 500 ? 'Últimos 500 registros' : 'Bitácora sincronizada'}
+              icon={History}
+            />
+            <KpiCard
+              compact
+              title="Creaciones"
+              value={String(auditStats.creaciones)}
+              meta="Nuevos registros"
+              icon={Plus}
+            />
+            <KpiCard
+              compact
+              title="Ediciones"
+              value={String(auditStats.ediciones)}
+              meta="Modificaciones registradas"
+              icon={Pencil}
+            />
+            <KpiCard
+              compact
+              title="Eliminaciones y sensibles"
+              value={String(auditStats.sensibles)}
+              meta="Cierres, precios, accesos y borrados"
+              icon={ShieldAlert}
+            />
+          </div>
+
+          {auditError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+              {auditError}
+            </div>
+          )}
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Módulo</label>
+                <select
+                  value={auditModuleFilter}
+                  onChange={(e) =>
+                    setAuditModuleFilter(e.target.value as 'todos' | AuditModuleId)
+                  }
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                >
+                  <option value="todos">Todos los módulos</option>
+                  {(Object.keys(AUDIT_MODULE_LABELS) as AuditModuleId[]).map((mId) => (
+                    <option key={mId} value={mId}>
+                      {AUDIT_MODULE_LABELS[mId]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Acción</label>
+                <select
+                  value={auditActionFilter}
+                  onChange={(e) =>
+                    setAuditActionFilter(e.target.value as 'todos' | AuditActionType)
+                  }
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                >
+                  <option value="todos">Todas</option>
+                  <option value="CREAR">CREAR</option>
+                  <option value="EDITAR">EDITAR</option>
+                  <option value="ELIMINAR">ELIMINAR</option>
+                  <option value="IMPORTAR">IMPORTAR</option>
+                  <option value="CERRAR">CERRAR</option>
+                  <option value="REABRIR">REABRIR</option>
+                  <option value="CONFIG">CONFIG</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Usuario</label>
+                <select
+                  value={auditUserFilter}
+                  onChange={(e) => setAuditUserFilter(e.target.value)}
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                >
+                  <option value="todos">Todos</option>
+                  {auditActorOptions.map(([fullName, firstName]) => (
+                    <option key={fullName} value={fullName}>
+                      {firstName} ({fullName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Desde</label>
+                <input
+                  type="date"
+                  value={auditFromDate}
+                  onChange={(e) => setAuditFromDate(e.target.value)}
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Hasta</label>
+                <input
+                  type="date"
+                  value={auditToDate}
+                  onChange={(e) => setAuditToDate(e.target.value)}
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-medium text-slate-500">Búsqueda</label>
+                <div className="relative mt-0.5">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                    placeholder="Entidad, detalle, ID..."
+                    className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs text-slate-800"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={auditSensitiveOnly}
+                  onChange={(e) => setAuditSensitiveOnly(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                />
+                <span>Solo acciones sensibles (eliminaciones, precios, cierres y permisos)</span>
+              </label>
+
+              {(auditModuleFilter !== 'todos' ||
+                auditActionFilter !== 'todos' ||
+                auditUserFilter !== 'todos' ||
+                auditSensitiveOnly ||
+                auditSearch ||
+                auditFromDate ||
+                auditToDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditModuleFilter('todos');
+                    setAuditActionFilter('todos');
+                    setAuditUserFilter('todos');
+                    setAuditSensitiveOnly(false);
+                    setAuditSearch('');
+                    setAuditFromDate('');
+                    setAuditToDate('');
+                  }}
+                  className="text-[11px] font-medium text-[#0B5CAD] hover:underline"
+                >
+                  Limpiar filtros
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                    <th className="px-3 py-2.5 whitespace-nowrap">Fecha y hora</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Usuario</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Módulo</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Entidad</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Acción</th>
+                    <th className="px-3 py-2.5">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {auditLoading && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        Cargando eventos de auditoría...
+                      </td>
+                    </tr>
+                  )}
+                  {!auditLoading && filteredAuditEvents.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        No hay eventos de auditoría que coincidan con los filtros seleccionados.
+                      </td>
+                    </tr>
+                  )}
+                  {!auditLoading &&
+                    filteredAuditEvents.map((ev) => (
+                      <tr
+                        key={ev.id}
+                        onClick={() => setSelectedAuditEvent(ev)}
+                        className="cursor-pointer hover:bg-slate-50/80"
+                        title="Haz clic para ver el detalle completo del evento"
+                      >
+                        <td
+                          className="px-3 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap"
+                          title={formatFullAuditDateTime(ev.createdAt)}
+                        >
+                          {formatShortAuditDate(ev.createdAt) || '—'}
+                        </td>
+                        <td
+                          className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap"
+                          title={ev.actorName}
+                        >
+                          {ev.actorFirstName}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
+                          {AUDIT_MODULE_LABELS[ev.module] ?? ev.module}
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">
+                          {ev.entity}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                AUDIT_ACTION_BADGE_CLASSES[ev.action] ??
+                                'border-slate-300 bg-slate-100 text-slate-800'
+                              }`}
+                            >
+                              {ev.action}
+                            </span>
+                            {ev.sensitive && (
+                              <span
+                                className="inline-block rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold text-amber-800"
+                                title="Acción sensible"
+                              >
+                                Sensible
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">{ev.summary}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -1832,6 +2327,100 @@ export function UsuariosView({
             />
           </div>
         </div>
+      </Modal>
+
+      {/* Modal: Detalle de evento de auditoría */}
+      <Modal
+        open={Boolean(selectedAuditEvent)}
+        title="Detalle de evento de auditoría"
+        subtitle={
+          selectedAuditEvent
+            ? `${AUDIT_MODULE_LABELS[selectedAuditEvent.module] ?? selectedAuditEvent.module} · ${selectedAuditEvent.entity}`
+            : undefined
+        }
+        onClose={() => setSelectedAuditEvent(null)}
+        maxWidthClass="max-w-lg"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedAuditEvent(null)}
+            className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white hover:bg-[#084685]"
+          >
+            Cerrar
+          </button>
+        }
+      >
+        {selectedAuditEvent && (
+          <div className="space-y-3 text-xs text-slate-700">
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-slate-400">Usuario</p>
+                <p className="font-semibold text-slate-900">
+                  {selectedAuditEvent.actorFirstName} ({selectedAuditEvent.actorName})
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-slate-400">Fecha y hora</p>
+                <p className="font-mono text-slate-900">
+                  {formatFullAuditDateTime(selectedAuditEvent.createdAt)}
+                </p>
+                <p className="font-mono text-[10px] text-slate-500">
+                  {selectedAuditEvent.createdAt}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-slate-400">Acción</p>
+                <span
+                  className={`mt-0.5 inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    AUDIT_ACTION_BADGE_CLASSES[selectedAuditEvent.action] ??
+                    'border-slate-300 bg-slate-100 text-slate-800'
+                  }`}
+                >
+                  {selectedAuditEvent.action}
+                </span>
+                {selectedAuditEvent.sensitive && (
+                  <span className="ml-1.5 inline-block rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                    Acción sensible
+                  </span>
+                )}
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-slate-400">ID de registro</p>
+                <p className="break-all font-mono text-[11px] text-slate-800">
+                  {selectedAuditEvent.recordId || '—'}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[10px] uppercase tracking-wide text-slate-400">UID del actor</p>
+                <p className="break-all font-mono text-[11px] text-slate-600">
+                  {selectedAuditEvent.actorUid}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-semibold text-slate-700">Resumen del cambio</p>
+              <p className="rounded-lg border border-slate-200 bg-white p-3 text-slate-900">
+                {selectedAuditEvent.summary}
+              </p>
+            </div>
+
+            {selectedAuditEvent.metadata && (
+              <div>
+                <p className="mb-1 text-[11px] font-semibold text-slate-700">Metadatos</p>
+                <pre className="max-h-48 overflow-auto rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[11px] text-slate-100">
+                  {(() => {
+                    try {
+                      return JSON.stringify(JSON.parse(selectedAuditEvent.metadata), null, 2);
+                    } catch {
+                      return selectedAuditEvent.metadata;
+                    }
+                  })()}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

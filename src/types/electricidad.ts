@@ -8,6 +8,9 @@ export interface AutolecturaRecord {
   lecturaMadrugada: number;
   lecturaReactivo: number;
   observaciones: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ReadingVariation {

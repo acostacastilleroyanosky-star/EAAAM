@@ -44,6 +44,8 @@ import {
   updateCombustibleDb,
 } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
+import { recordAuditSafely } from '../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import type { UserPresenceRecord } from '../../services/presenceRepository';
 import type { TableColumn } from '../../types/domain';
 import {
@@ -129,6 +131,7 @@ interface GeneralesRow extends TableRowData {
 interface GeneralesViewProps {
   activeSubmodule: SubmoduleId | null;
   readOnly?: boolean;
+  currentUserLabel?: string;
   activeWriters?: UserPresenceRecord[];
   onSelectSubmodule: (subId: SubmoduleId) => void;
   onNotify: (title: string, message: string, variant: 'info' | 'warning' | 'error' | 'success') => void;
@@ -164,6 +167,7 @@ function statusTextClass(status: string): string {
 export function GeneralesView({
   activeSubmodule,
   readOnly = false,
+  currentUserLabel = 'Usuario EAAAM',
   activeWriters = [],
   onSelectSubmodule,
   onNotify,
@@ -260,6 +264,7 @@ export function GeneralesView({
           sortType: 'number',
         },
         { key: 'observaciones', label: 'Observaciones' },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.tarjetas
@@ -279,6 +284,8 @@ export function GeneralesView({
             estado: t.estado,
             saldoInicial: t.saldoInicial,
             observaciones: t.observaciones || '—',
+            auditSummary: formatCompactAuditLabel(t),
+            auditTooltip: formatAuditTooltip(t),
           };
         });
 
@@ -309,6 +316,7 @@ export function GeneralesView({
         },
         { key: 'estado', label: 'Estado', sortable: true },
         { key: 'observaciones', label: 'Observaciones' },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.fincimex
@@ -322,6 +330,8 @@ export function GeneralesView({
           saldoCorrespondiente: f.saldoCorrespondiente,
           estado: f.estado,
           observaciones: f.observaciones || '—',
+          auditSummary: formatCompactAuditLabel(f),
+          auditTooltip: formatAuditTooltip(f),
         }));
 
       return {
@@ -360,6 +370,7 @@ export function GeneralesView({
           sortType: 'number',
         },
         { key: 'estado', label: 'Estado', sortable: true },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.vehiculos
@@ -382,6 +393,8 @@ export function GeneralesView({
             indiceConsumoKm: v.indiceConsumoKm,
             indiceConsumoHoras: v.indiceConsumoHoras,
             estado: v.estado,
+            auditSummary: formatCompactAuditLabel(v),
+            auditTooltip: formatAuditTooltip(v),
           };
         });
 
@@ -412,6 +425,7 @@ export function GeneralesView({
         { key: 'numeroLicencia', label: 'Licencia', mono: true, sortable: true },
         { key: 'telefono', label: 'Teléfono', mono: true },
         { key: 'asignacionLabel', label: 'Vehículo asignado', sortable: true },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.choferes.map((c, idx) => {
@@ -436,6 +450,8 @@ export function GeneralesView({
                 : 'Disponible',
           observaciones: c.observaciones || '—',
           choferDeBaja: baja ? 'si' : 'no',
+          auditSummary: formatCompactAuditLabel(c),
+          auditTooltip: formatAuditTooltip(c),
         };
       });
 
@@ -470,6 +486,7 @@ export function GeneralesView({
         },
         { key: 'numeroMetroActivo', label: 'No. Metro Activo', mono: true, sortable: true },
         { key: 'actividad', label: 'Actividad', sortable: true },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.servicios_electricos
@@ -487,6 +504,8 @@ export function GeneralesView({
           demandaContratada: s.demandaContratada,
           numeroMetroActivo: s.numeroMetroActivo,
           actividad: s.actividad ?? '',
+          auditSummary: formatCompactAuditLabel(s),
+          auditTooltip: formatAuditTooltip(s),
         }));
 
       return {
@@ -529,6 +548,7 @@ export function GeneralesView({
           sortType: 'number',
         },
         { key: 'observaciones', label: 'Observaciones' },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.combustible.map((c, idx) => ({
@@ -540,6 +560,8 @@ export function GeneralesView({
         estado: c.estado,
         historialCount: c.historialPrecios.length,
         observaciones: c.observaciones || '—',
+        auditSummary: formatCompactAuditLabel(c),
+        auditTooltip: formatAuditTooltip(c),
       }));
 
       return {
@@ -565,6 +587,7 @@ export function GeneralesView({
           sortable: true,
           sortType: 'number',
         },
+        { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
 
       const rows: GeneralesRow[] = catalogs.areas.map((a, idx) => ({
@@ -574,6 +597,8 @@ export function GeneralesView({
         vehiculosCount: catalogs.vehiculos.filter(
           (v) => v.area.trim().toLowerCase() === a.nombre.trim().toLowerCase()
         ).length,
+        auditSummary: formatCompactAuditLabel(a),
+        auditTooltip: formatAuditTooltip(a),
       }));
 
       return {
@@ -594,6 +619,7 @@ export function GeneralesView({
       { key: 'nombre', label: 'Nombre de la actividad', sortable: true },
       { key: 'descripcion', label: 'Descripción' },
       { key: 'estado', label: 'Estado', sortable: true },
+      { key: 'auditSummary', label: 'Auditoría', sortable: false },
     ];
 
     const rows: GeneralesRow[] = catalogs.actividades.map((a, idx) => ({
@@ -603,6 +629,8 @@ export function GeneralesView({
       nombre: a.nombre,
       descripcion: a.descripcion || '—',
       estado: a.estado,
+      auditSummary: formatCompactAuditLabel(a),
+      auditTooltip: formatAuditTooltip(a),
     }));
 
     return {
@@ -636,6 +664,14 @@ export function GeneralesView({
     try {
       const nextTipos = await addTipoVehiculoDb(nombre, catalogs.tipos_vehiculo);
       setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
+      recordAuditSafely({
+        action: 'CONFIG',
+        module: 'generales',
+        entity: 'Tipo de vehículo',
+        recordId: nombre.trim(),
+        summary: `Agregado tipo de vehículo "${nombre.trim()}"`,
+        actorName: currentUserLabel,
+      });
       onNotify(
         'Tipo de vehículo agregado',
         `Se añadió "${nombre}" a la lista de tipos de vehículo.`,
@@ -656,6 +692,15 @@ export function GeneralesView({
     try {
       const nextTipos = await deleteTipoVehiculoDb(idOrName, catalogs.tipos_vehiculo);
       setCatalogs((prev) => ({ ...prev, tipos_vehiculo: nextTipos }));
+      recordAuditSafely({
+        action: 'ELIMINAR',
+        module: 'generales',
+        entity: 'Tipo de vehículo',
+        recordId: idOrName,
+        summary: `Eliminado tipo de vehículo "${nombre}"`,
+        actorName: currentUserLabel,
+        sensitive: true,
+      });
       onNotify(
         'Tipo de vehículo eliminado',
         `Se eliminó "${nombre}" de la lista disponible.`,
@@ -676,7 +721,11 @@ export function GeneralesView({
     setAssigningCajaId(vehiculo.id);
     try {
       const todayIso = new Date().toISOString().slice(0, 10);
-      const updated = await saveVehiculoDb({ ...vehiculo, choferId: CHOFER_CAJA_ID }, false);
+      const updated = await saveVehiculoDb(
+        { ...vehiculo, choferId: CHOFER_CAJA_ID },
+        false,
+        currentUserLabel
+      );
       const closedIds = await closeOpenHistoryForVehicleDb(vehiculo.id, choferBaja.fechaBaja || todayIso);
       const createdEntry = await saveHistorialChoferVehiculoDb({
         vehiculoId: vehiculo.id,
@@ -699,6 +748,15 @@ export function GeneralesView({
           ),
         ].sort(compareHistorialChoferVehiculo),
       }));
+      recordAuditSafely({
+        action: 'EDITAR',
+        module: 'generales',
+        entity: 'Vehículo',
+        recordId: updated.id,
+        summary: `Vehículo ${vehiculo.matricula} pasado a Caja por baja de ${choferBaja.nombreApellidos}`,
+        actorName: currentUserLabel,
+        metadata: { matricula: vehiculo.matricula, choferBaja: choferBaja.nombreApellidos },
+      });
       onNotify(
         'Vehículo asignado a Caja',
         `${vehiculo.matricula} quedó bajo responsabilidad de Caja y se registró en el historial.`,
@@ -720,6 +778,18 @@ export function GeneralesView({
     if (readOnly) return;
     const isCreate = formState.mode === 'create';
     const editingId = formState.record?.id;
+    const prevAuditMeta =
+      !isCreate && formState.record
+        ? {
+            createdAt: (formState.record as { createdAt?: string }).createdAt,
+            createdBy: (formState.record as { createdBy?: string }).createdBy,
+          }
+        : {};
+
+    let savedId = editingId ?? '';
+    let auditSummary = '';
+    let auditSensitive = false;
+    let auditMeta: Record<string, string | number | boolean | null | undefined> = {};
 
     try {
       if (currentTab === 'tarjetas') {
@@ -733,9 +803,13 @@ export function GeneralesView({
             fechaVencimiento: payload.fechaVencimiento as string,
             saldoInicial: payload.saldoInicial as number,
             observaciones: payload.observaciones as string,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Tarjeta ${saved.numeroTarjeta} (${saved.estado})`;
         setCatalogs((prev) => ({
           ...prev,
           tarjetas: isCreate
@@ -752,9 +826,13 @@ export function GeneralesView({
             saldoCorrespondiente: payload.saldoCorrespondiente as number,
             estado: payload.estado as CuentaFincimexEstado,
             observaciones: payload.observaciones as string,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Cuenta FINCIMEX ${saved.identificacionCuenta}`;
         setCatalogs((prev) => ({
           ...prev,
           fincimex: isCreate
@@ -778,9 +856,13 @@ export function GeneralesView({
             indiceConsumoKm: payload.indiceConsumoKm as number,
             indiceConsumoHoras: payload.indiceConsumoHoras as number,
             estado: payload.estado as VehiculoEstado,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Vehículo ${saved.matricula} · ${saved.marca} ${saved.modelo}`;
 
         const todayIso = new Date().toISOString().slice(0, 10);
         let closedIds: string[] = [];
@@ -841,9 +923,13 @@ export function GeneralesView({
             observaciones: payload.observaciones as string,
             fechaInicio: (payload.fechaInicio as string) ?? '',
             fechaBaja: nextFechaBaja,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Chofer ${saved.nombreApellidos}${nextFechaBaja ? ` (Baja ${nextFechaBaja})` : ''}`;
 
         let closedIds: string[] = [];
         if (!isCreate && nextFechaBaja && nextFechaBaja !== prevFechaBaja) {
@@ -897,9 +983,13 @@ export function GeneralesView({
             numeroMetroActivo: payload.numeroMetroActivo as string,
             actividad: payload.actividad as string,
             observaciones: payload.observaciones as string,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `${saved.nombreServicio} (Folio ${saved.folio} · ${saved.municipio})`;
         setCatalogs((prev) => ({
           ...prev,
           servicios_electricos: (isCreate
@@ -913,13 +1003,20 @@ export function GeneralesView({
         const obs = payload.observaciones as string;
 
         if (isCreate) {
-          const saved = await createCombustibleDb({
-            nombre: payload.nombre as string,
-            precioPorLitro: newPrice,
-            fechaVigencia: newDate,
-            estado: payload.estado as CombustibleEstado,
-            observaciones: obs,
-          });
+          const saved = await createCombustibleDb(
+            {
+              nombre: payload.nombre as string,
+              precioPorLitro: newPrice,
+              fechaVigencia: newDate,
+              estado: payload.estado as CombustibleEstado,
+              observaciones: obs,
+            },
+            currentUserLabel
+          );
+          savedId = saved.id;
+          auditSummary = `Combustible ${saved.nombre} ($${saved.precioPorLitro}/L)`;
+          auditSensitive = true;
+          auditMeta = { precioPorLitro: saved.precioPorLitro, fechaVigencia: saved.fechaVigencia };
           setCatalogs((prev) => ({ ...prev, combustible: [saved, ...prev.combustible] }));
         } else {
           const existing = catalogs.combustible.find((c) => c.id === editingId);
@@ -935,8 +1032,21 @@ export function GeneralesView({
               estado: payload.estado as CombustibleEstado,
               observaciones: obs,
             },
-            closedDate
+            closedDate,
+            currentUserLabel
           );
+          const priceChanged =
+            Number(newPrice.toFixed(2)) !== Number(existing.precioPorLitro.toFixed(2));
+          savedId = saved.id;
+          auditSummary = priceChanged
+            ? `Combustible ${saved.nombre}: tarifa $${existing.precioPorLitro} → $${saved.precioPorLitro}/L`
+            : `Combustible ${saved.nombre}`;
+          auditSensitive = priceChanged;
+          auditMeta = {
+            precioAnterior: existing.precioPorLitro,
+            precioNuevo: saved.precioPorLitro,
+            fechaVigencia: saved.fechaVigencia,
+          };
           setCatalogs((prev) => ({
             ...prev,
             combustible: prev.combustible.map((c) => (c.id === saved.id ? saved : c)),
@@ -951,9 +1061,13 @@ export function GeneralesView({
             nombre: payload.nombre as string,
             descripcion: existingArea?.descripcion ?? '',
             estado: existingArea?.estado ?? 'Activa',
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Área ${saved.nombre}`;
         setCatalogs((prev) => ({
           ...prev,
           areas: (isCreate
@@ -971,9 +1085,13 @@ export function GeneralesView({
             nombre: payload.nombre as string,
             descripcion: payload.descripcion as string,
             estado: payload.estado as ActividadEstado,
+            ...prevAuditMeta,
           },
-          isCreate
+          isCreate,
+          currentUserLabel
         );
+        savedId = saved.id;
+        auditSummary = `Actividad ${saved.codigo} · ${saved.nombre}`;
         setCatalogs((prev) => ({
           ...prev,
           actividades: isCreate
@@ -981,6 +1099,17 @@ export function GeneralesView({
             : prev.actividades.map((a) => (a.id === saved.id ? saved : a)),
         }));
       }
+
+      recordAuditSafely({
+        action: isCreate ? 'CREAR' : 'EDITAR',
+        module: 'generales',
+        entity: sectionConfig.entityLabel,
+        recordId: savedId,
+        summary: auditSummary,
+        actorName: currentUserLabel,
+        sensitive: auditSensitive,
+        metadata: auditMeta,
+      });
 
       setFormState({ open: false, mode: 'create', record: null });
       onNotify(
@@ -1163,6 +1292,16 @@ export function GeneralesView({
         };
       });
 
+      recordAuditSafely({
+        action: 'ELIMINAR',
+        module: 'generales',
+        entity: sectionConfig.entityLabel,
+        recordId: idToDelete,
+        summary: `Eliminado ${deleteAnalysis.recordLabel}`,
+        actorName: currentUserLabel,
+        sensitive: true,
+      });
+
       setDeleteTarget(null);
       onNotify(
         'Registro eliminado',
@@ -1185,9 +1324,10 @@ export function GeneralesView({
       return;
     }
 
-    const headers = sectionConfig.columns.map((c) => escapeCsvCell(c.label)).join(',');
+    const exportCols = sectionConfig.columns.filter((c) => c.key !== 'auditSummary');
+    const headers = exportCols.map((c) => escapeCsvCell(c.label)).join(',');
     const lines = sectionConfig.rows.map((row) =>
-      sectionConfig.columns
+      exportCols
         .map((c) => escapeCsvCell(String(row[c.key] ?? '')))
         .join(',')
     );
@@ -1678,6 +1818,16 @@ export function GeneralesView({
           }
           if (colKey === 'numeroMetroActivo' || colKey === 'actividad' || colKey === 'codigoCliente') {
             return value ? String(value) : '—';
+          }
+          if (colKey === 'auditSummary') {
+            return (
+              <span
+                className="text-[11px] text-slate-500 whitespace-nowrap"
+                title={String(row.auditTooltip ?? '')}
+              >
+                {value || '—'}
+              </span>
+            );
           }
           return value ?? '—';
         }}

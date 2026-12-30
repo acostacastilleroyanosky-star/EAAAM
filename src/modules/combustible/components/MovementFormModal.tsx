@@ -23,6 +23,7 @@ interface MovementFormModalProps {
   defaultCardId?: string;
   catalogs: GeneralesCatalogState;
   allMovements: FuelMovementRecord[];
+  currentUserLabel?: string;
   onClose: () => void;
   onSave: (record: FuelMovementRecord) => Promise<void> | void;
 }
@@ -68,6 +69,7 @@ export function MovementFormModal({
   defaultCardId,
   catalogs,
   allMovements,
+  currentUserLabel,
   onClose,
   onSave,
 }: MovementFormModalProps) {
@@ -295,6 +297,15 @@ export function MovementFormModal({
     const precioAplicado = applicablePriceInfo.precio;
     const litrosFinal = precioAplicado > 0 ? round2(importeFinal / precioAplicado) : 0;
 
+    const nowIso = new Date().toISOString();
+    const actorName = (currentUserLabel ?? '').trim() || 'Usuario EAAAM';
+    const preservedCreatedBy =
+      mode === 'edit' && initialRecord?.createdBy
+        ? initialRecord.createdBy
+        : mode === 'create'
+          ? actorName
+          : undefined;
+
     const candidate: FuelMovementRecord = {
       id: mode === 'edit' && initialRecord ? initialRecord.id : `mov-${Date.now()}`,
       fecha,
@@ -302,7 +313,7 @@ export function MovementFormModal({
       createdAt:
         mode === 'edit' && initialRecord
           ? initialRecord.createdAt
-          : new Date().toISOString(),
+          : nowIso,
       tarjetaId: matchedCard.id,
       vehiculoId: matchedVehicle?.id ?? null,
       choferId: responsableInfo.id,
@@ -313,6 +324,9 @@ export function MovementFormModal({
       precioAplicado,
       importeCup: importeFinal,
       observaciones: observaciones.trim(),
+      ...(preservedCreatedBy ? { createdBy: preservedCreatedBy } : {}),
+      updatedAt: nowIso,
+      updatedBy: actorName,
     };
 
     const nextMovements =

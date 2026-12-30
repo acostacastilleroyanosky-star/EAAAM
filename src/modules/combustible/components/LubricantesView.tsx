@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
+import { recordAuditSafely } from '../../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../../utils/auditFormat';
 import {
   buildLubricanteLineKey,
   buildLubricantePeriodKey,
@@ -387,8 +389,29 @@ export function LubricantesView({
 
   const handleSaveSaldo = async (record: LubricanteSaldoInicialRecord) => {
     if (readOnly) return;
+    const isEdit = saldoModal.mode === 'edit';
+    const stampedRecord: LubricanteSaldoInicialRecord = {
+      ...record,
+      updatedAt: record.updatedAt || new Date().toISOString(),
+      updatedBy: record.updatedBy || currentUserLabel,
+    };
     try {
-      await upsertLubricanteSaldoInicialDb(record);
+      await upsertLubricanteSaldoInicialDb(stampedRecord);
+      recordAuditSafely({
+        action: isEdit ? 'EDITAR' : 'CREAR',
+        module: 'control_combustible',
+        entity: 'Saldo inicial lubricantes',
+        recordId: stampedRecord.id,
+        summary: `${stampedRecord.codigo} · ${stampedRecord.descripcion} (${formatNumber(stampedRecord.cantidad)} ${stampedRecord.um})`,
+        actorName: currentUserLabel,
+        metadata: {
+          year: stampedRecord.year,
+          month: stampedRecord.month,
+          codigo: stampedRecord.codigo,
+          cantidad: stampedRecord.cantidad,
+          importe: stampedRecord.importe,
+        },
+      });
       setSaldoModal({ open: false, mode: 'create', record: null });
       if (reopenConfigAfterSaldo) {
         setReopenConfigAfterSaldo(false);
@@ -396,8 +419,8 @@ export function LubricantesView({
         setConfigModalOpen(true);
       }
       onNotify(
-        saldoModal.mode === 'edit' ? 'Saldo inicial actualizado' : 'Producto agregado',
-        `${record.codigo} · ${record.descripcion} guardado en ${monthLabel} ${selectedYear}.`,
+        isEdit ? 'Saldo inicial actualizado' : 'Producto agregado',
+        `${stampedRecord.codigo} · ${stampedRecord.descripcion} guardado en ${monthLabel} ${selectedYear}.`,
         'success'
       );
     } catch (err) {
@@ -411,12 +434,36 @@ export function LubricantesView({
 
   const handleSaveMovimiento = async (record: LubricanteMovimientoRecord) => {
     if (readOnly) return;
+    const isEdit = movModal.mode === 'edit';
+    const nowIso = new Date().toISOString();
+    const stampedRecord: LubricanteMovimientoRecord = {
+      ...record,
+      createdAt: record.createdAt || nowIso,
+      createdBy: record.createdBy || currentUserLabel,
+      updatedAt: record.updatedAt || nowIso,
+      updatedBy: record.updatedBy || currentUserLabel,
+    };
     try {
-      await upsertLubricanteMovimientoDb(record);
+      await upsertLubricanteMovimientoDb(stampedRecord);
+      recordAuditSafely({
+        action: isEdit ? 'EDITAR' : 'CREAR',
+        module: 'control_combustible',
+        entity: 'Movimiento de lubricantes',
+        recordId: stampedRecord.id,
+        summary: `${stampedRecord.tipo} · ${stampedRecord.codigo} (${formatNumber(stampedRecord.cantidad)} ${stampedRecord.um})`,
+        actorName: currentUserLabel,
+        metadata: {
+          tipo: stampedRecord.tipo,
+          fecha: stampedRecord.fecha,
+          codigo: stampedRecord.codigo,
+          cantidad: stampedRecord.cantidad,
+          importe: stampedRecord.importe,
+        },
+      });
       setMovModal((prev) => ({ ...prev, open: false, record: null }));
       onNotify(
-        movModal.mode === 'edit' ? `${record.tipo} actualizada` : `${record.tipo} registrada`,
-        `${record.codigo} (${formatNumber(record.cantidad)} ${record.um}) guardada.`,
+        isEdit ? `${stampedRecord.tipo} actualizada` : `${stampedRecord.tipo} registrada`,
+        `${stampedRecord.codigo} (${formatNumber(stampedRecord.cantidad)} ${stampedRecord.um}) guardada.`,
         'success'
       );
     } catch (err) {
@@ -430,13 +477,34 @@ export function LubricantesView({
 
   const handleConfirmDelete = async () => {
     if (readOnly || !deleteTarget) return;
+    const target = deleteTarget;
     try {
-      if (deleteTarget.kind === 'saldo') {
-        await deleteLubricanteSaldoInicialDb(deleteTarget.record.id);
+      if (target.kind === 'saldo') {
+        await deleteLubricanteSaldoInicialDb(target.record.id);
+        recordAuditSafely({
+          action: 'ELIMINAR',
+          module: 'control_combustible',
+          entity: 'Saldo inicial lubricantes',
+          recordId: target.record.id,
+          summary: `Eliminado saldo inicial ${target.record.codigo} · ${monthLabel} ${selectedYear}`,
+          actorName: currentUserLabel,
+          sensitive: true,
+          metadata: { codigo: target.record.codigo, year: target.record.year, month: target.record.month },
+        });
         onNotify('Renglón eliminado', 'Se actualizó el modelo mensual.', 'info');
       } else {
-        await deleteLubricanteMovimientoDb(deleteTarget.record.id);
-        onNotify(`${deleteTarget.record.tipo} eliminada`, 'El saldo final se recalculó.', 'info');
+        await deleteLubricanteMovimientoDb(target.record.id);
+        recordAuditSafely({
+          action: 'ELIMINAR',
+          module: 'control_combustible',
+          entity: 'Movimiento de lubricantes',
+          recordId: target.record.id,
+          summary: `Eliminada ${target.record.tipo} · ${target.record.codigo} (${target.record.fecha})`,
+          actorName: currentUserLabel,
+          sensitive: true,
+          metadata: { tipo: target.record.tipo, codigo: target.record.codigo, fecha: target.record.fecha },
+        });
+        onNotify(`${target.record.tipo} eliminada`, 'El saldo final se recalculó.', 'info');
       }
       setDeleteTarget(null);
       if (reopenConfigAfterSaldo) {
@@ -478,6 +546,15 @@ export function LubricantesView({
         updatedBy: currentUserLabel,
       }));
       await upsertLubricanteSaldosBatchDb(payloads);
+      recordAuditSafely({
+        action: 'IMPORTAR',
+        module: 'control_combustible',
+        entity: 'Saldo inicial lubricantes',
+        recordId: periodKey,
+        summary: `Arrastrados ${payloads.length} renglones desde ${prevMonthLabel} ${prevPeriod.year} hacia ${monthLabel} ${selectedYear}`,
+        actorName: currentUserLabel,
+        metadata: { count: payloads.length, fromPeriod: `${prevPeriod.year}-${prevPeriod.month}`, toPeriod: periodKey },
+      });
       onNotify(
         'Saldo inicial arrastrado',
         `Se copiaron ${payloads.length} renglones desde ${prevMonthLabel} ${prevPeriod.year}.`,
@@ -506,6 +583,15 @@ export function LubricantesView({
         firmantes: concFirmantes.filter((f) => f.cargo.trim() || f.nombre.trim()),
         updatedAt: new Date().toISOString(),
         updatedBy: currentUserLabel,
+      });
+      recordAuditSafely({
+        action: 'CONFIG',
+        module: 'control_combustible',
+        entity: 'Conciliación lubricantes',
+        recordId: periodKey,
+        summary: `Firmas y notas actualizadas para ${monthLabel} ${selectedYear}`,
+        actorName: currentUserLabel,
+        metadata: { periodKey },
       });
       onNotify(
         'Conciliación guardada',
@@ -1119,6 +1205,9 @@ export function LubricantesView({
                       <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">
                         Importe ($)
                       </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center align-middle">
+                        Auditoría
+                      </th>
                       {!readOnly && (
                         <th className="border border-slate-300 px-2 py-2 text-center align-middle">Acciones</th>
                       )}
@@ -1150,6 +1239,12 @@ export function LubricantesView({
                         </td>
                         <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold tabular-nums">
                           {formatNumber(s.importe)}
+                        </td>
+                        <td
+                          className="border border-slate-300 px-2 py-1.5 whitespace-nowrap text-[11px] text-slate-500"
+                          title={formatAuditTooltip(s)}
+                        >
+                          {formatCompactAuditLabel(s)}
                         </td>
                         {!readOnly && (
                           <td className="border border-slate-300 px-2 py-1.5">
@@ -1208,6 +1303,12 @@ export function LubricantesView({
                         </td>
                         <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold tabular-nums">
                           {formatNumber(m.importe)}
+                        </td>
+                        <td
+                          className="border border-slate-300 px-2 py-1.5 whitespace-nowrap text-[11px] text-slate-500"
+                          title={formatAuditTooltip(m)}
+                        >
+                          {formatCompactAuditLabel(m)}
                         </td>
                         {!readOnly && (
                           <td className="border border-slate-300 px-2 py-1.5">

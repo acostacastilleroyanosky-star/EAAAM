@@ -111,6 +111,7 @@ function mapMovimientoDoc(id: string, r: Record<string, unknown>): LubricanteMov
     contraparte: String(r.contraparte ?? ''),
     observaciones: String(r.observaciones ?? ''),
     createdAt: String(r.createdAt ?? ''),
+    ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
     updatedAt: String(r.updatedAt ?? ''),
     updatedBy: String(r.updatedBy ?? ''),
   };
@@ -285,6 +286,7 @@ function buildMovimientoPayload(record: LubricanteMovimientoRecord): LubricanteM
     contraparte: clampStr(record.contraparte.trim(), 160),
     observaciones: clampStr(record.observaciones.trim(), 300),
     createdAt: clampStr(record.createdAt || new Date().toISOString(), 64),
+    ...(record.createdBy ? { createdBy: clampStr(record.createdBy, 150) } : {}),
     updatedAt: clampStr(record.updatedAt || new Date().toISOString(), 64),
     updatedBy: clampStr(record.updatedBy || 'Usuario EAAAM', 150),
   };

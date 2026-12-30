@@ -13,6 +13,7 @@ interface FincimexFormModalProps {
   initialRecord: FincimexMovementRecord | null;
   catalogs: GeneralesCatalogState;
   allEntries: FincimexMovementRecord[];
+  currentUserLabel?: string;
   onClose: () => void;
   onSave: (entry: FincimexMovementRecord) => void;
 }
@@ -24,6 +25,7 @@ export function FincimexFormModal({
   initialRecord,
   catalogs,
   allEntries,
+  currentUserLabel,
   onClose,
   onSave,
 }: FincimexFormModalProps) {
@@ -117,6 +119,15 @@ export function FincimexFormModal({
       return;
     }
 
+    const nowIso = new Date().toISOString();
+    const actorName = (currentUserLabel ?? '').trim() || 'Usuario EAAAM';
+    const preservedCreatedBy =
+      mode === 'edit' && initialRecord?.createdBy
+        ? initialRecord.createdBy
+        : mode === 'create'
+          ? actorName
+          : undefined;
+
     const candidate: FincimexMovementRecord = {
       id: mode === 'edit' && initialRecord ? initialRecord.id : `fmov-${Date.now()}`,
       cuentaId,
@@ -124,7 +135,7 @@ export function FincimexFormModal({
       createdAt:
         mode === 'edit' && initialRecord
           ? initialRecord.createdAt
-          : new Date().toISOString(),
+          : nowIso,
       documento: documento.trim().toUpperCase(),
       credito: round2(Number(credito || 0)),
       debito: round2(Number(debito || 0)),
@@ -133,6 +144,9 @@ export function FincimexFormModal({
       otrasEntradas: round2(Number(otrasEntradas || 0)),
       otrasSalidas: round2(Number(otrasSalidas || 0)),
       observaciones: observaciones.trim(),
+      ...(preservedCreatedBy ? { createdBy: preservedCreatedBy } : {}),
+      updatedAt: nowIso,
+      updatedBy: actorName,
     };
 
     const nextEntries =

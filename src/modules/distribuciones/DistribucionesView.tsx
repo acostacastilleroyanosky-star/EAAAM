@@ -72,6 +72,8 @@ import { DailyDetailFormModal } from './components/DailyDetailFormModal';
 import { DistribucionesCharts } from './components/DistribucionesCharts';
 import { DistribucionesJsonImportModal } from './components/DistribucionesJsonImportModal';
 import { OtherSupplyModal } from './components/OtherSupplyModal';
+import { recordAuditSafely } from '../../services/auditRepository';
+import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import { PlanFormModal } from './components/PlanFormModal';
 
 type DistSubId =
@@ -684,6 +686,20 @@ export function DistribucionesView({
         : [...prev.plans, record],
     }));
     setPlanModal({ open: false, mode: 'create', record: null });
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Plan de combustible',
+      recordId: record.id,
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      summary: `${isEdit ? 'Actualizado' : 'Registrado'} plan ${record.codigo} (${record.nombre}) · ${formatNumber(record.cantidadPlanificadaLitros)} L`,
+      actorName: currentUserLabel,
+      metadata: {
+        year: record.year,
+        month: record.month,
+        combustibleId: record.combustibleId,
+        estado: record.estado,
+      },
+    });
     onNotify(
       isEdit ? 'Plan actualizado' : 'Plan registrado',
       `El plan ${record.codigo} (${formatNumber(record.cantidadPlanificadaLitros)} L) se guardó correctamente.`,
@@ -718,6 +734,15 @@ export function DistribucionesView({
       ...prev,
       plans: prev.plans.filter((p) => p.id !== deletePlanTarget.id),
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Plan de combustible',
+      recordId: deletePlanTarget.id,
+      action: 'ELIMINAR',
+      sensitive: true,
+      summary: `Eliminado plan ${deletePlanTarget.codigo} (${deletePlanTarget.nombre}) · ${formatNumber(deletePlanTarget.cantidadPlanificadaLitros)} L`,
+      actorName: currentUserLabel,
+    });
     onNotify(
       'Plan eliminado',
       `Se eliminó el plan ${deletePlanTarget.codigo}.`,
@@ -747,6 +772,19 @@ export function DistribucionesView({
         : [...prev.assignments, record],
     }));
     setAsgModal({ open: false, mode: 'create', record: null });
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Asignación por tarjeta',
+      recordId: record.id,
+      action: isEdit ? 'EDITAR' : 'CREAR',
+      summary: `${isEdit ? 'Actualizada' : 'Registrada'} asignación tarjeta ${record.numeroTarjetaSnapshot} · ${formatNumber(record.cantidadAsignadaLitros)} L`,
+      actorName: currentUserLabel,
+      metadata: {
+        planId: record.planId,
+        year: record.year,
+        month: record.month,
+      },
+    });
     onNotify(
       isEdit ? 'Asignación actualizada' : 'Asignación registrada',
       `Tarjeta ${record.numeroTarjetaSnapshot}: ${formatNumber(record.cantidadAsignadaLitros)} L.`,
@@ -780,6 +818,15 @@ export function DistribucionesView({
       ...prev,
       assignments: prev.assignments.filter((a) => a.id !== deleteAsgTarget.id),
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Asignación por tarjeta',
+      recordId: deleteAsgTarget.id,
+      action: 'ELIMINAR',
+      sensitive: true,
+      summary: `Eliminada asignación tarjeta ${deleteAsgTarget.numeroTarjetaSnapshot} · ${formatNumber(deleteAsgTarget.cantidadAsignadaLitros)} L`,
+      actorName: currentUserLabel,
+    });
     onNotify(
       'Asignación eliminada',
       `Se eliminó la asignación de la tarjeta ${deleteAsgTarget.numeroTarjetaSnapshot}.`,
@@ -805,6 +852,15 @@ export function DistribucionesView({
         });
       });
       setBoletaModal({ open: false, mode: 'create', record: null });
+      recordAuditSafely({
+        module: 'distribuciones',
+        entity: 'Boleta de asignación',
+        recordId: saved.id,
+        action: isEdit ? 'EDITAR' : 'CREAR',
+        summary: `${isEdit ? 'Actualizada' : 'Registrada'} boleta ${saved.numeroBoleta} (${saved.fecha}) · ${formatNumber(saved.totalLitros)} L`,
+        actorName: currentUserLabel,
+        metadata: { fecha: saved.fecha, lineas: saved.lineas.length },
+      });
       onNotify(
         isEdit ? 'Asignación actualizada' : 'Asignación registrada',
         `Boleta ${saved.numeroBoleta}: ${formatNumber(saved.totalLitros)} L (${formatMoney(saved.totalImporteCup)}).`,
@@ -824,6 +880,15 @@ export function DistribucionesView({
     try {
       await deleteBoletaAsignacionDb(deleteBoletaTarget.id);
       setBoletas((prev) => prev.filter((b) => b.id !== deleteBoletaTarget.id));
+      recordAuditSafely({
+        module: 'distribuciones',
+        entity: 'Boleta de asignación',
+        recordId: deleteBoletaTarget.id,
+        action: 'ELIMINAR',
+        sensitive: true,
+        summary: `Eliminada boleta ${deleteBoletaTarget.numeroBoleta} (${deleteBoletaTarget.fecha}) · ${formatNumber(deleteBoletaTarget.totalLitros)} L`,
+        actorName: currentUserLabel,
+      });
       onNotify(
         'Asignación eliminada',
         `Se eliminó la boleta ${deleteBoletaTarget.numeroBoleta}.`,
@@ -969,6 +1034,16 @@ export function DistribucionesView({
       details: [...prev.details, ...newDetails],
     }));
 
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Distribución diaria',
+      recordId: target.id,
+      action: 'IMPORTAR',
+      summary: `Sincronizadas ${newDetails.length} operación(es) de carga para ${selectedDate}`,
+      actorName: currentUserLabel,
+      metadata: { fecha: selectedDate, count: newDetails.length },
+    });
+
     onNotify(
       'Movimientos sincronizados',
       `Se guardaron ${unsynced.length} operación(es) del ${selectedDate} en la distribución diaria sin duplicaciones.`,
@@ -1004,6 +1079,15 @@ export function DistribucionesView({
       ...prev,
       distributions: list.map((d) => (d.id === target.id ? updatedTarget : d)),
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Documento diario',
+      recordId: updatedTarget.id,
+      action: 'EDITAR',
+      summary: `Confirmada cabecera de distribución diaria ${selectedDate}`,
+      actorName: currentUserLabel,
+      metadata: { fecha: selectedDate, aprobadoPor: updatedTarget.aprobadoPor },
+    });
     onNotify(
       'Documento guardado',
       `Se guardaron las observaciones y el estado del documento para el ${selectedDate}.`,
@@ -1042,6 +1126,15 @@ export function DistribucionesView({
         : [...prev.details, finalRecord],
     }));
     setDetailModal({ open: false, mode: 'create', record: null });
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Detalle de distribución',
+      recordId: finalRecord.id,
+      action: exists ? 'EDITAR' : 'CREAR',
+      summary: `${exists ? 'Actualizado' : 'Registrado'} detalle ${selectedDate} · Tarjeta ${record.numeroTarjetaSnapshot} · ${formatNumber(record.litros)} L`,
+      actorName: currentUserLabel,
+      metadata: { fecha: selectedDate, distributionId: target.id },
+    });
     onNotify(
       'Operación guardada',
       `Se registró la operación de la tarjeta ${record.numeroTarjetaSnapshot} (${formatNumber(record.litros)} L).`,
@@ -1065,6 +1158,15 @@ export function DistribucionesView({
       ...prev,
       details: prev.details.filter((d) => d.id !== deleteDetailTarget.id),
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Detalle de distribución',
+      recordId: deleteDetailTarget.id,
+      action: 'ELIMINAR',
+      sensitive: true,
+      summary: `Eliminado detalle ${deleteDetailTarget.fecha} · Tarjeta ${deleteDetailTarget.numeroTarjetaSnapshot} · ${formatNumber(deleteDetailTarget.litros)} L`,
+      actorName: currentUserLabel,
+    });
     onNotify(
       'Detalle eliminado',
       `Se eliminó el registro de distribución de la tarjeta ${deleteDetailTarget.numeroTarjetaSnapshot}.`,
@@ -1090,6 +1192,15 @@ export function DistribucionesView({
       otherSupplies: [record, ...prev.otherSupplies],
     }));
     setOtherSupplyOpen(false);
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Otro abastecimiento',
+      recordId: record.id,
+      action: 'CREAR',
+      summary: `Registrado abastecimiento ${record.procedimiento} (${record.fecha}) · ${formatNumber(record.litros)} L`,
+      actorName: currentUserLabel,
+      metadata: { fecha: record.fecha, procedimiento: record.procedimiento },
+    });
     onNotify(
       'Abastecimiento registrado',
       `${record.procedimiento}: ${formatNumber(record.litros)} L.`,
@@ -1115,6 +1226,15 @@ export function DistribucionesView({
         (s) => s.id !== deleteOtherSupplyTarget.id
       ),
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Otro abastecimiento',
+      recordId: deleteOtherSupplyTarget.id,
+      action: 'ELIMINAR',
+      sensitive: true,
+      summary: `Eliminado abastecimiento ${deleteOtherSupplyTarget.procedimiento} (${deleteOtherSupplyTarget.fecha}) · ${formatNumber(deleteOtherSupplyTarget.litros)} L`,
+      actorName: currentUserLabel,
+    });
     setDeleteOtherSupplyTarget(null);
     onNotify('Abastecimiento eliminado', 'El registro fue eliminado.', 'info');
   };
@@ -1142,6 +1262,15 @@ export function DistribucionesView({
       distributions: [...prev.distributions, ...preview.newDistributions],
       details: [...prev.details, ...preview.newDetails],
     }));
+    recordAuditSafely({
+      module: 'distribuciones',
+      entity: 'Importación JSON',
+      recordId: `json-${Date.now()}`,
+      action: 'IMPORTAR',
+      sensitive: true,
+      summary: `Importado lote JSON: ${preview.newPlans.length} planes, ${preview.newAssignments.length} asignaciones, ${preview.newDistributions.length} distribuciones y ${preview.newDetails.length} detalles`,
+      actorName: currentUserLabel,
+    });
     onNotify(
       'Importación JSON completada',
       `Importados: ${preview.newPlans.length} planes, ${preview.newAssignments.length} asignaciones, ${preview.newDistributions.length} distribuciones y ${preview.newDetails.length} detalles.`,
@@ -1763,13 +1892,14 @@ export function DistribucionesView({
                       <th className="px-3 py-2.5 text-right">Saldo pend. (L)</th>
                       <th className="px-3 py-2.5 text-right">Cumpl.</th>
                       <th className="px-3 py-2.5 text-center">Ejecución</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">Auditoría</th>
                       <th className="px-3 py-2.5 text-center">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredPlanMetrics.length === 0 ? (
                       <tr>
-                        <td colSpan={11} className="px-6 py-10 text-center text-xs text-slate-500">
+                        <td colSpan={12} className="px-6 py-10 text-center text-xs text-slate-500">
                           No hay planes de combustible registrados en {activePeriodLabel}. Crea el primer plan para administrar asignaciones y distribuciones.
                         </td>
                       </tr>
@@ -1806,6 +1936,12 @@ export function DistribucionesView({
                           </td>
                           <td className="px-3 py-2.5 text-center">
                             {renderStatusBadge(pm.executionStatus)}
+                          </td>
+                          <td
+                            className="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap"
+                            title={formatAuditTooltip(pm.plan)}
+                          >
+                            {formatCompactAuditLabel(pm.plan)}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
@@ -2119,6 +2255,12 @@ export function DistribucionesView({
                     ))}
                     <th
                       rowSpan={2}
+                      className="border-r border-slate-200 px-3 py-2 whitespace-nowrap align-middle"
+                    >
+                      Auditoría
+                    </th>
+                    <th
+                      rowSpan={2}
                       className="px-3 py-2 text-center whitespace-nowrap align-middle"
                     >
                       Acciones
@@ -2150,7 +2292,7 @@ export function DistribucionesView({
                   {boletasLoading ? (
                     <tr>
                       <td
-                        colSpan={4 + boletaFuelColumns.length * 2}
+                        colSpan={5 + boletaFuelColumns.length * 2}
                         className="px-6 py-10 text-center text-xs text-slate-500"
                       >
                         Cargando asignaciones...
@@ -2159,7 +2301,7 @@ export function DistribucionesView({
                   ) : filteredBoletas.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={4 + boletaFuelColumns.length * 2}
+                        colSpan={5 + boletaFuelColumns.length * 2}
                         className="px-6 py-10 text-center text-xs text-slate-500"
                       >
                         Sin asignaciones registradas para {activeBoletaPeriodLabel}. Pulsa{' '}
@@ -2197,6 +2339,12 @@ export function DistribucionesView({
                               </td>,
                             ];
                           })}
+                          <td
+                            className="border-r border-slate-100 px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap"
+                            title={formatAuditTooltip(bol)}
+                          >
+                            {formatCompactAuditLabel(bol)}
+                          </td>
                           <td className="px-3 py-2 text-center whitespace-nowrap">
                             {readOnly ? (
                               <span className="text-[11px] text-slate-400">Lectura</span>
@@ -2313,6 +2461,7 @@ export function DistribucionesView({
                           <th className="px-3 py-2 text-right">Asignado (L)</th>
                           <th className="px-3 py-2 text-right">Distribuido (L)</th>
                           <th className="px-3 py-2 text-center">Estado</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Auditoría</th>
                           {!readOnly && <th className="px-3 py-2 text-center">Acciones</th>}
                         </tr>
                       </thead>
@@ -2335,6 +2484,12 @@ export function DistribucionesView({
                             </td>
                             <td className="px-3 py-2 text-center">
                               {renderStatusBadge(am.executionStatus)}
+                            </td>
+                            <td
+                              className="px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap"
+                              title={formatAuditTooltip(am.assignment)}
+                            >
+                              {formatCompactAuditLabel(am.assignment)}
                             </td>
                             {!readOnly && (
                               <td className="px-3 py-2 text-center whitespace-nowrap">
@@ -2587,13 +2742,14 @@ export function DistribucionesView({
                     <th className="px-3 py-2 text-right">Litros (L)</th>
                     <th className="px-3 py-2 text-right">Precio ($/L)</th>
                     <th className="px-3 py-2 text-right">Importe (CUP)</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Auditoría</th>
                     <th className="px-3 py-2 text-center">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {dailyDocument.operationTraceItems.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-6 py-6 text-center text-xs text-slate-500">
+                      <td colSpan={10} className="px-6 py-6 text-center text-xs text-slate-500">
                         Sin operaciones individuales registradas para el {selectedDate}.
                       </td>
                     </tr>
@@ -2630,6 +2786,16 @@ export function DistribucionesView({
                           </td>
                           <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
                             {formatMoney(item.importeCup)}
+                          </td>
+                          <td
+                            className="px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap"
+                            title={
+                              savedDet
+                                ? formatAuditTooltip(savedDet)
+                                : 'Movimiento aún no sincronizado en distribución'
+                            }
+                          >
+                            {savedDet ? formatCompactAuditLabel(savedDet) : '—'}
                           </td>
                           <td className="px-3 py-2 text-center whitespace-nowrap">
                             {savedDet ? (
@@ -3068,13 +3234,14 @@ export function DistribucionesView({
                     <th className="px-3 py-2.5 text-right">Litros (L)</th>
                     <th className="px-3 py-2.5 text-right">Precio ($/L)</th>
                     <th className="px-3 py-2.5 text-right">Importe (CUP)</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Auditoría</th>
                     <th className="px-3 py-2.5 text-center">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredLoads.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="px-6 py-10 text-center text-xs text-slate-500">
+                      <td colSpan={12} className="px-6 py-10 text-center text-xs text-slate-500">
                         Sin cargas ni abastecimientos registrados en los movimientos de origen para este período.
                       </td>
                     </tr>
@@ -3086,6 +3253,15 @@ export function DistribucionesView({
                               (s) => `src-other-${s.id}` === item.id
                             ) ?? null
                           : null;
+                      const sourceAuditRecord =
+                        rawOther ??
+                        (item.sourceModule === 'control_combustible'
+                          ? fuelMovements.find((m) => `src-mov-${m.id}` === item.id) ?? null
+                          : item.sourceModule === 'grupo_electrogeno'
+                            ? grupoElectrogeno.operations.find(
+                                (o) => `src-gee-${o.id}` === item.id
+                              ) ?? null
+                            : null);
                       return (
                         <tr key={item.id} className="hover:bg-slate-50">
                           <td className="px-3 py-2 font-mono whitespace-nowrap">{item.fecha}</td>
@@ -3115,6 +3291,12 @@ export function DistribucionesView({
                           </td>
                           <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
                             {formatMoney(item.importeCup)}
+                          </td>
+                          <td
+                            className="px-3 py-2 text-[11px] text-slate-600 whitespace-nowrap"
+                            title={formatAuditTooltip(sourceAuditRecord)}
+                          >
+                            {formatCompactAuditLabel(sourceAuditRecord)}
                           </td>
                           <td className="px-3 py-2 text-center">
                             {rawOther ? (
@@ -3660,13 +3842,25 @@ export function DistribucionesView({
           <button
             type="button"
             onClick={() => {
-              void saveDistribucionesAuxDb(auxiliary).catch((err) =>
-                onNotify(
-                  'Error al guardar configuración',
-                  formatReadableFirebaseError(err, 'No se pudo guardar en Firebase Firestore.'),
-                  'error'
-                )
-              );
+              void saveDistribucionesAuxDb(auxiliary)
+                .then(() => {
+                  recordAuditSafely({
+                    module: 'distribuciones',
+                    entity: 'Catálogo auxiliar',
+                    recordId: 'distribuciones_aux',
+                    action: 'CONFIG',
+                    sensitive: true,
+                    summary: `Actualizada configuración auxiliar de Distribuciones (${auxiliary.codigoEntidad})`,
+                    actorName: currentUserLabel,
+                  });
+                })
+                .catch((err) =>
+                  onNotify(
+                    'Error al guardar configuración',
+                    formatReadableFirebaseError(err, 'No se pudo guardar en Firebase Firestore.'),
+                    'error'
+                  )
+                );
               setAuxCatalogModalOpen(false);
             }}
             className="rounded-lg bg-[#0B5CAD] px-4 py-2 text-xs font-medium text-white"

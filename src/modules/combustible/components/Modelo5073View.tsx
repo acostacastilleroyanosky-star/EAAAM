@@ -18,6 +18,7 @@ import {
 } from '../../../services/boletaAsignacionRepository';
 import { round2 } from '../../../services/combustibleEngine';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
+import { recordAuditSafely } from '../../../services/auditRepository';
 import {
   buildAcumuladoAnteriorKey,
   buildPeriodKey,
@@ -687,6 +688,17 @@ export function Modelo5073View({
         existingRecord: currentEntrega,
         updatedBy: currentUserLabel,
       });
+      recordAuditSafely({
+        action: 'EDITAR',
+        module: 'control_combustible',
+        entity: 'Modelo 5073-09 · Entrega',
+        recordId: buildPeriodKey(Number(selectedYear), Number(selectedMonth)),
+        summary: nextDate
+          ? `Fecha de entrega ${nextDate} (${selectedMonthLabel} ${selectedYear})`
+          : `Fecha de entrega limpiada (${selectedMonthLabel} ${selectedYear})`,
+        actorName: currentUserLabel,
+        metadata: { year: Number(selectedYear), month: Number(selectedMonth), fechaEntrega: nextDate },
+      });
       onNotify(
         nextDate ? 'Fecha de entrega guardada' : 'Fecha de entrega limpiada',
         nextDate
@@ -782,6 +794,15 @@ export function Modelo5073View({
       const targetMonthStr = String(targetMonth).padStart(2, '0');
       const targetMonthLabel =
         MODELO_5073_MONTHS.find((m) => m.value === targetMonthStr)?.label ?? targetMonthStr;
+      recordAuditSafely({
+        action: 'EDITAR',
+        module: 'control_combustible',
+        entity: 'Modelo 5073-09 · Saldos cierre',
+        recordId: targetKey,
+        summary: `Saldos base de cierre ${closingLabel} guardados para ${targetMonthLabel} ${targetYear}`,
+        actorName: currentUserLabel,
+        metadata: { targetKey, closingLabel },
+      });
       onNotify(
         'Saldos de cierre guardados',
         `Se guardó el cierre de ${closingLabel} como base inicial para ${targetMonthLabel} ${targetYear}.`,
@@ -819,6 +840,16 @@ export function Modelo5073View({
         saldoAnterior970Col6: null,
         existingRecord: existingTarget,
         updatedBy: currentUserLabel,
+      });
+      recordAuditSafely({
+        action: 'ELIMINAR',
+        module: 'control_combustible',
+        entity: 'Modelo 5073-09 · Saldos cierre',
+        recordId: targetKey,
+        summary: `Limpiados saldos manuales de cierre ${closingLabel}`,
+        actorName: currentUserLabel,
+        sensitive: true,
+        metadata: { targetKey, closingLabel },
       });
       onNotify(
         'Saldos de cierre eliminados',
@@ -865,6 +896,15 @@ export function Modelo5073View({
       const toLabel =
         MODELO_5073_MONTHS.find((m) => m.value === input.toMonthKey.slice(1))?.label ??
         input.toMonthKey;
+      recordAuditSafely({
+        action: input.deleteSource ? 'EDITAR' : 'IMPORTAR',
+        module: 'control_combustible',
+        entity: 'Modelo 5073-09 · Acumulado histórico',
+        recordId: `${input.toYear}-${input.toMonthKey}`,
+        summary: `${movedCount} filas ${input.deleteSource ? 'movidas' : 'copiadas'} de ${fromLabel} ${input.fromYear} a ${toLabel} ${input.toYear}`,
+        actorName: currentUserLabel,
+        metadata: { movedCount, deleteSource: input.deleteSource },
+      });
       onNotify(
         input.deleteSource ? 'Valores movidos correctamente' : 'Valores copiados correctamente',
         `${movedCount} ${movedCount === 1 ? 'fila' : 'filas'} ${input.deleteSource ? 'movidas' : 'copiadas'} de ${fromLabel} ${input.fromYear} a ${toLabel} ${input.toYear}.`,
@@ -895,6 +935,15 @@ export function Modelo5073View({
     setSavingAnioAnterior(true);
     try {
       await saveModelo5073AcumuladoAnteriorBatchDb(dirtyEntries, currentUserLabel);
+      recordAuditSafely({
+        action: 'EDITAR',
+        module: 'control_combustible',
+        entity: 'Modelo 5073-09 · Acumulado año anterior',
+        recordId: String(referenceYear),
+        summary: `Actualizadas ${dirtyEntries.length} filas de acumulado ${referenceYear}`,
+        actorName: currentUserLabel,
+        metadata: { referenceYear, rowsCount: dirtyEntries.length },
+      });
       onNotify(
         `Consumo acumulado ${referenceYear} guardado`,
         `Se actualizaron ${dirtyEntries.length} ${dirtyEntries.length === 1 ? 'fila' : 'filas'} para la Columna 15.`,
@@ -929,6 +978,16 @@ export function Modelo5073View({
         ...input,
         updatedBy: currentUserLabel,
       });
+      recordAuditSafely({
+        action: 'CONFIG',
+        module: 'control_combustible',
+        entity: 'Configuración Modelo 5073-09',
+        recordId: existing?.id ?? input.vigenteDesde,
+        summary: `Vigencia desde ${input.vigenteDesde} (${input.centroInformante})`,
+        actorName: currentUserLabel,
+        sensitive: true,
+        metadata: { vigenteDesde: input.vigenteDesde, codigoCentroInformante: input.codigoCentroInformante },
+      });
       setConfigModalOpen(false);
       onNotify(
         'Configuración 5073 guardada',
@@ -951,6 +1010,15 @@ export function Modelo5073View({
     setDeletingVersionId(id);
     try {
       await deleteModelo5073ConfigVersionDb(id);
+      recordAuditSafely({
+        action: 'ELIMINAR',
+        module: 'control_combustible',
+        entity: 'Configuración Modelo 5073-09',
+        recordId: id,
+        summary: `Eliminada versión de configuración 5073-09 (${id})`,
+        actorName: currentUserLabel,
+        sensitive: true,
+      });
       onNotify(
         'Vigencia eliminada',
         'Se eliminó el registro del historial de configuraciones del Modelo 5073-09.',
@@ -1016,6 +1084,22 @@ export function Modelo5073View({
         closedBy: currentUserLabel,
       });
 
+      recordAuditSafely({
+        action: 'CERRAR',
+        module: 'control_combustible',
+        entity: 'Cierre Modelo 5073-09',
+        recordId: buildPeriodKey(Number(selectedYear), Number(selectedMonth)),
+        summary: `Mes cerrado: ${selectedMonthLabel} ${selectedYear}`,
+        actorName: currentUserLabel,
+        sensitive: true,
+        metadata: {
+          year: Number(selectedYear),
+          month: Number(selectedMonth),
+          savedAcumRows: result.savedAcumRows,
+          savedSaldosCount: result.savedSaldosCount,
+        },
+      });
+
       setCierreModalMode(null);
       onNotify(
         `Mes cerrado: ${selectedMonthLabel} ${selectedYear}`,
@@ -1042,6 +1126,16 @@ export function Modelo5073View({
         month: Number(selectedMonth),
         existingEntrega: currentEntrega,
         updatedBy: currentUserLabel,
+      });
+      recordAuditSafely({
+        action: 'REABRIR',
+        module: 'control_combustible',
+        entity: 'Cierre Modelo 5073-09',
+        recordId: buildPeriodKey(Number(selectedYear), Number(selectedMonth)),
+        summary: `Mes reabierto: ${selectedMonthLabel} ${selectedYear}`,
+        actorName: currentUserLabel,
+        sensitive: true,
+        metadata: { year: Number(selectedYear), month: Number(selectedMonth) },
       });
       setCierreModalMode(null);
       onNotify(

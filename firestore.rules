@@ -217,13 +217,17 @@ service cloud.firestore {
 
     function isValidCombustible(data) {
       return data.keys().hasAll(['id', 'nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
         data.precioPorLitro is number && data.precioPorLitro >= 0 &&
         data.fechaVigencia is string && data.fechaVigencia.size() <= 20 &&
         data.estado in ['Vigente', 'Inactivo'] &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidFuelPriceHistory(data) {
@@ -240,7 +244,7 @@ service cloud.firestore {
 
     function isValidChofer(data) {
       return data.keys().hasAll(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja']) &&
+        data.keys().hasOnly(['id', 'nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.nombreApellidos is string && data.nombreApellidos.size() >= 1 && data.nombreApellidos.size() <= 160 &&
         data.carneIdentidad is string && data.carneIdentidad.size() <= 40 &&
@@ -248,7 +252,11 @@ service cloud.firestore {
         data.telefono is string && data.telefono.size() <= 40 &&
         data.observaciones is string && data.observaciones.size() <= 500 &&
         isOptString(data, 'fechaInicio', 20) &&
-        isOptString(data, 'fechaBaja', 20);
+        isOptString(data, 'fechaBaja', 20) &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidTipoVehiculo(data) {
@@ -274,7 +282,7 @@ service cloud.firestore {
 
     function isValidVehiculo(data) {
       return data.keys().hasAll(['id', 'matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) &&
-        data.keys().hasOnly(['id', 'matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) &&
+        data.keys().hasOnly(['id', 'matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 40 &&
         data.marca is string && data.marca.size() <= 80 &&
@@ -285,12 +293,16 @@ service cloud.firestore {
         data.capacidadTanque is number && data.capacidadTanque >= 0 &&
         data.indiceConsumoKm is number && data.indiceConsumoKm >= 0 &&
         data.indiceConsumoHoras is number && data.indiceConsumoHoras >= 0 &&
-        data.estado in ['Activo', 'Paralizado', 'En mantenimiento', 'En proceso de traslado o baja'];
+        data.estado in ['Activo', 'Paralizado', 'En mantenimiento', 'En proceso de traslado o baja'] &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidTarjetaCombustible(data) {
       return data.keys().hasAll(['id', 'numeroTarjeta', 'combustibleId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.numeroTarjeta is string && data.numeroTarjeta.size() >= 1 && data.numeroTarjeta.size() <= 60 &&
         isValidId(data.combustibleId) &&
@@ -298,24 +310,32 @@ service cloud.firestore {
         data.estado in ['Activa', 'Inactiva', 'Vencida', 'Reserva', 'Bloqueada'] &&
         data.fechaVencimiento is string && data.fechaVencimiento.size() <= 20 &&
         data.saldoInicial is number && data.saldoInicial >= 0 &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidCuentaFincimex(data) {
       return data.keys().hasAll(['id', 'identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.identificacionCuenta is string && data.identificacionCuenta.size() >= 1 && data.identificacionCuenta.size() <= 100 &&
         isValidId(data.combustibleId) &&
         data.informacionCuenta is string && data.informacionCuenta.size() <= 200 &&
         data.saldoCorrespondiente is number &&
         data.estado in ['Activa', 'Inactiva', 'Suspendida'] &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidServicioElectrico(data) {
       return data.keys().hasAll(['id', 'municipio', 'ruta', 'folio', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.municipio is string && data.municipio.size() <= 80 &&
         data.ruta is string && data.ruta.size() <= 40 &&
@@ -338,32 +358,44 @@ service cloud.firestore {
           'Servicios Administrativos Combinados',
           'Aseguramiento Productivo'
         ]) &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidActividad(data) {
       return data.keys().hasAll(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
-        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
         data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 140 &&
         data.descripcion is string && data.descripcion.size() <= 500 &&
-        data.estado in ['Activa', 'Inactiva'];
+        data.estado in ['Activa', 'Inactiva'] &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidArea(data) {
       return data.keys().hasAll(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
-        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado']) &&
+        data.keys().hasOnly(['id', 'codigo', 'nombre', 'descripcion', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.codigo is string && data.codigo.size() <= 40 &&
         data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 140 &&
         data.descripcion is string && data.descripcion.size() <= 500 &&
-        data.estado in ['Activa', 'Inactiva'];
+        data.estado in ['Activa', 'Inactiva'] &&
+        isOptString(data, 'createdAt', 64) &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidFuelMovement(data) {
       return data.keys().hasAll(['id', 'fecha', 'createdAt', 'tarjetaId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.fecha is string && data.fecha.size() <= 20 &&
         isOptString(data, 'hora', 10) &&
@@ -377,12 +409,15 @@ service cloud.firestore {
         data.litros is number && data.litros >= 0 &&
         data.precioAplicado is number && data.precioAplicado >= 0 &&
         data.importeCup is number && data.importeCup >= 0 &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidFincimexMovement(data) {
       return data.keys().hasAll(['id', 'cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         isValidId(data.cuentaId) &&
         data.fecha is string && data.fecha.size() <= 20 &&
@@ -394,12 +429,15 @@ service cloud.firestore {
         data.devoluciones is number && data.devoluciones >= 0 &&
         data.otrasEntradas is number && data.otrasEntradas >= 0 &&
         data.otrasSalidas is number && data.otrasSalidas >= 0 &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidAutolectura(data) {
       return data.keys().hasAll(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) &&
+        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         isValidId(data.servicioId) &&
         data.fecha is string && data.fecha.size() <= 20 &&
@@ -408,7 +446,10 @@ service cloud.firestore {
         data.lecturaDia is number && data.lecturaDia >= 0 &&
         data.lecturaMadrugada is number && data.lecturaMadrugada >= 0 &&
         data.lecturaReactivo is number && data.lecturaReactivo >= 0 &&
-        data.observaciones is string && data.observaciones.size() <= 500;
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
     }
 
     function isValidElectricidadPlanMensual(data) {
@@ -725,7 +766,7 @@ service cloud.firestore {
 
     function isValidLubricanteMovimiento(data) {
       return data.keys().hasAll(['id', 'year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdAt', 'updatedAt', 'updatedBy']) &&
-        data.keys().hasOnly(['id', 'year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdAt', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.year is number && data.year >= 2000 && data.year <= 2100 &&
         data.month is number && data.month >= 1 && data.month <= 12 &&
@@ -744,6 +785,7 @@ service cloud.firestore {
         data.contraparte is string && data.contraparte.size() <= 160 &&
         data.observaciones is string && data.observaciones.size() <= 300 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptString(data, 'createdBy', 150) &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
         data.updatedBy is string && data.updatedBy.size() <= 150;
     }
@@ -759,6 +801,23 @@ service cloud.firestore {
         (data.firmantes.size() == 0 || data.firmantes[0] is map) &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
         data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll(['id', 'createdAt', 'actorUid', 'actorName', 'actorFirstName', 'module', 'entity', 'recordId', 'action', 'summary', 'sensitive']) &&
+        data.keys().hasOnly(['id', 'createdAt', 'actorUid', 'actorName', 'actorFirstName', 'module', 'entity', 'recordId', 'action', 'summary', 'sensitive', 'metadata']) &&
+        isValidId(data.id) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 150 &&
+        data.actorFirstName is string && data.actorFirstName.size() >= 1 && data.actorFirstName.size() <= 60 &&
+        data.module in ['electricidad', 'control_combustible', 'distribuciones', 'grupo_electrogeno', 'generales', 'usuarios'] &&
+        data.entity is string && data.entity.size() >= 1 && data.entity.size() <= 80 &&
+        data.recordId is string && data.recordId.size() <= 150 &&
+        data.action in ['CREAR', 'EDITAR', 'ELIMINAR', 'IMPORTAR', 'CERRAR', 'REABRIR', 'CONFIG'] &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.sensitive is bool &&
+        isOptString(data, 'metadata', 600);
     }
 
     // =========================================================================
@@ -909,7 +968,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidCombustible(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidCombustible(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'precioPorLitro', 'fechaVigencia', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -927,7 +986,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidChofer(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['nombreApellidos', 'carneIdentidad', 'numeroLicencia', 'telefono', 'observaciones', 'fechaInicio', 'fechaBaja', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -936,7 +995,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidVehiculo(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidVehiculo(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['matricula', 'marca', 'modelo', 'tipoVehiculo', 'area', 'choferId', 'capacidadTanque', 'indiceConsumoKm', 'indiceConsumoHoras', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -945,7 +1004,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidTarjetaCombustible(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidTarjetaCombustible(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['numeroTarjeta', 'combustibleId', 'vehiculoId', 'estado', 'fechaVencimiento', 'saldoInicial', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -954,7 +1013,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidCuentaFincimex(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidCuentaFincimex(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['identificacionCuenta', 'combustibleId', 'informacionCuenta', 'saldoCorrespondiente', 'estado', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -963,7 +1022,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == docId && 'codigoCliente' in incoming() && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -972,7 +1031,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidActividad(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -981,7 +1040,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && canReadGeneralesCatalogs();
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == docId && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidArea(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado']) && hasModuleWrite('generales');
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'descripcion', 'estado', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('generales');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('generales');
     }
 
@@ -1011,7 +1070,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones']) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 
@@ -1020,7 +1079,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones']) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 
@@ -1073,7 +1132,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
     }
 
@@ -1094,7 +1153,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) && hasModuleWrite('electricidad');
+        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
     }
 
@@ -1221,6 +1280,20 @@ service cloud.firestore {
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+    }
+
+    // =========================================================================
+    // AUDITORÍA INMUTABLE DEL SISTEMA
+    // =========================================================================
+    match /auditoria_eventos/{docId} {
+      allow get, list: if isSignedInAndVerified() && isAdmin();
+      allow create: if isSignedInAndVerified() &&
+        isValidId(docId) &&
+        (isActiveUser() || isAdmin()) &&
+        isValidAuditEvent(incoming()) &&
+        incoming().id == docId &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }
