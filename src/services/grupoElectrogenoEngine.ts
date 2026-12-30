@@ -314,6 +314,26 @@ export function validateOperationCandidate(params: {
     errors.push('El horómetro final no puede ser menor que el horómetro inicial.');
   }
 
+  const hasAbast =
+    Number.isFinite(candidate.combustibleAbastecido) && candidate.combustibleAbastecido > 0;
+  const hasCons =
+    Number.isFinite(candidate.combustibleConsumido) && candidate.combustibleConsumido > 0;
+  const cleanTipoOp = candidate.tipoOperacion.trim();
+
+  if (hasAbast && hasCons && cleanTipoOp !== 'IA+Abast') {
+    errors.push(
+      'Cuando se registran combustible abastecido y consumido mayores a 0, el tipo de operación debe ser IA+Abast.'
+    );
+  } else if (hasAbast && !hasCons && cleanTipoOp !== 'Abast') {
+    errors.push(
+      'Cuando solo se registra combustible abastecido mayor a 0, el tipo de operación debe ser Abast.'
+    );
+  } else if (!hasAbast && hasCons && cleanTipoOp !== 'IA' && cleanTipoOp !== 'SC') {
+    errors.push(
+      'Cuando solo se registra combustible consumido mayor a 0, el tipo de operación debe ser IA o SC.'
+    );
+  }
+
   const nextOps = isEdit
     ? existingOperations.map((op) => (op.id === candidate.id ? candidate : op))
     : [...existingOperations, candidate];

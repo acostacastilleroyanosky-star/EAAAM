@@ -122,6 +122,55 @@ export function OperationFormModal({
     availableOperationTypes,
   ]);
 
+  const parsedAbastValue =
+    combustibleAbastecido.trim() === '' ? 0 : Number(combustibleAbastecido);
+  const parsedConsValue =
+    combustibleConsumido.trim() === '' ? 0 : Number(combustibleConsumido);
+  const hasAbastPositive = Number.isFinite(parsedAbastValue) && parsedAbastValue > 0;
+  const hasConsPositive = Number.isFinite(parsedConsValue) && parsedConsValue > 0;
+
+  const fuelOperationMode: 'both' | 'abast_only' | 'cons_only' | 'none' =
+    hasAbastPositive && hasConsPositive
+      ? 'both'
+      : hasAbastPositive
+      ? 'abast_only'
+      : hasConsPositive
+      ? 'cons_only'
+      : 'none';
+
+  useEffect(() => {
+    if (!open) return;
+    if (fuelOperationMode === 'both') {
+      if (tipoOperacion !== 'IA+Abast') {
+        setTipoOperacion('IA+Abast');
+      }
+    } else if (fuelOperationMode === 'abast_only') {
+      if (tipoOperacion !== 'Abast') {
+        setTipoOperacion('Abast');
+      }
+    } else if (fuelOperationMode === 'cons_only') {
+      if (tipoOperacion !== 'IA' && tipoOperacion !== 'SC') {
+        setTipoOperacion('IA');
+      }
+    }
+  }, [open, fuelOperationMode, tipoOperacion]);
+
+  const selectOperationTypes = useMemo(() => {
+    if (fuelOperationMode === 'both') {
+      return availableOperationTypes.filter((t) => t.codigo === 'IA+Abast');
+    }
+    if (fuelOperationMode === 'abast_only') {
+      return availableOperationTypes.filter((t) => t.codigo === 'Abast');
+    }
+    if (fuelOperationMode === 'cons_only') {
+      return availableOperationTypes.filter((t) => t.codigo === 'IA' || t.codigo === 'SC');
+    }
+    return availableOperationTypes;
+  }, [availableOperationTypes, fuelOperationMode]);
+
+  const isTipoOperacionLocked =
+    fuelOperationMode === 'both' || fuelOperationMode === 'abast_only';
+
   useEffect(() => {
     if (!open || !autoSyncHoraFinal) return;
     if (!horaInicial.trim()) {
@@ -326,10 +375,20 @@ export function OperationFormModal({
             </label>
             <select
               value={tipoOperacion}
+              disabled={isTipoOperacionLocked}
+              title={
+                fuelOperationMode === 'both'
+                  ? 'Seleccionado automáticamente: abastecimiento y consumo registrados'
+                  : fuelOperationMode === 'abast_only'
+                  ? 'Seleccionado automáticamente: solo combustible abastecido registrado'
+                  : fuelOperationMode === 'cons_only'
+                  ? 'Disponible IA o SC cuando se registra consumo de combustible'
+                  : undefined
+              }
               onChange={(e) => setTipoOperacion(e.target.value)}
-              className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
+              className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-700"
             >
-              {availableOperationTypes.map((t) => (
+              {selectOperationTypes.map((t) => (
                 <option key={t.codigo} value={t.codigo}>
                   {t.descripcion ? `${t.codigo} — ${t.descripcion}` : t.codigo}
                 </option>

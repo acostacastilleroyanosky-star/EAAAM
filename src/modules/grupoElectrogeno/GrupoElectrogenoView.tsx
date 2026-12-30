@@ -1272,7 +1272,70 @@ export function GrupoElectrogenoView({
             </div>
           </div>
 
-          <div className="relative rounded-xl border border-slate-200 bg-white shadow-xs">
+          {/* Hoja Resumen acumulativo con encabezado institucional */}
+          <div className="print-area rounded-xl border border-slate-300 bg-white p-6 text-slate-900">
+            {/* Encabezado institucional */}
+            <div className="flex flex-col items-center gap-2 border-b-2 border-slate-800 pb-4 sm:grid sm:grid-cols-[80px_1fr_80px] sm:items-center sm:gap-4">
+              <div className="flex items-center justify-center sm:justify-start">
+                <img
+                  src="/assets/aistudio/Logo_f3a2e24c.jpg"
+                  alt="Logo Aguas Mariel"
+                  className="h-16 w-16 object-contain"
+                />
+              </div>
+              <div className="text-center">
+                <h3 className="font-display text-base font-bold tracking-wide text-slate-900 uppercase sm:text-lg">
+                  Empresa de Acueducto y Alcantarillado Aguas Mariel
+                </h3>
+                <p className="mt-1 text-[11px] font-normal text-slate-700">
+                  Anexo 1 · Registro de operaciones de grupo electrógeno
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Período: Año {selectedYear}
+                </p>
+              </div>
+              <div className="hidden sm:block" aria-hidden="true" />
+            </div>
+
+            {/* Datos generales del grupo electrógeno */}
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded border border-slate-300 bg-slate-50/70 p-3 text-xs sm:grid-cols-4">
+              <div>
+                <span className="text-slate-500">Provincia: </span>
+                <strong className="text-slate-900">{activeGenerator.provincia}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Municipio: </span>
+                <strong className="text-slate-900">{activeGenerator.municipio}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Organismo: </span>
+                <strong className="text-slate-900">{activeGenerator.organismo}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Empresa: </span>
+                <strong className="text-slate-900">{activeGenerator.empresa}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Entidad u objetivo: </span>
+                <strong className="text-slate-900">{activeGenerator.entidadObjetivo}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Marca: </span>
+                <strong className="text-slate-900">{activeGenerator.marca}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Capacidad: </span>
+                <strong className="font-mono text-slate-900 tabular-nums">
+                  {formatNumber(activeGenerator.capacidadKva)} kVA
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">IDGEE: </span>
+                <strong className="font-mono text-slate-900">{activeGenerator.idgee}</strong>
+              </div>
+            </div>
+
+            <div className="relative mt-4 rounded-xl border border-slate-200 bg-white shadow-xs">
             <button
               type="button"
               onClick={() => {
@@ -1468,6 +1531,7 @@ export function GrupoElectrogenoView({
                   </tfoot>
                 </table>
               </div>
+            </div>
             </div>
           </div>
         </div>
