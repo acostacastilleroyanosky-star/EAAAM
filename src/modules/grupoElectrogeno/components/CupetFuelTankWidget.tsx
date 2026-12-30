@@ -1,7 +1,57 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Copy, Droplets, Fuel, Timer } from 'lucide-react';
-import { copyTextToClipboard } from '../../../utils/clipboard';
+import {
+  copyPngToClipboard,
+  copyTextToClipboard,
+  downloadPngBlob,
+} from '../../../utils/clipboard';
 import { formatNumber } from '../../../utils/numberFormat';
+
+const CUPET_LOGO_URL = '/assets/aistudio/images_59e6220c.png';
+let cachedCupetLogoDataUrl: string | null | undefined;
+
+async function getCupetLogoDataUrl(): Promise<string | null> {
+  if (cachedCupetLogoDataUrl !== undefined) {
+    return cachedCupetLogoDataUrl;
+  }
+  try {
+    const res = await fetch(CUPET_LOGO_URL);
+    if (!res.ok) {
+      cachedCupetLogoDataUrl = null;
+      return null;
+    }
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    cachedCupetLogoDataUrl = dataUrl;
+    return dataUrl;
+  } catch {
+    cachedCupetLogoDataUrl = null;
+    return null;
+  }
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
 
 interface CupetFuelTankWidgetProps {
   currentLiters: number | null;
@@ -29,6 +79,13 @@ export function CupetFuelTankWidget({
   onNotify,
 }: CupetFuelTankWidgetProps) {
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    void getCupetLogoDataUrl();
+  }, []);
+
   const hasData = currentLiters !== null && Number.isFinite(currentLiters);
   const safeLiters = hasData ? Math.max(0, currentLiters) : 0;
   const rawPct = maxCapacityLiters > 0 ? (safeLiters / maxCapacityLiters) * 100 : 0;
@@ -69,28 +126,276 @@ export function CupetFuelTankWidget({
       ? `${formatNumber(Math.max(0, coberturaHoras))} h`
       : 'No disponible';
 
+  const statusMeta = !hasData
+    ? {
+        label: 'Sin registros',
+        bg: '#f8fafc',
+        border: '#e2e8f0',
+        text: '#475569',
+      }
+    : isBelowReserve
+      ? {
+          label: 'Bajo reserva mínima',
+          bg: '#fef2f2',
+          border: '#fecaca',
+          text: '#b91c1c',
+        }
+      : isLowLevel
+        ? {
+            label: 'Nivel bajo',
+            bg: '#fffbeb',
+            border: '#fde68a',
+            text: '#92400e',
+          }
+        : {
+            label: 'Nivel operativo normal',
+            bg: '#ecfdf5',
+            border: '#a7f3d0',
+            text: '#065f46',
+          };
+
+  const renderTankCardPng = async (): Promise<Blob | null> => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return null;
+
+    const logoDataUrl = await getCupetLogoDataUrl();
+    const clonedSvg = svgEl.cloneNode(true) as SVGSVGElement;
+    clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clonedSvg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+    clonedSvg.setAttribute('width', '760');
+    clonedSvg.setAttribute('height', '380');
+    clonedSvg.removeAttribute('class');
+
+    const imgEl = clonedSvg.querySelector('image');
+    if (imgEl && logoDataUrl) {
+      imgEl.setAttribute('href', logoDataUrl);
+      imgEl.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', logoDataUrl);
+    }
+
+    const svgText = new XMLSerializer().serializeToString(clonedSvg);
+    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+    const svgUrl = URL.createObjectURL(svgBlob);
+
+    try {
+      const tankImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = (err) => reject(err);
+        img.src = svgUrl;
+      });
+
+      const W = 1120;
+      const H = 770;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      // Fondo blanco sólido con borde redondeado
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      drawRoundedRectPath(ctx, 1, 1, W - 2, H - 2, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Icono de combustible en encabezado
+      drawRoundedRectPath(ctx, 44, 38, 64, 64, 16);
+      ctx.fillStyle = '#eff6ff';
+      ctx.fill();
+
+      ctx.strokeStyle = '#0B5CAD';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Surtidor simple
+      drawRoundedRectPath(ctx, 64, 54, 18, 28, 3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(62, 82);
+      ctx.lineTo(84, 82);
+      ctx.moveTo(68, 61);
+      ctx.lineTo(78, 61);
+      ctx.moveTo(82, 62);
+      ctx.lineTo(88, 62);
+      ctx.lineTo(88, 76);
+      ctx.arc(85, 76, 3, 0, Math.PI, false);
+      ctx.stroke();
+
+      // Título y subtítulo
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 28px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillText('Tanque de combustible · CUPET', 124, 42);
+
+      const subtitle = `IDGEE ${generatorCode} (${generatorLocation})${
+        periodLabel ? ` · ${periodLabel}` : ''
+      }`;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '500 22px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText(subtitle, 124, 77, 610);
+
+      // Pill de estado a la derecha
+      ctx.font = '600 21px "Segoe UI", system-ui, -apple-system, sans-serif';
+      const badgeTextWidth = ctx.measureText(statusMeta.label).width;
+      const badgeW = badgeTextWidth + 56;
+      const badgeH = 44;
+      const badgeX = W - 44 - badgeW;
+      const badgeY = 48;
+
+      drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 14);
+      ctx.fillStyle = statusMeta.bg;
+      ctx.fill();
+      ctx.strokeStyle = statusMeta.border;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Punto / indicador de estado dentro del pill
+      ctx.beginPath();
+      ctx.arc(badgeX + 22, badgeY + badgeH / 2, 6, 0, Math.PI * 2);
+      ctx.fillStyle = statusMeta.text;
+      ctx.fill();
+
+      ctx.fillStyle = statusMeta.text;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(statusMeta.label, badgeX + 36, badgeY + badgeH / 2 + 1);
+
+      // Línea divisoria del encabezado
+      ctx.beginPath();
+      ctx.moveTo(44, 126);
+      ctx.lineTo(W - 44, 126);
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Gráfico SVG del tanque centrado
+      ctx.drawImage(tankImage, (W - 760) / 2, 146, 760, 380);
+
+      // Caja inferior de resumen (Nivel en tanque + % y Cobertura)
+      const boxW = 700;
+      const boxH = 166;
+      const boxX = (W - boxW) / 2;
+      const boxY = 556;
+
+      drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, 24);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Divisor central vertical
+      ctx.beginPath();
+      ctx.moveTo(boxX + boxW / 2, boxY + 18);
+      ctx.lineTo(boxX + boxW / 2, boxY + boxH - 18);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Columna izquierda: Nivel en tanque + %
+      const leftCenterX = boxX + boxW / 4;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 22px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText('Nivel en tanque', leftCenterX, boxY + 42);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 36px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillText(hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos', leftCenterX, boxY + 90);
+
+      if (hasData) {
+        ctx.fillStyle = liquidColorBottom;
+        ctx.font = '600 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillText(`${rawPct.toFixed(1)}% de capacidad`, leftCenterX, boxY + 132);
+      }
+
+      // Columna derecha: Cobertura
+      const rightCenterX = boxX + (boxW * 3) / 4;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 22px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText('Cobertura', rightCenterX, boxY + 42);
+
+      ctx.fillStyle =
+        !hasData || coberturaHoras === null
+          ? '#94a3b8'
+          : isBelowReserve
+            ? '#b91c1c'
+            : '#0B5CAD';
+      ctx.font = 'bold 36px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillText(formattedCoverageHours, rightCenterX, boxY + 90);
+
+      if (hasData && coberturaHoras !== null) {
+        const dias = Math.max(0, coberturaHoras) / 24;
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 21px "Segoe UI", system-ui, -apple-system, sans-serif';
+        ctx.fillText(`(${formatNumber(dias)} días aprox.)`, rightCenterX, boxY + 132);
+      }
+
+      return await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob), 'image/png')
+      );
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  };
+
   const handleCopyTank = async () => {
-    const lines = [
-      `Tanque de combustible · CUPET — IDGEE ${generatorCode} (${generatorLocation})`,
-      ...(periodLabel ? [`Período: ${periodLabel}`] : []),
-      `Nivel en tanque: ${hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos'}`,
-      `Cobertura: ${formattedCoverageHours}`,
-    ];
-    const ok = await copyTextToClipboard(lines.join('\n'));
-    if (ok) {
-      setCopied(true);
-      onNotify?.(
-        'Datos copiados',
-        'Se copió la información del tanque CUPET al portapapeles.',
-        'success'
-      );
-      window.setTimeout(() => setCopied(false), 1800);
-    } else {
-      onNotify?.(
-        'No se pudo copiar',
-        'El navegador bloqueó el acceso al portapapeles.',
-        'error'
-      );
+    if (copying) return;
+    setCopying(true);
+
+    try {
+      const pngBlob = await renderTankCardPng();
+      if (pngBlob) {
+        const copiedImg = await copyPngToClipboard(pngBlob);
+        if (copiedImg) {
+          setCopied(true);
+          onNotify?.(
+            'Imagen copiada',
+            'Se copió la captura del tanque CUPET al portapapeles. Puedes pegarla directamente en WhatsApp.',
+            'success'
+          );
+          window.setTimeout(() => setCopied(false), 1800);
+          return;
+        }
+
+        // Respaldo si el navegador o iframe restringe copiar imágenes al portapapeles
+        const safeCode = generatorCode.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'equipo';
+        downloadPngBlob(pngBlob, `tanque_cupet_${safeCode}.png`);
+      }
+
+      const lines = [
+        `Tanque de combustible · CUPET — IDGEE ${generatorCode} (${generatorLocation})`,
+        ...(periodLabel ? [`Período: ${periodLabel}`] : []),
+        `Nivel en tanque: ${
+          hasData ? `${formatNumber(safeLiters)} L (${rawPct.toFixed(1)}%)` : 'Sin datos'
+        }`,
+        `Cobertura: ${formattedCoverageHours}`,
+      ];
+      await copyTextToClipboard(lines.join('\n'));
+
+      if (pngBlob) {
+        setCopied(true);
+        onNotify?.(
+          'Imagen descargada',
+          'Tu navegador bloqueó copiar imágenes al portapapeles; se descargó la imagen PNG del tanque y se copió el texto.',
+          'info'
+        );
+        window.setTimeout(() => setCopied(false), 1800);
+      } else {
+        onNotify?.(
+          'No se pudo generar la imagen',
+          'No se pudo capturar la imagen del tanque en este navegador.',
+          'error'
+        );
+      }
+    } finally {
+      setCopying(false);
     }
   };
 
@@ -98,10 +403,11 @@ export function CupetFuelTankWidget({
     <div className="relative flex w-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
       <button
         type="button"
+        disabled={copying}
         onClick={() => void handleCopyTank()}
-        title={copied ? 'Copiado' : 'Copiar datos del tanque CUPET'}
-        aria-label="Copiar datos del tanque de combustible CUPET"
-        className={`absolute -top-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs transition-colors ${
+        title={copied ? 'Imagen copiada' : 'Copiar imagen del tanque CUPET'}
+        aria-label="Copiar imagen del tanque de combustible CUPET"
+        className={`absolute -top-2 -right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs transition-colors disabled:opacity-60 ${
           copied
             ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
             : 'border-slate-200 bg-white text-slate-500 hover:border-[#0B5CAD] hover:text-[#0B5CAD]'
@@ -155,6 +461,7 @@ export function CupetFuelTankWidget({
       <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-4">
         <div className="w-full max-w-[360px]">
           <svg
+            ref={svgRef}
             viewBox="0 0 380 190"
             className="h-auto w-full drop-shadow-xs"
             role="img"
@@ -356,6 +663,11 @@ export function CupetFuelTankWidget({
             <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
               {hasData ? `${formatNumber(safeLiters)} L` : 'Sin datos'}
             </p>
+            {hasData && (
+              <p className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#0B5CAD]">
+                {rawPct.toFixed(1)}%
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col items-center justify-center px-4 py-3">

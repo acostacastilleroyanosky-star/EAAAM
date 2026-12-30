@@ -29,3 +29,39 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Copia una imagen PNG al portapapeles mediante ClipboardItem.
+ * Devuelve false si el navegador o iframe restringe clipboard.write.
+ */
+export async function copyPngToClipboard(pngBlob: Blob): Promise<boolean> {
+  try {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard?.write ||
+      typeof ClipboardItem === 'undefined'
+    ) {
+      return false;
+    }
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'image/png': pngBlob,
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function downloadPngBlob(pngBlob: Blob, filename: string): void {
+  const url = URL.createObjectURL(pngBlob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
