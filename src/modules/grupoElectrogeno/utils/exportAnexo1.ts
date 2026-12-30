@@ -88,8 +88,9 @@ function downloadExcelHtml(html: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function exportAnexo1Excel(params: Anexo1ExportParams): void {
+export async function exportAnexo1Excel(params: Anexo1ExportParams): Promise<void> {
   const { generator, periodLabel, operations, observacionesById, totals } = params;
+  const logoDataUrl = await loadCompanyLogoDataUrl();
 
   const bodyRowsHtml =
     operations.length === 0
@@ -119,6 +120,10 @@ export function exportAnexo1Excel(params: Anexo1ExportParams): void {
             </tr>`;
           })
           .join('');
+
+  const logoCellHtml = logoDataUrl
+    ? `<img src="${logoDataUrl}" width="58" height="58" alt="Logo Aguas Mariel" />`
+    : '';
 
   const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
@@ -152,9 +157,12 @@ export function exportAnexo1Excel(params: Anexo1ExportParams): void {
     @page { size: landscape; mso-page-orientation: landscape; margin: 0.35in; }
     table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 10pt; width: 100%; }
     th, td { border: 1px solid #94a3b8; padding: 4px 6px; white-space: nowrap; }
-    .hdr-org { font-size: 9.5pt; font-weight: bold; color: #334155; border: none; text-transform: uppercase; }
-    .hdr-title { font-size: 12.5pt; font-weight: bold; color: #0f172a; border: none; }
-    .hdr-period { font-size: 10pt; color: #475569; border: none; border-bottom: 2px solid #1e293b; padding-bottom: 6px; }
+    .hdr-logo { border: none; text-align: left; vertical-align: middle; }
+    .hdr-spacer { border: none; }
+    .hdr-org { font-size: 13pt; font-weight: bold; color: #0f172a; border: none; text-transform: uppercase; text-align: center; vertical-align: middle; }
+    .hdr-title { font-size: 9.5pt; font-weight: normal; color: #334155; border: none; text-align: center; vertical-align: middle; }
+    .hdr-period { font-size: 9.5pt; font-weight: normal; color: #475569; border: none; text-align: center; vertical-align: middle; }
+    .hdr-divider td { border: none; border-bottom: 2px solid #1e293b; padding: 0; height: 6px; }
     .meta-cell { background: #f8fafc; color: #0f172a; font-size: 9.5pt; border: 1px solid #cbd5e1; }
     .th-head { background: #e2e8f0; color: #0f172a; font-weight: bold; }
     .tot-row { background: #f1f5f9; font-weight: bold; color: #0f172a; }
@@ -163,20 +171,23 @@ export function exportAnexo1Excel(params: Anexo1ExportParams): void {
 <body>
   <table>
     <tr>
-      <td colspan="14" class="hdr-org">
-        Empresa de Acueducto y Alcantarillado Aguas Mariel (EAAAM)
+      <td rowspan="3" class="hdr-logo">${logoCellHtml}</td>
+      <td colspan="12" class="hdr-org">
+        EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL
+      </td>
+      <td rowspan="3" class="hdr-spacer"></td>
+    </tr>
+    <tr>
+      <td colspan="12" class="hdr-title">
+        Anexo 1 · Registro de operaciones de grupo electrógeno
       </td>
     </tr>
     <tr>
-      <td colspan="14" class="hdr-title">
-        ANEXO 1 · REGISTRO DE OPERACIONES DE GRUPO ELECTRÓGENO
-      </td>
-    </tr>
-    <tr>
-      <td colspan="14" class="hdr-period">
+      <td colspan="12" class="hdr-period">
         Período: ${escapeHtmlCell(periodLabel)}
       </td>
     </tr>
+    <tr class="hdr-divider"><td colspan="14"></td></tr>
     <tr>
       <td colspan="3" class="meta-cell">Provincia: <strong>${escapeHtmlCell(generator.provincia)}</strong></td>
       <td colspan="3" class="meta-cell">Municipio: <strong>${escapeHtmlCell(generator.municipio)}</strong></td>
@@ -223,8 +234,9 @@ export function exportAnexo1Excel(params: Anexo1ExportParams): void {
   downloadExcelHtml(html, `${buildSafeFileSlug('eaaam_anexo1_gee', generator.idgee)}.xls`);
 }
 
-export function exportAnexo1Pdf(params: Anexo1ExportParams): void {
+export async function exportAnexo1Pdf(params: Anexo1ExportParams): Promise<void> {
   const { generator, periodLabel, operations, observacionesById, totals } = params;
+  const logoDataUrl = await loadCompanyLogoDataUrl();
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -235,36 +247,44 @@ export function exportAnexo1Pdf(params: Anexo1ExportParams): void {
   const marginX = 10;
   const pageWidth = doc.internal.pageSize.getWidth();
   const contentWidth = pageWidth - marginX * 2;
+  const centerX = pageWidth / 2;
 
   // Encabezado institucional
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    'EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL (EAAAM)',
-    marginX,
-    12
-  );
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'JPEG', marginX, 7.5, 17, 17);
+    } catch {
+      // Continuar exportación si el logo no pudiera incrustarse
+    }
+  }
 
-  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(
-    'ANEXO 1 · REGISTRO DE OPERACIONES DE GRUPO ELECTRÓGENO',
-    marginX,
-    18
-  );
+  doc.text('EMPRESA DE ACUEDUCTO Y ALCANTARILLADO AGUAS MARIEL', centerX, 12.5, {
+    align: 'center',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(51, 65, 85);
+  doc.text('Anexo 1 · Registro de operaciones de grupo electrógeno', centerX, 17.8, {
+    align: 'center',
+  });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Período: ${periodLabel}`, marginX, 23.5);
+  doc.text(`Período: ${periodLabel}`, centerX, 22.8, {
+    align: 'center',
+  });
 
   doc.setDrawColor(30, 41, 59);
   doc.setLineWidth(0.5);
-  doc.line(marginX, 26, pageWidth - marginX, 26);
+  doc.line(marginX, 26.5, pageWidth - marginX, 26.5);
 
   // Datos generales del grupo electrógeno (cuadrícula 4x2)
-  const boxY = 29;
+  const boxY = 29.5;
   const boxHeight = 14;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
