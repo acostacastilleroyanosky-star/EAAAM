@@ -14,6 +14,7 @@ import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
 import {
+  buildFixedRangeReadings,
   buildMissingAutoMaintainedReadings,
   compareTwoReadings,
   computeAllReadingsWithVariations,
@@ -708,28 +709,68 @@ export function ElectricidadView({
       }),
     }));
 
-    // Generar inmediatamente las lecturas diarias faltantes hasta hoy para los servicios recién pasados a defectuoso o sin_servicio
+    // 1. Generar lecturas fijas por rango si el usuario definió alguna para defectuoso o sin_servicio
+    const fixedRangeReadings: AutolecturaRecord[] = [];
+    updates.forEach((upd) => {
+      if (
+        upd.fixedRange &&
+        (upd.estadoMetro === 'defectuoso' || upd.estadoMetro === 'sin_servicio')
+      ) {
+        const svc = updatedServices.find((s) => s.id === upd.id);
+        fixedRangeReadings.push(
+          ...buildFixedRangeReadings({
+            servicioId: upd.id,
+            estadoMetro: upd.estadoMetro,
+            startDate: upd.fixedRange.startDate,
+            endDate: upd.fixedRange.endDate,
+            lecturaPico: upd.fixedRange.lecturaPico,
+            lecturaDia: upd.fixedRange.lecturaDia,
+            lecturaMadrugada: upd.fixedRange.lecturaMadrugada,
+            lecturaReactivo: upd.fixedRange.lecturaReactivo,
+            numeroMetroActivo: svc?.numeroMetroActivo,
+            actorName: actor,
+          })
+        );
+      }
+    });
+
+    const fixedById = new Map(fixedRangeReadings.map((r) => [r.id, r]));
+    const readingsAfterFixed = [
+      ...electricidadReadings.filter((r) => !fixedById.has(r.id)),
+      ...fixedRangeReadings,
+    ];
+
+    // 2. Generar inmediatamente las lecturas diarias faltantes hasta hoy para servicios en defectuoso o sin_servicio
     const todayIso = new Date().toISOString().slice(0, 10);
     const affectedAutoServices = updatedServices.filter((s) => updateMap.has(s.id));
     const generatedAutoReadings = buildMissingAutoMaintainedReadings({
       services: affectedAutoServices,
-      existingReadings: electricidadReadings,
+      existingReadings: readingsAfterFixed,
       targetEndDate: todayIso,
       actorName: 'Sistema EAAAM (Automático)',
     });
 
-    if (generatedAutoReadings.length > 0) {
+    const allBatchReadings = [...fixedRangeReadings, ...generatedAutoReadings];
+    if (allBatchReadings.length > 0) {
       try {
-        await upsertAutolecturasBatchDb(generatedAutoReadings, 'Sistema EAAAM (Automático)');
+        await upsertAutolecturasBatchDb(allBatchReadings, actor);
         setElectricidadReadings((prev) => {
           const byId = new Map(prev.map((r) => [r.id, r]));
+          fixedRangeReadings.forEach((rec) => {
+            byId.set(rec.id, rec);
+          });
           generatedAutoReadings.forEach((rec) => {
             if (!byId.has(rec.id)) byId.set(rec.id, rec);
           });
           return Array.from(byId.values());
         });
       } catch (err) {
-        console.error('Error al generar lecturas automáticas tras configuración de metros:', err);
+        onNotify(
+          'Error al guardar lecturas automáticas en Firebase',
+          formatReadableFirebaseError(err, 'Se guardó el estado del metro, pero no las lecturas del rango.'),
+          'error'
+        );
+        return false;
       }
     }
 
@@ -751,19 +792,21 @@ export function ElectricidadView({
       actorName: actor,
       metadata: {
         updatedCount: updates.length,
+        fixedRangeReadingsCount: fixedRangeReadings.length,
         generatedAutoReadingsCount: generatedAutoReadings.length,
         updates,
       },
     });
 
+    const totalGenerated = allBatchReadings.length;
     const autoSuffix =
-      generatedAutoReadings.length > 0
-        ? ` Se generaron ${generatedAutoReadings.length} lectura${generatedAutoReadings.length === 1 ? '' : 's'} diaria${generatedAutoReadings.length === 1 ? '' : 's'} automática${generatedAutoReadings.length === 1 ? '' : 's'} hasta hoy.`
+      totalGenerated > 0
+        ? ` Se registraron ${totalGenerated} lectura${totalGenerated === 1 ? '' : 's'} diaria${totalGenerated === 1 ? '' : 's'} automática${totalGenerated === 1 ? '' : 's'}.`
         : '';
 
     onNotify(
       'Configuración de metros guardada',
-      `Se actualizó el estado de ${updates.length} servicio${updates.length === 1 ? '' : 's'} en Firebase Firestore.${autoSuffix}`,
+      `Se actualizó la configuración de ${updates.length} servicio${updates.length === 1 ? '' : 's'} en Firebase Firestore.${autoSuffix}`,
       'success'
     );
     return true;
@@ -2319,6 +2362,7 @@ export function ElectricidadView({
       <MetroConfigModal
         open={meterConfigOpen}
         services={services}
+        readings={electricidadReadings}
         onClose={() => setMeterConfigOpen(false)}
         onSave={handleSaveMetroConfig}
       />

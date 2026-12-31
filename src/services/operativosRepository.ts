@@ -340,7 +340,7 @@ export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
         ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
       };
     },
-    5000
+    15000
   );
 
   readings.sort((a, b) => {
@@ -1281,7 +1281,7 @@ export function subscribeElectricidadDb(
   onPlanesPatch: (patch: Partial<ElectricidadPlanesPersistedState>) => void
 ): Unsubscribe {
   const unsubAuto = onSnapshot(
-    query(collection(db, COL.autolecturas), limit(5000)),
+    query(collection(db, COL.autolecturas), limit(15000)),
     (snap) => {
       const list = snap.docs
         .map((d): AutolecturaRecord => {

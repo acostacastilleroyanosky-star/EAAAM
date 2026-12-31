@@ -909,4 +909,67 @@ export function buildMissingAutoMaintainedReadings(params: {
   return sortReadingsChronologically(generated);
 }
 
+/**
+ * Genera lecturas diarias idénticas para un rango [startDate..endDate]
+ * cuando un servicio está en 'defectuoso' o 'sin_servicio', reportando 0 kW.
+ */
+export function buildFixedRangeReadings(params: {
+  servicioId: string;
+  estadoMetro: 'defectuoso' | 'sin_servicio';
+  startDate: string;
+  endDate: string;
+  lecturaPico: number;
+  lecturaDia: number;
+  lecturaMadrugada: number;
+  lecturaReactivo: number;
+  numeroMetroActivo?: string;
+  actorName?: string;
+}): AutolecturaRecord[] {
+  const { servicioId, estadoMetro, startDate, endDate } = params;
+  if (!servicioId) return [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return [];
+  }
+  if (startDate > endDate) return [];
+
+  const pico = round2(Math.max(0, Number(params.lecturaPico) || 0));
+  const dia = round2(Math.max(0, Number(params.lecturaDia) || 0));
+  const mad = round2(Math.max(0, Number(params.lecturaMadrugada) || 0));
+  const react = round2(Math.max(0, Number(params.lecturaReactivo) || 0));
+  const actor = (params.actorName ?? '').trim() || 'Sistema EAAAM (Automático)';
+  const nowIso = new Date().toISOString();
+  const obs =
+    estadoMetro === 'defectuoso'
+      ? 'Lectura fija registrada (Metro defectuoso)'
+      : 'Lectura fija registrada (Sin servicio)';
+
+  const generated: AutolecturaRecord[] = [];
+  let cursor: string | null = startDate;
+  let safetySteps = 0;
+
+  while (cursor && cursor <= endDate && safetySteps < 750) {
+    generated.push({
+      id: `alec-${servicioId}-${cursor}`,
+      servicioId,
+      fecha: cursor,
+      createdAt: nowIso,
+      lecturaPico: pico,
+      lecturaDia: dia,
+      lecturaMadrugada: mad,
+      lecturaReactivo: react,
+      observaciones: obs,
+      autoGenerada: true,
+      estadoMetroOrigen: estadoMetro,
+      ...(params.numeroMetroActivo ? { numeroMetro: params.numeroMetroActivo } : {}),
+      createdBy: actor,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    });
+    cursor = addDaysToIsoDate(cursor, 1);
+    safetySteps += 1;
+  }
+
+  return generated;
+}
+
 
