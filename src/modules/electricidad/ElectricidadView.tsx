@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  Info,
   Plus,
   Printer,
   Settings,
@@ -296,6 +297,20 @@ export function ElectricidadView({
     { key: 'observaciones', label: 'Observaciones' },
     { key: 'auditSummary', label: 'Auditoría', sortable: false },
   ];
+
+  const serviceLatestReadingAlerts = useMemo(() => {
+    const latestByService = new Map<string, string>();
+    electricidadReadings.forEach((r) => {
+      const prev = latestByService.get(r.servicioId);
+      if (!prev || r.fecha > prev) {
+        latestByService.set(r.servicioId, r.fecha);
+      }
+    });
+    return services.map((service) => ({
+      service,
+      lastFecha: latestByService.get(service.id) ?? null,
+    }));
+  }, [services, electricidadReadings]);
 
   const autolecturaRows: ReadingTableRow[] = useMemo(() => {
     return electricidadReadings
@@ -1008,9 +1023,60 @@ export function ElectricidadView({
           2. AUTOLECTURAS (CRUD + BÚSQUEDA + FILTROS)
          ========================================================== */}
       {currentSub === 'autolecturas' && (
-        <DataTable<ReadingTableRow>
-          columns={autolecturaColumns}
-          rows={autolecturaRows}
+        <div className="space-y-4">
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-950">
+            <div className="flex items-center gap-2 font-semibold">
+              <Info className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
+              Alertas informativas ({serviceLatestReadingAlerts.length})
+            </div>
+            {serviceLatestReadingAlerts.length === 0 ? (
+              <p className="mt-1.5 text-[11px] text-blue-900/80">
+                No hay servicios eléctricos registrados en Generales.
+              </p>
+            ) : (
+              <ul className="mt-1.5 grid grid-cols-1 gap-x-6 gap-y-1 list-disc pl-5 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                {serviceLatestReadingAlerts.map(({ service, lastFecha }) => (
+                  <li key={service.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoServiceId(service.id);
+                        setAutoRuta('todos');
+                        if (lastFecha) {
+                          setAutoYear(lastFecha.slice(0, 4));
+                          setAutoMonth(lastFecha.slice(5, 7));
+                        } else {
+                          setAutoYear('all');
+                          setAutoMonth('all');
+                        }
+                      }}
+                      title="Filtrar autolecturas de este servicio"
+                      className="font-semibold text-left hover:underline"
+                    >
+                      {service.nombreServicio}
+                    </button>
+                    <span className="text-blue-900/75"> · </span>
+                    {lastFecha ? (
+                      <span>
+                        Última lectura:{' '}
+                        <span className="font-mono font-medium tabular-nums">
+                          {lastFecha}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="font-medium text-amber-800">
+                        Sin lecturas registradas
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <DataTable<ReadingTableRow>
+            columns={autolecturaColumns}
+            rows={autolecturaRows}
           rowKey={(r) => r.id}
           sortable
           pageSize={30}
@@ -1123,6 +1189,7 @@ export function ElectricidadView({
             return value ?? '—';
           }}
         />
+        </div>
       )}
 
       {/* ==========================================================
