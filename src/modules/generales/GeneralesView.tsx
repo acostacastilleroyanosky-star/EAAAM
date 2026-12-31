@@ -983,6 +983,9 @@ export function GeneralesView({
             numeroMetroActivo: payload.numeroMetroActivo as string,
             actividad: payload.actividad as string,
             observaciones: payload.observaciones as string,
+            metroRoto: !isCreate
+              ? Boolean((formState.record as ServicioElectricoRecord | null)?.metroRoto)
+              : false,
             ...prevAuditMeta,
           },
           isCreate,

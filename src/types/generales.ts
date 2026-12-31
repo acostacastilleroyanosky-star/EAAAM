@@ -190,10 +190,17 @@ export interface ServicioElectricoRecord {
   numeroMetroActivo: string;
   actividad?: string;
   observaciones: string;
+  metroRoto?: boolean;
   createdAt?: string;
   createdBy?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export function isMetroRoto(
+  service: Pick<ServicioElectricoRecord, 'metroRoto'> | null | undefined
+): boolean {
+  return Boolean(service?.metroRoto);
 }
 
 export interface ActividadRecord {

@@ -25,12 +25,16 @@ import {
   upsertAutolecturaDb,
   upsertAutolecturasBatchDb,
 } from '../../services/operativosRepository';
-import { compareServiciosElectricos } from '../../services/generalesRepository';
+import {
+  compareServiciosElectricos,
+  updateServiciosElectricosMetroStatusBatchDb,
+} from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import { recordAuditSafely } from '../../services/auditRepository';
 import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 import type { TableColumn } from '../../types/domain';
+import { isMetroRoto } from '../../types/generales';
 import type {
   AutolecturaRecord,
   ComputedAutolectura,
@@ -42,6 +46,7 @@ import { AutolecturaDetailModal } from './components/AutolecturaDetailModal';
 import { AutolecturaFormModal } from './components/AutolecturaFormModal';
 import { AutolecturasImportModal } from './components/AutolecturasImportModal';
 import { BitacoraElectricaView } from './components/BitacoraElectricaView';
+import { MetroConfigModal } from './components/MetroConfigModal';
 import { PlanesElectricosView } from './components/PlanesElectricosView';
 import { ElectricidadDashboardCharts } from './components/ElectricidadDashboardCharts';
 import { formatNumber } from '../../utils/numberFormat';
@@ -120,6 +125,7 @@ export function ElectricidadView({
 }: ElectricidadViewProps) {
   const {
     catalogs,
+    setCatalogs,
     electricidadReadings,
     setElectricidadReadings,
     electricidadPlanes,
@@ -190,6 +196,7 @@ export function ElectricidadView({
   const [detailReading, setDetailReading] = useState<ComputedAutolectura | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AutolecturaRecord | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [meterConfigOpen, setMeterConfigOpen] = useState(false);
 
   // ==========================================================
   // ESTADO SECCIÓN HISTORIAL Y COMPARACIÓN
@@ -244,11 +251,12 @@ export function ElectricidadView({
       return true;
     });
 
+    const activeMeterServices = filteredServices.filter((s) => !isMetroRoto(s));
     const servicesWithReadingsSet = new Set(periodReadings.map((r) => r.servicioId));
-    const pendingServices = filteredServices.filter((s) => !servicesWithReadingsSet.has(s.id));
+    const pendingServices = activeMeterServices.filter((s) => !servicesWithReadingsSet.has(s.id));
 
     return {
-      totalServices: filteredServices.length,
+      totalServices: activeMeterServices.length,
       pendingServices,
     };
   }, [services, electricidadReadings, dashServiceId, dashYear, dashMonth]);
@@ -298,6 +306,11 @@ export function ElectricidadView({
     { key: 'auditSummary', label: 'Auditoría', sortable: false },
   ];
 
+  const brokenMetersCount = useMemo(
+    () => services.filter((s) => isMetroRoto(s)).length,
+    [services]
+  );
+
   const serviceLatestReadingAlerts = useMemo(() => {
     const latestByService = new Map<string, string>();
     electricidadReadings.forEach((r) => {
@@ -306,10 +319,12 @@ export function ElectricidadView({
         latestByService.set(r.servicioId, r.fecha);
       }
     });
-    return services.map((service) => ({
-      service,
-      lastFecha: latestByService.get(service.id) ?? null,
-    }));
+    return services
+      .filter((service) => !isMetroRoto(service))
+      .map((service) => ({
+        service,
+        lastFecha: latestByService.get(service.id) ?? null,
+      }));
   }, [services, electricidadReadings]);
 
   const autolecturaRows: ReadingTableRow[] = useMemo(() => {
@@ -522,6 +537,66 @@ export function ElectricidadView({
     );
   };
 
+  const handleSaveMetroConfig = async (
+    updates: Array<{ id: string; metroRoto: boolean }>
+  ): Promise<boolean> => {
+    const actor = currentUserLabel?.trim() || 'Usuario EAAAM';
+    try {
+      await updateServiciosElectricosMetroStatusBatchDb(updates, actor);
+    } catch (err) {
+      onNotify(
+        'Error al actualizar metros en Firebase',
+        formatReadableFirebaseError(err, 'No se pudo guardar la configuración de metros.'),
+        'error'
+      );
+      return false;
+    }
+
+    const updateMap = new Map(updates.map((u) => [u.id, u.metroRoto]));
+    const nowIso = new Date().toISOString();
+    setCatalogs((prev) => ({
+      ...prev,
+      servicios_electricos: prev.servicios_electricos.map((s) =>
+        updateMap.has(s.id)
+          ? {
+              ...s,
+              metroRoto: Boolean(updateMap.get(s.id)),
+              updatedAt: nowIso,
+              updatedBy: actor,
+            }
+          : s
+      ),
+    }));
+
+    const changedNames = updates
+      .map((u) => {
+        const name = serviceById.get(u.id)?.nombreServicio ?? u.id;
+        return `${name}: ${u.metroRoto ? 'Metro roto' : 'Metro operativo'}`;
+      })
+      .slice(0, 5)
+      .join(', ');
+
+    recordAuditSafely({
+      action: 'EDITAR',
+      module: 'electricidad',
+      entity: 'Configuración de metros eléctricos',
+      recordId: updates[0]?.id ?? 'metro_config',
+      summary: `Actualizado estado de metro en ${updates.length} servicio(s) (${changedNames})`,
+      actorName: actor,
+      metadata: {
+        updatedCount: updates.length,
+        updates,
+      },
+    });
+
+    onNotify(
+      'Configuración de metros guardada',
+      `Se actualizó el estado de ${updates.length} servicio${updates.length === 1 ? '' : 's'} en Firebase Firestore.`,
+      'success'
+    );
+    return true;
+  };
+
 
   const handleSaveElectricidadPlan = async (params: {
     monthlyPlan: ElectricidadPlanMensualRecord;
@@ -677,7 +752,8 @@ export function ElectricidadView({
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
     const withReadingIds = new Set(periodReadings.map((r) => r.servicioId));
-    const missingInPeriod = filteredServices.filter((s) => !withReadingIds.has(s.id));
+    const expectedReadingServices = filteredServices.filter((s) => !isMetroRoto(s));
+    const missingInPeriod = expectedReadingServices.filter((s) => !withReadingIds.has(s.id));
 
     const serviceHistory = selectedRepServiceId
       ? computeServiceReadingChain(electricidadReadings, selectedRepServiceId)
@@ -706,6 +782,7 @@ export function ElectricidadView({
 
     return {
       filteredServices,
+      expectedReadingServices,
       periodReadings,
       missingInPeriod,
       serviceHistory,
@@ -1025,13 +1102,33 @@ export function ElectricidadView({
       {currentSub === 'autolecturas' && (
         <div className="space-y-4">
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-950">
-            <div className="flex items-center gap-2 font-semibold">
-              <Info className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
-              Alertas informativas ({serviceLatestReadingAlerts.length})
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <Info className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
+                <span>Alertas informativas ({serviceLatestReadingAlerts.length})</span>
+                {brokenMetersCount > 0 && (
+                  <span className="font-normal text-blue-900/75">
+                    · {brokenMetersCount} excluido{brokenMetersCount === 1 ? '' : 's'} por metro roto
+                  </span>
+                )}
+              </div>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setMeterConfigOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#0B5CAD] hover:bg-blue-50"
+                >
+                  <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                  Configurar metros
+                  {brokenMetersCount > 0 ? ` (${brokenMetersCount} rotos)` : ''}
+                </button>
+              )}
             </div>
             {serviceLatestReadingAlerts.length === 0 ? (
               <p className="mt-1.5 text-[11px] text-blue-900/80">
-                No hay servicios eléctricos registrados en Generales.
+                {services.length === 0
+                  ? 'No hay servicios eléctricos registrados en Generales.'
+                  : 'Todos los servicios eléctricos están configurados con metro roto.'}
               </p>
             ) : (
               <ul className="mt-1.5 grid grid-cols-1 gap-x-6 gap-y-1 list-disc pl-5 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
@@ -1862,7 +1959,7 @@ export function ElectricidadView({
                     <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
                       <td colSpan={9} className="px-4 py-2.5 text-right font-mono tabular-nums">
                         Servicios sin lectura detectados: {reportData.missingInPeriod.length} de{' '}
-                        {reportData.filteredServices.length}
+                        {reportData.expectedReadingServices.length}
                       </td>
                     </tr>
                   </tfoot>
@@ -1982,6 +2079,13 @@ export function ElectricidadView({
           onSelectSubmodule('autolecturas');
         }}
         onConfirmImport={handleImportReadingsBatch}
+      />
+
+      <MetroConfigModal
+        open={meterConfigOpen}
+        services={services}
+        onClose={() => setMeterConfigOpen(false)}
+        onSave={handleSaveMetroConfig}
       />
     </div>
   );

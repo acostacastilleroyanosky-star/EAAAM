@@ -194,6 +194,7 @@ export async function fetchAllGeneralesCatalogs(options?: {
       numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
       actividad: String(row.actividad ?? ''),
       observaciones: String(row.observaciones ?? ''),
+      metroRoto: Boolean(row.metroRoto),
       ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
       ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
       ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
@@ -558,6 +559,7 @@ export function subscribeGeneralesCatalogs(
             numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
             actividad: String(row.actividad ?? ''),
             observaciones: String(row.observaciones ?? ''),
+            metroRoto: Boolean(row.metroRoto),
             ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
             ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
             ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
@@ -937,6 +939,7 @@ export async function saveServicioElectricoDb(
     numeroMetroActivo: clampStr(record.numeroMetroActivo, 60),
     actividad: clampStr(record.actividad, 100),
     observaciones: clampStr(record.observaciones, 500),
+    metroRoto: Boolean(record.metroRoto),
     ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
@@ -950,6 +953,36 @@ export async function saveServicioElectricoDb(
       isCreate ? OperationType.CREATE : OperationType.UPDATE,
       `${COL.serviciosElectricos}/${id}`
     );
+  }
+}
+
+export async function updateServiciosElectricosMetroStatusBatchDb(
+  updates: Array<{ id: string; metroRoto: boolean }>,
+  actorName?: string
+): Promise<void> {
+  if (updates.length === 0) return;
+  const nowIso = new Date().toISOString();
+  const actor = clampStr(
+    actorName?.trim() || auth.currentUser?.displayName || auth.currentUser?.email || 'Usuario EAAAM',
+    150
+  );
+  try {
+    for (let i = 0; i < updates.length; i += 400) {
+      const chunk = updates.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach(({ id, metroRoto }) => {
+        const docId = sanitizeDocId(id);
+        batch.update(doc(db, COL.serviciosElectricos, docId), {
+          metroRoto: Boolean(metroRoto),
+          updatedAt: nowIso,
+          updatedBy: actor,
+        });
+      });
+      await batch.commit();
+    }
+    invalidateGeneralesCache();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, COL.serviciosElectricos);
   }
 }
 

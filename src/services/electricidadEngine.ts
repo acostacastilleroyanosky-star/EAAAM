@@ -9,7 +9,7 @@ import type {
   ElectricidadPlanReconciliation,
   ElectricidadPlanServicioRecord,
 } from '../types/electricidad';
-import type { ServicioElectricoRecord } from '../types/generales';
+import { isMetroRoto, type ServicioElectricoRecord } from '../types/generales';
 import { formatNumber } from '../utils/numberFormat';
 
 export function round2(value: number): number {
@@ -147,9 +147,12 @@ export function validateAutolectura(params: {
   const { candidate, services, existingReadings } = params;
   const errors: Record<string, string> = {};
 
-  const serviceExists = services.some((s) => s.id === candidate.servicioId);
-  if (!candidate.servicioId || !serviceExists) {
+  const selectedService = services.find((s) => s.id === candidate.servicioId);
+  if (!candidate.servicioId || !selectedService) {
     errors.servicioId = 'Selecciona un servicio eléctrico válido registrado en Generales.';
+  } else if (!candidate.id && isMetroRoto(selectedService)) {
+    errors.servicioId =
+      'Este servicio tiene el metro configurado como roto y no solicita nuevas lecturas.';
   }
 
   if (!candidate.fecha) {

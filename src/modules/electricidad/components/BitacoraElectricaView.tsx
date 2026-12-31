@@ -24,7 +24,7 @@ import type {
   BitacoraRow,
   ElectricidadPlanServicioRecord,
 } from '../../../types/electricidad';
-import type { ServicioElectricoRecord } from '../../../types/generales';
+import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface BitacoraElectricaViewProps {
@@ -533,7 +533,7 @@ export function BitacoraElectricaView({
               Imprimir
             </button>
 
-            {!readOnly && activeService && (
+            {!readOnly && activeService && !isMetroRoto(activeService) && (
               <button
                 type="button"
                 onClick={() => onOpenNewReading(activeService.id)}
@@ -542,6 +542,12 @@ export function BitacoraElectricaView({
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Nueva autolectura
               </button>
+            )}
+            {activeService && isMetroRoto(activeService) && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                Metro roto · Sin solicitud de lecturas
+              </span>
             )}
           </div>
         </div>

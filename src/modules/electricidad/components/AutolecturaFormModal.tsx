@@ -8,7 +8,7 @@ import {
   validateAutolectura,
 } from '../../../services/electricidadEngine';
 import type { AutolecturaRecord } from '../../../types/electricidad';
-import type { ServicioElectricoRecord } from '../../../types/generales';
+import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface AutolecturaFormModalProps {
@@ -50,6 +50,11 @@ export function AutolecturaFormModal({
     }
   }, [errors.previousComparison]);
 
+  const selectableServices = useMemo(
+    () => (mode === 'create' ? services.filter((s) => !isMetroRoto(s)) : services),
+    [mode, services]
+  );
+
   useEffect(() => {
     if (!open) return;
     setErrors({});
@@ -65,7 +70,11 @@ export function AutolecturaFormModal({
       return;
     }
 
-    const initServId = defaultServicioId || services[0]?.id || '';
+    const validDefault =
+      defaultServicioId && selectableServices.some((s) => s.id === defaultServicioId)
+        ? defaultServicioId
+        : undefined;
+    const initServId = validDefault || selectableServices[0]?.id || '';
     const nextInfo = getNextExpectedReadingDate(existingReadings, initServId);
     setServicioId(initServId);
     setFecha(nextInfo.nextDate ?? new Date().toISOString().slice(0, 10));
@@ -248,15 +257,21 @@ export function AutolecturaFormModal({
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
               >
                 <option value="">Selecciona un servicio eléctrico...</option>
-                {services.map((s) => (
+                {selectableServices.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.nombreServicio} · Folio {s.folio} ({s.municipio})
+                    {isMetroRoto(s) ? ' [Metro roto]' : ''}
                   </option>
                 ))}
               </select>
               {services.length === 0 && (
                 <p className="mt-1 text-[11px] text-amber-700">
                   No hay servicios eléctricos registrados en Generales todavía.
+                </p>
+              )}
+              {services.length > 0 && mode === 'create' && selectableServices.length === 0 && (
+                <p className="mt-1 text-[11px] text-amber-700">
+                  Todos los servicios eléctricos tienen el metro configurado como roto y no solicitan lecturas.
                 </p>
               )}
               {errors.servicioId && (
