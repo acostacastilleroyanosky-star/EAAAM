@@ -312,20 +312,34 @@ export async function deleteFincimexMovementDb(id: string): Promise<void> {
 export async function fetchElectricidadDb(): Promise<AutolecturaRecord[]> {
   const readings = await fetchList(
     COL.autolecturas,
-    (id, r): AutolecturaRecord => ({
-      id: String(r.id ?? id),
-      servicioId: String(r.servicioId ?? ''),
-      fecha: String(r.fecha ?? ''),
-      createdAt: String(r.createdAt ?? ''),
-      lecturaPico: Number(r.lecturaPico ?? 0),
-      lecturaDia: Number(r.lecturaDia ?? 0),
-      lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
-      lecturaReactivo: Number(r.lecturaReactivo ?? 0),
-      observaciones: String(r.observaciones ?? ''),
-      ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
-      ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
-      ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
-    }),
+    (id, r): AutolecturaRecord => {
+      const rawOrigin = String(r.estadoMetroOrigen ?? '');
+      const estadoMetroOrigen =
+        rawOrigin === 'operativo' ||
+        rawOrigin === 'defectuoso' ||
+        rawOrigin === 'no_metrado' ||
+        rawOrigin === 'sin_servicio'
+          ? rawOrigin
+          : undefined;
+      return {
+        id: String(r.id ?? id),
+        servicioId: String(r.servicioId ?? ''),
+        fecha: String(r.fecha ?? ''),
+        createdAt: String(r.createdAt ?? ''),
+        lecturaPico: Number(r.lecturaPico ?? 0),
+        lecturaDia: Number(r.lecturaDia ?? 0),
+        lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
+        lecturaReactivo: Number(r.lecturaReactivo ?? 0),
+        observaciones: String(r.observaciones ?? ''),
+        ...(r.autoGenerada === true ? { autoGenerada: true } : {}),
+        ...(estadoMetroOrigen ? { estadoMetroOrigen } : {}),
+        ...(r.cambioMetro === true ? { cambioMetro: true } : {}),
+        ...(r.numeroMetro ? { numeroMetro: String(r.numeroMetro) } : {}),
+        ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+        ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+        ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
+      };
+    },
     5000
   );
 
@@ -344,6 +358,7 @@ function buildAutolecturaDoc(
   const nowIso = new Date().toISOString();
   const actor = resolveOpActorName(actorName);
   const cleanCreatedBy = record.createdBy?.trim() ? clampStr(record.createdBy, 150) : '';
+  const cleanNumeroMetro = record.numeroMetro?.trim() ? clampStr(record.numeroMetro, 60) : '';
   return {
     id: sanitizeDocId(record.id),
     servicioId: sanitizeDocId(record.servicioId),
@@ -354,6 +369,10 @@ function buildAutolecturaDoc(
     lecturaMadrugada: nonNegativeNum(record.lecturaMadrugada),
     lecturaReactivo: nonNegativeNum(record.lecturaReactivo),
     observaciones: clampStr(record.observaciones, 500),
+    ...(record.autoGenerada ? { autoGenerada: true } : {}),
+    ...(record.estadoMetroOrigen ? { estadoMetroOrigen: record.estadoMetroOrigen } : {}),
+    ...(record.cambioMetro ? { cambioMetro: true } : {}),
+    ...(cleanNumeroMetro ? { numeroMetro: cleanNumeroMetro } : {}),
     ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
     updatedAt: clampStr(record.updatedAt?.trim() || nowIso, 64),
     updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
@@ -1267,6 +1286,14 @@ export function subscribeElectricidadDb(
       const list = snap.docs
         .map((d): AutolecturaRecord => {
           const r = d.data();
+          const rawOrigin = String(r.estadoMetroOrigen ?? '');
+          const estadoMetroOrigen =
+            rawOrigin === 'operativo' ||
+            rawOrigin === 'defectuoso' ||
+            rawOrigin === 'no_metrado' ||
+            rawOrigin === 'sin_servicio'
+              ? rawOrigin
+              : undefined;
           return {
             id: String(r.id ?? d.id),
             servicioId: String(r.servicioId ?? ''),
@@ -1277,6 +1304,10 @@ export function subscribeElectricidadDb(
             lecturaMadrugada: Number(r.lecturaMadrugada ?? 0),
             lecturaReactivo: Number(r.lecturaReactivo ?? 0),
             observaciones: String(r.observaciones ?? ''),
+            ...(r.autoGenerada === true ? { autoGenerada: true } : {}),
+            ...(estadoMetroOrigen ? { estadoMetroOrigen } : {}),
+            ...(r.cambioMetro === true ? { cambioMetro: true } : {}),
+            ...(r.numeroMetro ? { numeroMetro: String(r.numeroMetro) } : {}),
             ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
             ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
             ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),

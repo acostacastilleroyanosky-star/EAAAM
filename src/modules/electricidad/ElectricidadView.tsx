@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   CheckCircle2,
@@ -14,6 +14,7 @@ import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
 import {
+  buildMissingAutoMaintainedReadings,
   compareTwoReadings,
   computeAllReadingsWithVariations,
   computeServiceReadingChain,
@@ -34,7 +35,11 @@ import { recordAuditSafely } from '../../services/auditRepository';
 import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 import type { TableColumn } from '../../types/domain';
-import { isMetroRoto } from '../../types/generales';
+import {
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
+  requiresManualAutolectura,
+} from '../../types/generales';
 import type {
   AutolecturaRecord,
   ComputedAutolectura,
@@ -43,10 +48,10 @@ import type {
 } from '../../types/electricidad';
 import type { SubmoduleId } from '../../types/navigation';
 import { AutolecturaDetailModal } from './components/AutolecturaDetailModal';
-import { AutolecturaFormModal } from './components/AutolecturaFormModal';
+import { AutolecturaFormModal, type AutolecturaSaveMeta } from './components/AutolecturaFormModal';
 import { AutolecturasImportModal } from './components/AutolecturasImportModal';
 import { BitacoraElectricaView } from './components/BitacoraElectricaView';
-import { MetroConfigModal } from './components/MetroConfigModal';
+import { MetroConfigModal, type MetroConfigUpdateItem } from './components/MetroConfigModal';
 import { PlanesElectricosView } from './components/PlanesElectricosView';
 import { ElectricidadDashboardCharts } from './components/ElectricidadDashboardCharts';
 import { formatNumber } from '../../utils/numberFormat';
@@ -232,6 +237,50 @@ export function ElectricidadView({
     ? repServiceId
     : (services[0]?.id ?? '');
 
+  const autoMaintainedSyncKeyRef = useRef<string>('');
+  const autoMaintainedSyncBusyRef = useRef(false);
+
+  // Sincronización automática diaria para servicios 'defectuoso' y 'sin_servicio'
+  useEffect(() => {
+    if (readOnly || services.length === 0) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const missing = buildMissingAutoMaintainedReadings({
+      services,
+      existingReadings: electricidadReadings,
+      targetEndDate: todayIso,
+      actorName: 'Sistema EAAAM (Automático)',
+    });
+    if (missing.length === 0) return;
+
+    const syncKey = missing.map((m) => m.id).join('|');
+    if (autoMaintainedSyncBusyRef.current || autoMaintainedSyncKeyRef.current === syncKey) {
+      return;
+    }
+
+    autoMaintainedSyncKeyRef.current = syncKey;
+    autoMaintainedSyncBusyRef.current = true;
+
+    void upsertAutolecturasBatchDb(missing, 'Sistema EAAAM (Automático)')
+      .then(() => {
+        setElectricidadReadings((prev) => {
+          const byId = new Map(prev.map((r) => [r.id, r]));
+          missing.forEach((rec) => {
+            if (!byId.has(rec.id)) {
+              byId.set(rec.id, rec);
+            }
+          });
+          return Array.from(byId.values());
+        });
+      })
+      .catch((err) => {
+        console.error('Error generando lecturas automáticas diarias:', err);
+        autoMaintainedSyncKeyRef.current = '';
+      })
+      .finally(() => {
+        autoMaintainedSyncBusyRef.current = false;
+      });
+  }, [readOnly, services, electricidadReadings, setElectricidadReadings]);
+
   // ==========================================================
   // CÁLCULOS DASHBOARD ELÉCTRICO
   // ==========================================================
@@ -251,7 +300,7 @@ export function ElectricidadView({
       return true;
     });
 
-    const activeMeterServices = filteredServices.filter((s) => !isMetroRoto(s));
+    const activeMeterServices = filteredServices.filter((s) => requiresManualAutolectura(s));
     const servicesWithReadingsSet = new Set(periodReadings.map((r) => r.servicioId));
     const pendingServices = activeMeterServices.filter((s) => !servicesWithReadingsSet.has(s.id));
 
@@ -306,10 +355,23 @@ export function ElectricidadView({
     { key: 'auditSummary', label: 'Auditoría', sortable: false },
   ];
 
-  const brokenMetersCount = useMemo(
-    () => services.filter((s) => isMetroRoto(s)).length,
-    [services]
-  );
+  const meterStatusSummary = useMemo(() => {
+    let defectuoso = 0;
+    let sinServicio = 0;
+    let noMetrado = 0;
+    services.forEach((s) => {
+      const estado = getServicioEstadoMetro(s);
+      if (estado === 'defectuoso') defectuoso += 1;
+      else if (estado === 'sin_servicio') sinServicio += 1;
+      else if (estado === 'no_metrado') noMetrado += 1;
+    });
+    return {
+      defectuoso,
+      sinServicio,
+      noMetrado,
+      nonOperative: defectuoso + sinServicio + noMetrado,
+    };
+  }, [services]);
 
   const serviceLatestReadingAlerts = useMemo(() => {
     const latestByService = new Map<string, string>();
@@ -320,7 +382,7 @@ export function ElectricidadView({
       }
     });
     return services
-      .filter((service) => !isMetroRoto(service))
+      .filter((service) => requiresManualAutolectura(service))
       .map((service) => ({
         service,
         lastFecha: latestByService.get(service.id) ?? null,
@@ -355,6 +417,10 @@ export function ElectricidadView({
           lecturaMadrugada: r.lecturaMadrugada,
           lecturaReactivo: r.lecturaReactivo,
           observaciones: r.observaciones || '—',
+          autoGenerada: r.autoGenerada ? 'si' : '',
+          estadoMetroOrigen: r.estadoMetroOrigen ?? '',
+          cambioMetro: r.cambioMetro ? 'si' : '',
+          numeroMetro: r.numeroMetro ?? '',
           auditSummary: formatCompactAuditLabel(r),
           auditTooltip: formatAuditTooltip(r),
         };
@@ -381,7 +447,7 @@ export function ElectricidadView({
     setAutoMonth(currentMonthStr);
   };
 
-  const handleSaveReading = async (record: AutolecturaRecord) => {
+  const handleSaveReading = async (record: AutolecturaRecord, meta?: AutolecturaSaveMeta) => {
     const isEdit = formState.mode === 'edit';
     const nowIso = new Date().toISOString();
     const actor = currentUserLabel?.trim() || 'Usuario EAAAM';
@@ -402,13 +468,52 @@ export function ElectricidadView({
       );
       return;
     }
-    const svcName = serviceById.get(stampedRecord.servicioId)?.nombreServicio ?? stampedRecord.servicioId;
+
+    const targetSvc = serviceById.get(stampedRecord.servicioId);
+    if (targetSvc && (meta?.clearAjustePendiente || meta?.updateNumeroMetro !== undefined)) {
+      const estadoActual = getServicioEstadoMetro(targetSvc);
+      try {
+        await updateServiciosElectricosMetroStatusBatchDb(
+          [
+            {
+              id: targetSvc.id,
+              estadoMetro: estadoActual,
+              ...(meta?.clearAjustePendiente ? { permitirAjusteManualPendiente: false } : {}),
+              ...(meta?.updateNumeroMetro !== undefined
+                ? { numeroMetroActivo: meta.updateNumeroMetro }
+                : {}),
+            },
+          ],
+          actor
+        );
+        setCatalogs((prev) => ({
+          ...prev,
+          servicios_electricos: prev.servicios_electricos.map((s) =>
+            s.id === targetSvc.id
+              ? {
+                  ...s,
+                  ...(meta?.clearAjustePendiente ? { permitirAjusteManualPendiente: false } : {}),
+                  ...(meta?.updateNumeroMetro !== undefined
+                    ? { numeroMetroActivo: meta.updateNumeroMetro }
+                    : {}),
+                  updatedAt: nowIso,
+                  updatedBy: actor,
+                }
+              : s
+          ),
+        }));
+      } catch (err) {
+        console.error('No se pudo actualizar estado/metro del servicio tras la lectura:', err);
+      }
+    }
+
+    const svcName = targetSvc?.nombreServicio ?? stampedRecord.servicioId;
     recordAuditSafely({
       action: isEdit ? 'EDITAR' : 'CREAR',
       module: 'electricidad',
       entity: 'Autolectura eléctrica',
       recordId: stampedRecord.id,
-      summary: `${svcName} · ${stampedRecord.fecha} (Pico ${stampedRecord.lecturaPico} / Día ${stampedRecord.lecturaDia})`,
+      summary: `${svcName} · ${stampedRecord.fecha}${stampedRecord.cambioMetro ? ' [Cambio de metro]' : ''} (Pico ${stampedRecord.lecturaPico} / Día ${stampedRecord.lecturaDia})`,
       actorName: actor,
       metadata: {
         fecha: stampedRecord.fecha,
@@ -417,6 +522,8 @@ export function ElectricidadView({
         dia: stampedRecord.lecturaDia,
         madrugada: stampedRecord.lecturaMadrugada,
         reactivo: stampedRecord.lecturaReactivo,
+        cambioMetro: Boolean(stampedRecord.cambioMetro),
+        ...(stampedRecord.numeroMetro ? { numeroMetro: stampedRecord.numeroMetro } : {}),
       },
     });
     setElectricidadReadings((prev) =>
@@ -425,7 +532,9 @@ export function ElectricidadView({
     setFormState({ open: false, mode: 'create', record: null });
     onNotify(
       isEdit ? 'Autolectura actualizada' : 'Autolectura registrada',
-      `Lectura del ${stampedRecord.fecha} guardada en Firebase Firestore.`,
+      stampedRecord.cambioMetro
+        ? `Lectura inicial del nuevo metro (${stampedRecord.fecha}) guardada en Firebase Firestore.`
+        : `Lectura del ${stampedRecord.fecha} guardada en Firebase Firestore.`,
       'success'
     );
   };
@@ -538,11 +647,21 @@ export function ElectricidadView({
   };
 
   const handleSaveMetroConfig = async (
-    updates: Array<{ id: string; metroRoto: boolean }>
+    updates: MetroConfigUpdateItem[]
   ): Promise<boolean> => {
     const actor = currentUserLabel?.trim() || 'Usuario EAAAM';
     try {
-      await updateServiciosElectricosMetroStatusBatchDb(updates, actor);
+      await updateServiciosElectricosMetroStatusBatchDb(
+        updates.map((u) => ({
+          id: u.id,
+          estadoMetro: u.estadoMetro,
+          permitirAjusteManualPendiente: u.permitirAjusteManualPendiente,
+          ...(u.numeroMetroActivo !== undefined
+            ? { numeroMetroActivo: u.numeroMetroActivo }
+            : {}),
+        })),
+        actor
+      );
     } catch (err) {
       onNotify(
         'Error al actualizar metros en Firebase',
@@ -552,26 +671,73 @@ export function ElectricidadView({
       return false;
     }
 
-    const updateMap = new Map(updates.map((u) => [u.id, u.metroRoto]));
+    const updateMap = new Map(updates.map((u) => [u.id, u]));
     const nowIso = new Date().toISOString();
+    const updatedServices = services.map((s) => {
+      const upd = updateMap.get(s.id);
+      if (!upd) return s;
+      return {
+        ...s,
+        estadoMetro: upd.estadoMetro,
+        metroRoto: upd.estadoMetro === 'defectuoso',
+        permitirAjusteManualPendiente: upd.permitirAjusteManualPendiente,
+        ...(upd.numeroMetroActivo !== undefined
+          ? { numeroMetroActivo: upd.numeroMetroActivo }
+          : {}),
+        updatedAt: nowIso,
+        updatedBy: actor,
+      };
+    });
+
     setCatalogs((prev) => ({
       ...prev,
-      servicios_electricos: prev.servicios_electricos.map((s) =>
-        updateMap.has(s.id)
-          ? {
-              ...s,
-              metroRoto: Boolean(updateMap.get(s.id)),
-              updatedAt: nowIso,
-              updatedBy: actor,
-            }
-          : s
-      ),
+      servicios_electricos: prev.servicios_electricos.map((s) => {
+        const upd = updateMap.get(s.id);
+        if (!upd) return s;
+        return {
+          ...s,
+          estadoMetro: upd.estadoMetro,
+          metroRoto: upd.estadoMetro === 'defectuoso',
+          permitirAjusteManualPendiente: upd.permitirAjusteManualPendiente,
+          ...(upd.numeroMetroActivo !== undefined
+            ? { numeroMetroActivo: upd.numeroMetroActivo }
+            : {}),
+          updatedAt: nowIso,
+          updatedBy: actor,
+        };
+      }),
     }));
+
+    // Generar inmediatamente las lecturas diarias faltantes hasta hoy para los servicios recién pasados a defectuoso o sin_servicio
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const affectedAutoServices = updatedServices.filter((s) => updateMap.has(s.id));
+    const generatedAutoReadings = buildMissingAutoMaintainedReadings({
+      services: affectedAutoServices,
+      existingReadings: electricidadReadings,
+      targetEndDate: todayIso,
+      actorName: 'Sistema EAAAM (Automático)',
+    });
+
+    if (generatedAutoReadings.length > 0) {
+      try {
+        await upsertAutolecturasBatchDb(generatedAutoReadings, 'Sistema EAAAM (Automático)');
+        setElectricidadReadings((prev) => {
+          const byId = new Map(prev.map((r) => [r.id, r]));
+          generatedAutoReadings.forEach((rec) => {
+            if (!byId.has(rec.id)) byId.set(rec.id, rec);
+          });
+          return Array.from(byId.values());
+        });
+      } catch (err) {
+        console.error('Error al generar lecturas automáticas tras configuración de metros:', err);
+      }
+    }
 
     const changedNames = updates
       .map((u) => {
         const name = serviceById.get(u.id)?.nombreServicio ?? u.id;
-        return `${name}: ${u.metroRoto ? 'Metro roto' : 'Metro operativo'}`;
+        const label = getServicioEstadoMetroLabel(u.estadoMetro);
+        return u.replacedMeter ? `${name}: ${label} (Metro nuevo)` : `${name}: ${label}`;
       })
       .slice(0, 5)
       .join(', ');
@@ -585,13 +751,19 @@ export function ElectricidadView({
       actorName: actor,
       metadata: {
         updatedCount: updates.length,
+        generatedAutoReadingsCount: generatedAutoReadings.length,
         updates,
       },
     });
 
+    const autoSuffix =
+      generatedAutoReadings.length > 0
+        ? ` Se generaron ${generatedAutoReadings.length} lectura${generatedAutoReadings.length === 1 ? '' : 's'} diaria${generatedAutoReadings.length === 1 ? '' : 's'} automática${generatedAutoReadings.length === 1 ? '' : 's'} hasta hoy.`
+        : '';
+
     onNotify(
       'Configuración de metros guardada',
-      `Se actualizó el estado de ${updates.length} servicio${updates.length === 1 ? '' : 's'} en Firebase Firestore.`,
+      `Se actualizó el estado de ${updates.length} servicio${updates.length === 1 ? '' : 's'} en Firebase Firestore.${autoSuffix}`,
       'success'
     );
     return true;
@@ -752,7 +924,7 @@ export function ElectricidadView({
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
     const withReadingIds = new Set(periodReadings.map((r) => r.servicioId));
-    const expectedReadingServices = filteredServices.filter((s) => !isMetroRoto(s));
+    const expectedReadingServices = filteredServices.filter((s) => requiresManualAutolectura(s));
     const missingInPeriod = expectedReadingServices.filter((s) => !withReadingIds.has(s.id));
 
     const serviceHistory = selectedRepServiceId
@@ -1047,7 +1219,9 @@ export function ElectricidadView({
 
             {dashboardStats.totalServices === 0 ? (
               <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
-                No hay servicios eléctricos registrados en Generales todavía.
+                {services.length === 0
+                  ? 'No hay servicios eléctricos registrados en Generales todavía.'
+                  : 'No hay servicios con metro operativo pendientes de lectura manual.'}
               </p>
             ) : dashboardStats.pendingServices.length === 0 ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-900">
@@ -1103,12 +1277,25 @@ export function ElectricidadView({
         <div className="space-y-4">
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-semibold">
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
                 <Info className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
                 <span>Alertas informativas ({serviceLatestReadingAlerts.length})</span>
-                {brokenMetersCount > 0 && (
+                {meterStatusSummary.nonOperative > 0 && (
                   <span className="font-normal text-blue-900/75">
-                    · {brokenMetersCount} excluido{brokenMetersCount === 1 ? '' : 's'} por metro roto
+                    ·{' '}
+                    {[
+                      meterStatusSummary.defectuoso > 0
+                        ? `${meterStatusSummary.defectuoso} defectuoso${meterStatusSummary.defectuoso === 1 ? '' : 's'} (auto)`
+                        : '',
+                      meterStatusSummary.sinServicio > 0
+                        ? `${meterStatusSummary.sinServicio} sin servicio (auto)`
+                        : '',
+                      meterStatusSummary.noMetrado > 0
+                        ? `${meterStatusSummary.noMetrado} no metrado${meterStatusSummary.noMetrado === 1 ? '' : 's'}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 )}
               </div>
@@ -1120,7 +1307,9 @@ export function ElectricidadView({
                 >
                   <Settings className="h-3.5 w-3.5" aria-hidden="true" />
                   Configurar metros
-                  {brokenMetersCount > 0 ? ` (${brokenMetersCount} rotos)` : ''}
+                  {meterStatusSummary.nonOperative > 0
+                    ? ` (${meterStatusSummary.nonOperative})`
+                    : ''}
                 </button>
               )}
             </div>
@@ -1128,7 +1317,7 @@ export function ElectricidadView({
               <p className="mt-1.5 text-[11px] text-blue-900/80">
                 {services.length === 0
                   ? 'No hay servicios eléctricos registrados en Generales.'
-                  : 'Todos los servicios eléctricos están configurados con metro roto.'}
+                  : 'Ningún servicio requiere autolectura diaria manual en este momento.'}
               </p>
             ) : (
               <ul className="mt-1.5 grid grid-cols-1 gap-x-6 gap-y-1 list-disc pl-5 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
@@ -1267,10 +1456,34 @@ export function ElectricidadView({
             }
             if (colKey === 'observaciones') {
               const str = String(value ?? '—');
+              const isAuto = row.autoGenerada === 'si';
+              const isCambio = row.cambioMetro === 'si';
               return (
-                <span className="block max-w-[220px] truncate" title={str}>
-                  {str}
-                </span>
+                <div className="flex items-center gap-1.5 max-w-[260px]">
+                  {isAuto && (
+                    <span
+                      title="Generada automáticamente manteniendo la última lectura"
+                      className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
+                    >
+                      Auto
+                    </span>
+                  )}
+                  {isCambio && (
+                    <span
+                      title={
+                        row.numeroMetro
+                          ? `Reemplazo con metro nuevo: ${String(row.numeroMetro)}`
+                          : 'Inicio de serie con metro nuevo'
+                      }
+                      className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900"
+                    >
+                      Metro nuevo
+                    </span>
+                  )}
+                  <span className="truncate" title={str}>
+                    {str}
+                  </span>
+                </div>
               );
             }
             if (colKey === 'auditSummary') {
@@ -1513,7 +1726,9 @@ export function ElectricidadView({
                             <span className="text-slate-900">{formatNumber(row.lecturaPico)}</span>
                             {row.variation.hasPrevious && (
                               <span className="block text-[10px] text-slate-500">
-                                {formatDeltaBadge(row.variation.deltaPico)}
+                                {row.variation.isMeterReplacement
+                                  ? 'Metro nuevo'
+                                  : formatDeltaBadge(row.variation.deltaPico)}
                               </span>
                             )}
                           </td>
@@ -1521,7 +1736,9 @@ export function ElectricidadView({
                             <span className="text-slate-900">{formatNumber(row.lecturaDia)}</span>
                             {row.variation.hasPrevious && (
                               <span className="block text-[10px] text-slate-500">
-                                {formatDeltaBadge(row.variation.deltaDia)}
+                                {row.variation.isMeterReplacement
+                                  ? 'Metro nuevo'
+                                  : formatDeltaBadge(row.variation.deltaDia)}
                               </span>
                             )}
                           </td>
@@ -1529,7 +1746,9 @@ export function ElectricidadView({
                             <span className="text-slate-900">{formatNumber(row.lecturaMadrugada)}</span>
                             {row.variation.hasPrevious && (
                               <span className="block text-[10px] text-slate-500">
-                                {formatDeltaBadge(row.variation.deltaMadrugada)}
+                                {row.variation.isMeterReplacement
+                                  ? 'Metro nuevo'
+                                  : formatDeltaBadge(row.variation.deltaMadrugada)}
                               </span>
                             )}
                           </td>
@@ -1537,12 +1756,26 @@ export function ElectricidadView({
                             <span className="text-slate-900">{formatNumber(row.lecturaReactivo)}</span>
                             {row.variation.hasPrevious && (
                               <span className="block text-[10px] text-slate-500">
-                                {formatDeltaBadge(row.variation.deltaReactivo)}
+                                {row.variation.isMeterReplacement
+                                  ? 'Metro nuevo'
+                                  : formatDeltaBadge(row.variation.deltaReactivo)}
                               </span>
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-slate-600">
-                            {row.observaciones || '—'}
+                            <div className="flex items-center gap-1.5">
+                              {row.autoGenerada && (
+                                <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                  Auto
+                                </span>
+                              )}
+                              {row.cambioMetro && (
+                                <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
+                                  Metro nuevo
+                                </span>
+                              )}
+                              <span>{row.observaciones || '—'}</span>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1824,9 +2057,11 @@ export function ElectricidadView({
                             {formatNumber(r.lecturaReactivo)}
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-emerald-700">
-                            {r.variation.deltaActivaTotal !== null
-                              ? `+${formatNumber(r.variation.deltaActivaTotal)}`
-                              : '—'}
+                            {r.variation.isMeterReplacement
+                              ? 'Nuevo metro'
+                              : r.variation.deltaActivaTotal !== null
+                                ? `+${formatNumber(r.variation.deltaActivaTotal)}`
+                                : '—'}
                           </td>
                           <td className="px-4 py-2.5 text-slate-600">{r.observaciones || '—'}</td>
                         </tr>

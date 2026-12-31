@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
-import { isCajaChoferId, isChoferDeBaja, isMetroRoto } from '../../types/generales';
+import { isCajaChoferId, isChoferDeBaja, requiresManualAutolectura } from '../../types/generales';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
 import { formatMoney, formatNumber } from '../../utils/numberFormat';
 import { DashboardCombustiblePanel } from './components/DashboardCombustiblePanel';
@@ -72,7 +72,9 @@ export function DashboardView({ allowedModuleIds, onNavigate }: DashboardViewPro
   const canOpenElectricidad = hasModuleAccess('electricidad');
 
   const electricityStats = useMemo(() => {
-    const activeMeterServices = catalogs.servicios_electricos.filter((s) => !isMetroRoto(s));
+    const activeMeterServices = catalogs.servicios_electricos.filter((s) =>
+      requiresManualAutolectura(s)
+    );
     const serviceIds = new Set(activeMeterServices.map((s) => s.id));
     const withReadings = new Set<string>();
     electricidadReadings.forEach((r) => {

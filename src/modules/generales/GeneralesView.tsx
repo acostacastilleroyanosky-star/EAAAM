@@ -52,6 +52,9 @@ import {
   CHOFER_CAJA_ID,
   CHOFER_CAJA_LABEL,
   formatChoferLabel,
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
+  isAutoMaintainedEstadoMetro,
   isCajaChoferId,
   isChoferDeBaja,
   type ActividadEstado,
@@ -65,6 +68,7 @@ import {
   type CuentaFincimexRecord,
   type GeneralesCatalogState,
   type GeneralesSectionId,
+  type ServicioElectricoEstadoMetro,
   type ServicioElectricoRecord,
   type TarifaElectrica,
   type TarjetaCombustibleRecord,
@@ -485,6 +489,7 @@ export function GeneralesView({
           sortType: 'number',
         },
         { key: 'numeroMetroActivo', label: 'No. Metro Activo', mono: true, sortable: true },
+        { key: 'estadoMetroLabel', label: 'Estado metro', sortable: true },
         { key: 'actividad', label: 'Actividad', sortable: true },
         { key: 'auditSummary', label: 'Auditoría', sortable: false },
       ];
@@ -503,6 +508,7 @@ export function GeneralesView({
           tarifa: s.tarifa,
           demandaContratada: s.demandaContratada,
           numeroMetroActivo: s.numeroMetroActivo,
+          estadoMetroLabel: getServicioEstadoMetroLabel(getServicioEstadoMetro(s)),
           actividad: s.actividad ?? '',
           auditSummary: formatCompactAuditLabel(s),
           auditTooltip: formatAuditTooltip(s),
@@ -969,6 +975,19 @@ export function GeneralesView({
           }
         }
       } else if (currentTab === 'servicios_electricos') {
+        const prevRecord = !isCreate
+          ? (formState.record as ServicioElectricoRecord | null)
+          : null;
+        const prevEstado = prevRecord ? getServicioEstadoMetro(prevRecord) : 'operativo';
+        const nextEstado =
+          (payload.estadoMetro as ServicioElectricoEstadoMetro | undefined) ?? prevEstado;
+        const permitirAjusteManualPendiente =
+          nextEstado === 'operativo'
+            ? isAutoMaintainedEstadoMetro(prevEstado)
+              ? true
+              : Boolean(prevRecord?.permitirAjusteManualPendiente)
+            : false;
+
         const saved = await saveServicioElectricoDb(
           {
             id: isCreate ? undefined : editingId,
@@ -983,9 +1002,9 @@ export function GeneralesView({
             numeroMetroActivo: payload.numeroMetroActivo as string,
             actividad: payload.actividad as string,
             observaciones: payload.observaciones as string,
-            metroRoto: !isCreate
-              ? Boolean((formState.record as ServicioElectricoRecord | null)?.metroRoto)
-              : false,
+            estadoMetro: nextEstado,
+            metroRoto: nextEstado === 'defectuoso',
+            permitirAjusteManualPendiente,
             ...prevAuditMeta,
           },
           isCreate,

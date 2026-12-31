@@ -6,6 +6,8 @@ import {
   CHOFER_CAJA_LABEL,
   DEFAULT_VEHICLE_TYPES,
   SERVICIO_ELECTRICO_ACTIVIDADES,
+  SERVICIO_ELECTRICO_ESTADOS_METRO,
+  getServicioEstadoMetro,
   isChoferDeBaja,
   type ActividadEstado,
   type ActividadRecord,
@@ -18,6 +20,7 @@ import {
   type CuentaFincimexRecord,
   type GeneralesCatalogState,
   type GeneralesSectionId,
+  type ServicioElectricoEstadoMetro,
   type ServicioElectricoRecord,
   type TarifaElectrica,
   type TarjetaCombustibleRecord,
@@ -250,6 +253,7 @@ export function CatalogFormModal({
             tarifa: r.tarifa,
             demandaContratada: String(r.demandaContratada),
             numeroMetroActivo: r.numeroMetroActivo,
+            estadoMetro: getServicioEstadoMetro(r),
             actividad: r.actividad ?? '',
             observaciones: r.observaciones,
           });
@@ -350,6 +354,7 @@ export function CatalogFormModal({
           tarifa: 'M1A' satisfies TarifaElectrica,
           demandaContratada: '0',
           numeroMetroActivo: '',
+          estadoMetro: 'operativo' satisfies ServicioElectricoEstadoMetro,
           actividad: '',
           observaciones: '',
         });
@@ -608,6 +613,7 @@ export function CatalogFormModal({
         tarifa: form.tarifa as TarifaElectrica,
         demandaContratada: Number(demanda.toFixed(2)),
         numeroMetroActivo: metro,
+        estadoMetro: (form.estadoMetro as ServicioElectricoEstadoMetro) || 'operativo',
         actividad: (form.actividad ?? '').trim(),
         observaciones: (form.observaciones ?? '').trim(),
       };
@@ -1558,7 +1564,6 @@ export function CatalogFormModal({
                 label="Demanda contratada (kW)"
                 required
                 error={errors.demandaContratada}
-                fullWidth
               >
                 <input
                   id="elec-demanda"
@@ -1570,6 +1575,21 @@ export function CatalogFormModal({
                   placeholder="Ej. 240.00"
                   className={`${inputClass(!!errors.demandaContratada)} font-mono`}
                 />
+              </FieldWrapper>
+
+              <FieldWrapper htmlFor="elec-estado-metro" label="Estado del metro" required>
+                <select
+                  id="elec-estado-metro"
+                  value={form.estadoMetro ?? 'operativo'}
+                  onChange={(e) => setField('estadoMetro', e.target.value)}
+                  className={inputClass(false)}
+                >
+                  {SERVICIO_ELECTRICO_ESTADOS_METRO.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </FieldWrapper>
 
               <FieldWrapper htmlFor="elec-actividad" label="Actividad" fullWidth>

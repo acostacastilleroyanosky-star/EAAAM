@@ -2,6 +2,8 @@ import { History, Link2, Pencil } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   formatChoferLabel,
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
   isCajaChoferId,
   isChoferDeBaja,
   type ActividadRecord,
@@ -455,6 +457,10 @@ export function CatalogDetailModal({
                   mono
                 />
                 <DetailItem label="Número de metro activo" value={r.numeroMetroActivo} mono />
+                <DetailItem
+                  label="Estado del metro"
+                  value={getServicioEstadoMetroLabel(getServicioEstadoMetro(r))}
+                />
                 <DetailItem label="Actividad" value={r.actividad ?? ''} fullWidth />
                 <DetailItem label="Observaciones" value={r.observaciones} fullWidth />
               </dl>

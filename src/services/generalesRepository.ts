@@ -181,25 +181,42 @@ export async function fetchAllGeneralesCatalogs(options?: {
       ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
       ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
     })),
-    fetchCollectionBounded(COL.serviciosElectricos, (id, row): ServicioElectricoRecord => ({
-      id: String(row.id ?? id),
-      municipio: String(row.municipio ?? ''),
-      ruta: String(row.ruta ?? ''),
-      folio: String(row.folio ?? ''),
-      codigoCliente: String(row.codigoCliente ?? ''),
-      tipoConsumidor: row.tipoConsumidor as TipoConsumidorElectrico,
-      nombreServicio: String(row.nombreServicio ?? ''),
-      tarifa: row.tarifa as TarifaElectrica,
-      demandaContratada: Number(row.demandaContratada ?? 0),
-      numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
-      actividad: String(row.actividad ?? ''),
-      observaciones: String(row.observaciones ?? ''),
-      metroRoto: Boolean(row.metroRoto),
-      ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
-      ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
-      ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
-      ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
-    })),
+    fetchCollectionBounded(COL.serviciosElectricos, (id, row): ServicioElectricoRecord => {
+      const legacyBroken = Boolean(row.metroRoto);
+      const rawEstado = String(row.estadoMetro ?? '');
+      const estadoMetro =
+        rawEstado === 'operativo' ||
+        rawEstado === 'defectuoso' ||
+        rawEstado === 'no_metrado' ||
+        rawEstado === 'sin_servicio'
+          ? rawEstado
+          : legacyBroken
+            ? 'defectuoso'
+            : 'operativo';
+      return {
+        id: String(row.id ?? id),
+        municipio: String(row.municipio ?? ''),
+        ruta: String(row.ruta ?? ''),
+        folio: String(row.folio ?? ''),
+        codigoCliente: String(row.codigoCliente ?? ''),
+        tipoConsumidor: row.tipoConsumidor as TipoConsumidorElectrico,
+        nombreServicio: String(row.nombreServicio ?? ''),
+        tarifa: row.tarifa as TarifaElectrica,
+        demandaContratada: Number(row.demandaContratada ?? 0),
+        numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
+        actividad: String(row.actividad ?? ''),
+        observaciones: String(row.observaciones ?? ''),
+        estadoMetro,
+        metroRoto: estadoMetro === 'defectuoso',
+        ...(row.permitirAjusteManualPendiente === true
+          ? { permitirAjusteManualPendiente: true }
+          : {}),
+        ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
+        ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
+        ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
+        ...(row.updatedBy ? { updatedBy: String(row.updatedBy) } : {}),
+      };
+    }),
     fetchCollectionBounded(COL.actividades, (id, row): ActividadRecord => ({
       id: String(row.id ?? id),
       codigo: String(row.codigo ?? ''),
@@ -546,6 +563,17 @@ export function subscribeGeneralesCatalogs(
       (snap) => {
         serviciosRaw = snap.docs.map((d) => {
           const row = d.data();
+          const legacyBroken = Boolean(row.metroRoto);
+          const rawEstado = String(row.estadoMetro ?? '');
+          const estadoMetro =
+            rawEstado === 'operativo' ||
+            rawEstado === 'defectuoso' ||
+            rawEstado === 'no_metrado' ||
+            rawEstado === 'sin_servicio'
+              ? rawEstado
+              : legacyBroken
+                ? 'defectuoso'
+                : 'operativo';
           return {
             id: String(row.id ?? d.id),
             municipio: String(row.municipio ?? ''),
@@ -559,7 +587,11 @@ export function subscribeGeneralesCatalogs(
             numeroMetroActivo: String(row.numeroMetroActivo ?? ''),
             actividad: String(row.actividad ?? ''),
             observaciones: String(row.observaciones ?? ''),
-            metroRoto: Boolean(row.metroRoto),
+            estadoMetro,
+            metroRoto: estadoMetro === 'defectuoso',
+            ...(row.permitirAjusteManualPendiente === true
+              ? { permitirAjusteManualPendiente: true }
+              : {}),
             ...(row.createdAt ? { createdAt: String(row.createdAt) } : {}),
             ...(row.createdBy ? { createdBy: String(row.createdBy) } : {}),
             ...(row.updatedAt ? { updatedAt: String(row.updatedAt) } : {}),
@@ -926,6 +958,8 @@ export async function saveServicioElectricoDb(
   actorName?: string
 ): Promise<ServicioElectricoRecord> {
   const id = isCreate ? createUuid() : sanitizeDocId(record.id as string);
+  const estadoMetro =
+    record.estadoMetro ?? (record.metroRoto ? 'defectuoso' : 'operativo');
   const payload: ServicioElectricoRecord = {
     id,
     municipio: clampStr(record.municipio, 80),
@@ -939,7 +973,9 @@ export async function saveServicioElectricoDb(
     numeroMetroActivo: clampStr(record.numeroMetroActivo, 60),
     actividad: clampStr(record.actividad, 100),
     observaciones: clampStr(record.observaciones, 500),
-    metroRoto: Boolean(record.metroRoto),
+    estadoMetro,
+    metroRoto: estadoMetro === 'defectuoso',
+    permitirAjusteManualPendiente: Boolean(record.permitirAjusteManualPendiente),
     ...buildAuditPatchForSave(record, isCreate, actorName),
   };
 
@@ -957,7 +993,12 @@ export async function saveServicioElectricoDb(
 }
 
 export async function updateServiciosElectricosMetroStatusBatchDb(
-  updates: Array<{ id: string; metroRoto: boolean }>,
+  updates: Array<{
+    id: string;
+    estadoMetro: NonNullable<ServicioElectricoRecord['estadoMetro']>;
+    permitirAjusteManualPendiente?: boolean;
+    numeroMetroActivo?: string;
+  }>,
   actorName?: string
 ): Promise<void> {
   if (updates.length === 0) return;
@@ -970,10 +1011,17 @@ export async function updateServiciosElectricosMetroStatusBatchDb(
     for (let i = 0; i < updates.length; i += 400) {
       const chunk = updates.slice(i, i + 400);
       const batch = writeBatch(db);
-      chunk.forEach(({ id, metroRoto }) => {
+      chunk.forEach(({ id, estadoMetro, permitirAjusteManualPendiente, numeroMetroActivo }) => {
         const docId = sanitizeDocId(id);
         batch.update(doc(db, COL.serviciosElectricos, docId), {
-          metroRoto: Boolean(metroRoto),
+          estadoMetro,
+          metroRoto: estadoMetro === 'defectuoso',
+          ...(permitirAjusteManualPendiente !== undefined
+            ? { permitirAjusteManualPendiente: Boolean(permitirAjusteManualPendiente) }
+            : {}),
+          ...(numeroMetroActivo !== undefined
+            ? { numeroMetroActivo: clampStr(numeroMetroActivo, 60) }
+            : {}),
           updatedAt: nowIso,
           updatedBy: actor,
         });

@@ -9,7 +9,11 @@ import type {
   ElectricidadPlanReconciliation,
   ElectricidadPlanServicioRecord,
 } from '../types/electricidad';
-import { isMetroRoto, type ServicioElectricoRecord } from '../types/generales';
+import {
+  getServicioEstadoMetro,
+  isAutoMaintainedMetro,
+  type ServicioElectricoRecord,
+} from '../types/generales';
 import { formatNumber } from '../utils/numberFormat';
 
 export function round2(value: number): number {
@@ -92,6 +96,23 @@ export function computeServiceReadingChain(
     }
 
     const prev = ordered[index - 1];
+    if (current.cambioMetro) {
+      return {
+        ...current,
+        variation: {
+          hasPrevious: true,
+          previousFecha: prev.fecha,
+          deltaPico: null,
+          deltaDia: null,
+          deltaMadrugada: null,
+          deltaReactivo: null,
+          deltaActivaTotal: null,
+          hasNegativeDelta: false,
+          isMeterReplacement: true,
+        },
+      };
+    }
+
     const deltaPico = round2(current.lecturaPico - prev.lecturaPico);
     const deltaDia = round2(current.lecturaDia - prev.lecturaDia);
     const deltaMadrugada = round2(current.lecturaMadrugada - prev.lecturaMadrugada);
@@ -112,6 +133,7 @@ export function computeServiceReadingChain(
           ? null
           : round2(deltaPico + deltaDia + deltaMadrugada),
         hasNegativeDelta,
+        isMeterReplacement: false,
       },
     };
   });
@@ -140,19 +162,24 @@ export function validateAutolectura(params: {
     lecturaDia: number;
     lecturaMadrugada: number;
     lecturaReactivo: number;
+    cambioMetro?: boolean;
   };
   services: ServicioElectricoRecord[];
   existingReadings: AutolecturaRecord[];
+  allowNonMonotonic?: boolean;
 }): { valid: boolean; errors: Record<string, string> } {
   const { candidate, services, existingReadings } = params;
   const errors: Record<string, string> = {};
 
   const selectedService = services.find((s) => s.id === candidate.servicioId);
+  const estadoMetro = selectedService ? getServicioEstadoMetro(selectedService) : 'operativo';
   if (!candidate.servicioId || !selectedService) {
     errors.servicioId = 'Selecciona un servicio eléctrico válido registrado en Generales.';
-  } else if (!candidate.id && isMetroRoto(selectedService)) {
+  } else if (!candidate.id && (estadoMetro === 'defectuoso' || estadoMetro === 'sin_servicio')) {
     errors.servicioId =
-      'Este servicio tiene el metro configurado como roto y no solicita nuevas lecturas.';
+      estadoMetro === 'defectuoso'
+        ? 'Este servicio tiene el metro configurado como defectuoso: el sistema mantiene la última lectura diaria automáticamente.'
+        : 'Este servicio figura sin servicio: el sistema mantiene la última lectura diaria automáticamente.';
   }
 
   if (!candidate.fecha) {
@@ -186,7 +213,13 @@ export function validateAutolectura(params: {
     errors.lecturaReactivo = 'La lectura de reactivo debe ser un número mayor o igual a 0.';
   }
 
-  if (candidate.servicioId && candidate.fecha) {
+  const allowNonMonotonic = Boolean(
+    params.allowNonMonotonic ||
+      candidate.cambioMetro ||
+      selectedService?.permitirAjusteManualPendiente
+  );
+
+  if (candidate.servicioId && candidate.fecha && !allowNonMonotonic) {
     const previousList = sortReadingsChronologically(
       existingReadings.filter(
         (r) =>
@@ -391,24 +424,30 @@ export function buildServiceBitacora(params: {
     }
 
     const next = ordered[index + 1] ?? null;
-    const consumoPico = next ? round2(next.lecturaPico - current.lecturaPico) : null;
-    const consumoDia = next ? round2(next.lecturaDia - current.lecturaDia) : null;
-    const consumoMadrugada = next
-      ? round2(next.lecturaMadrugada - current.lecturaMadrugada)
-      : null;
-    const consumoReactivo = next
-      ? round2(next.lecturaReactivo - current.lecturaReactivo)
-      : null;
+    const isMeterReplacementToNext = Boolean(next?.cambioMetro);
+    const consumoPico =
+      next && !isMeterReplacementToNext ? round2(next.lecturaPico - current.lecturaPico) : null;
+    const consumoDia =
+      next && !isMeterReplacementToNext ? round2(next.lecturaDia - current.lecturaDia) : null;
+    const consumoMadrugada =
+      next && !isMeterReplacementToNext
+        ? round2(next.lecturaMadrugada - current.lecturaMadrugada)
+        : null;
+    const consumoReactivo =
+      next && !isMeterReplacementToNext
+        ? round2(next.lecturaReactivo - current.lecturaReactivo)
+        : null;
 
     const hasNegativeConsumption =
       next !== null &&
+      !isMeterReplacementToNext &&
       ((consumoPico ?? 0) < 0 ||
         (consumoDia ?? 0) < 0 ||
         (consumoMadrugada ?? 0) < 0 ||
         (consumoReactivo ?? 0) < 0);
 
     const consumoTotal =
-      next !== null && !hasNegativeConsumption
+      next !== null && !isMeterReplacementToNext && !hasNegativeConsumption
         ? round2((consumoPico ?? 0) + (consumoDia ?? 0) + (consumoMadrugada ?? 0))
         : null;
 
@@ -487,6 +526,10 @@ export function buildServiceBitacora(params: {
       lecturaDia: current.lecturaDia,
       lecturaMadrugada: current.lecturaMadrugada,
       lecturaReactivo: current.lecturaReactivo,
+      ...(current.autoGenerada ? { autoGenerada: true } : {}),
+      ...(current.estadoMetroOrigen ? { estadoMetroOrigen: current.estadoMetroOrigen } : {}),
+      ...(current.cambioMetro ? { cambioMetro: true } : {}),
+      ...(isMeterReplacementToNext ? { isMeterReplacementToNext: true } : {}),
       nextReadingFecha: next ? next.fecha : null,
       dayGap: next ? diffCalendarDays(current.fecha, next.fecha) : null,
       hasNegativeConsumption,
@@ -607,9 +650,11 @@ export function buildServiceBitacora(params: {
       });
     }
 
-    if (row.nextReadingFecha === null) {
-      pendingDays++;
-      pendingNextReadingDates.push(row.fecha);
+    if (row.nextReadingFecha === null || row.isMeterReplacementToNext) {
+      if (row.nextReadingFecha === null) {
+        pendingDays++;
+        pendingNextReadingDates.push(row.fecha);
+      }
       continue;
     }
 
@@ -797,4 +842,71 @@ export function buildServiceMonthlyPlanByDateMap(params: {
 
   return map;
 }
+
+/**
+ * Genera las lecturas diarias faltantes hasta targetEndDate (por defecto hoy)
+ * repitiendo la última lectura registrada para servicios en estado
+ * 'defectuoso' o 'sin_servicio'.
+ */
+export function buildMissingAutoMaintainedReadings(params: {
+  services: ServicioElectricoRecord[];
+  existingReadings: AutolecturaRecord[];
+  targetEndDate?: string;
+  actorName?: string;
+}): AutolecturaRecord[] {
+  const targetEndDate = params.targetEndDate || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetEndDate)) return [];
+
+  const actor = (params.actorName ?? '').trim() || 'Sistema EAAAM (Automático)';
+  const nowIso = new Date().toISOString();
+  const generated: AutolecturaRecord[] = [];
+
+  for (const service of params.services) {
+    if (!isAutoMaintainedMetro(service)) continue;
+    const estado = getServicioEstadoMetro(service);
+
+    const serviceReadings = sortReadingsChronologically(
+      params.existingReadings.filter((r) => r.servicioId === service.id)
+    );
+    if (serviceReadings.length === 0) continue;
+
+    const lastReading = serviceReadings[serviceReadings.length - 1];
+    if (!lastReading.fecha || lastReading.fecha >= targetEndDate) continue;
+
+    const existingDates = new Set(serviceReadings.map((r) => r.fecha));
+    let cursor = addDaysToIsoDate(lastReading.fecha, 1);
+    let safetySteps = 0;
+
+    while (cursor && cursor <= targetEndDate && safetySteps < 400) {
+      if (!existingDates.has(cursor)) {
+        generated.push({
+          id: `alec-${service.id}-${cursor}`,
+          servicioId: service.id,
+          fecha: cursor,
+          createdAt: nowIso,
+          lecturaPico: round2(lastReading.lecturaPico),
+          lecturaDia: round2(lastReading.lecturaDia),
+          lecturaMadrugada: round2(lastReading.lecturaMadrugada),
+          lecturaReactivo: round2(lastReading.lecturaReactivo),
+          observaciones:
+            estado === 'defectuoso'
+              ? 'Lectura automática diaria (Metro defectuoso)'
+              : 'Lectura automática diaria (Sin servicio)',
+          autoGenerada: true,
+          estadoMetroOrigen: estado,
+          ...(service.numeroMetroActivo ? { numeroMetro: service.numeroMetroActivo } : {}),
+          createdBy: actor,
+          updatedAt: nowIso,
+          updatedBy: actor,
+        });
+        existingDates.add(cursor);
+      }
+      cursor = addDaysToIsoDate(cursor, 1);
+      safetySteps += 1;
+    }
+  }
+
+  return sortReadingsChronologically(generated);
+}
+
 

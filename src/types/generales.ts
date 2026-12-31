@@ -177,6 +177,44 @@ export const SERVICIO_ELECTRICO_ACTIVIDADES = [
 
 export type ServicioElectricoActividad = (typeof SERVICIO_ELECTRICO_ACTIVIDADES)[number];
 
+export type ServicioElectricoEstadoMetro =
+  | 'operativo'
+  | 'defectuoso'
+  | 'no_metrado'
+  | 'sin_servicio';
+
+export const SERVICIO_ELECTRICO_ESTADOS_METRO: Array<{
+  value: ServicioElectricoEstadoMetro;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    value: 'operativo',
+    label: 'Metro operativo',
+    shortLabel: 'Operativo',
+    description: 'Exige autolecturas diarias y se muestra en Alertas informativas.',
+  },
+  {
+    value: 'defectuoso',
+    label: 'Metro defectuoso',
+    shortLabel: 'Defectuoso',
+    description: 'Mantiene automáticamente cada día la última lectura registrada.',
+  },
+  {
+    value: 'no_metrado',
+    label: 'No metrado',
+    shortLabel: 'No metrado',
+    description: 'No exige autolecturas diarias ni aparece en pendientes o alertas.',
+  },
+  {
+    value: 'sin_servicio',
+    label: 'Sin servicio',
+    shortLabel: 'Sin servicio',
+    description: 'Mantiene automáticamente cada día la última lectura registrada.',
+  },
+];
+
 export interface ServicioElectricoRecord {
   id: string;
   municipio: string;
@@ -190,17 +228,62 @@ export interface ServicioElectricoRecord {
   numeroMetroActivo: string;
   actividad?: string;
   observaciones: string;
+  estadoMetro?: ServicioElectricoEstadoMetro;
   metroRoto?: boolean;
+  permitirAjusteManualPendiente?: boolean;
   createdAt?: string;
   createdBy?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
 
-export function isMetroRoto(
-  service: Pick<ServicioElectricoRecord, 'metroRoto'> | null | undefined
+export function getServicioEstadoMetro(
+  service: Pick<ServicioElectricoRecord, 'estadoMetro' | 'metroRoto'> | null | undefined
+): ServicioElectricoEstadoMetro {
+  if (
+    service?.estadoMetro === 'operativo' ||
+    service?.estadoMetro === 'defectuoso' ||
+    service?.estadoMetro === 'no_metrado' ||
+    service?.estadoMetro === 'sin_servicio'
+  ) {
+    return service.estadoMetro;
+  }
+  return service?.metroRoto ? 'defectuoso' : 'operativo';
+}
+
+export function getServicioEstadoMetroLabel(estado: ServicioElectricoEstadoMetro): string {
+  return (
+    SERVICIO_ELECTRICO_ESTADOS_METRO.find((item) => item.value === estado)?.label ??
+    'Metro operativo'
+  );
+}
+
+export function isAutoMaintainedEstadoMetro(estado: ServicioElectricoEstadoMetro): boolean {
+  return estado === 'defectuoso' || estado === 'sin_servicio';
+}
+
+export function isAutoMaintainedMetro(
+  service: Pick<ServicioElectricoRecord, 'estadoMetro' | 'metroRoto'> | null | undefined
 ): boolean {
-  return Boolean(service?.metroRoto);
+  return isAutoMaintainedEstadoMetro(getServicioEstadoMetro(service));
+}
+
+export function isNoMetrado(
+  service: Pick<ServicioElectricoRecord, 'estadoMetro' | 'metroRoto'> | null | undefined
+): boolean {
+  return getServicioEstadoMetro(service) === 'no_metrado';
+}
+
+export function requiresManualAutolectura(
+  service: Pick<ServicioElectricoRecord, 'estadoMetro' | 'metroRoto'> | null | undefined
+): boolean {
+  return getServicioEstadoMetro(service) === 'operativo';
+}
+
+export function isMetroRoto(
+  service: Pick<ServicioElectricoRecord, 'estadoMetro' | 'metroRoto'> | null | undefined
+): boolean {
+  return getServicioEstadoMetro(service) === 'defectuoso';
 }
 
 export interface ActividadRecord {

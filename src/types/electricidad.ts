@@ -1,3 +1,5 @@
+import type { ServicioElectricoEstadoMetro } from './generales';
+
 export interface AutolecturaRecord {
   id: string;
   servicioId: string;
@@ -8,6 +10,10 @@ export interface AutolecturaRecord {
   lecturaMadrugada: number;
   lecturaReactivo: number;
   observaciones: string;
+  autoGenerada?: boolean;
+  estadoMetroOrigen?: ServicioElectricoEstadoMetro;
+  cambioMetro?: boolean;
+  numeroMetro?: string;
   createdBy?: string;
   updatedAt?: string;
   updatedBy?: string;
@@ -22,6 +28,7 @@ export interface ReadingVariation {
   deltaReactivo: number | null;
   deltaActivaTotal: number | null;
   hasNegativeDelta: boolean;
+  isMeterReplacement?: boolean;
 }
 
 export interface ComputedAutolectura extends AutolecturaRecord {
@@ -44,6 +51,10 @@ export interface BitacoraRow {
   lecturaDia: number;
   lecturaMadrugada: number;
   lecturaReactivo: number;
+  autoGenerada?: boolean;
+  estadoMetroOrigen?: ServicioElectricoEstadoMetro;
+  cambioMetro?: boolean;
+  isMeterReplacementToNext?: boolean;
   // Metadatos del cierre con la siguiente lectura
   nextReadingFecha: string | null;
   dayGap: number | null;

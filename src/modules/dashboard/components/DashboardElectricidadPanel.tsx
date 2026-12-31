@@ -11,7 +11,7 @@ import { KpiCard } from '../../../components/ui/KpiCard';
 import { useAppData } from '../../../context/AppDataContext';
 import { SPANISH_MONTHS } from '../../../services/distribucionesEngine';
 import { computeServiceReadingChain } from '../../../services/electricidadEngine';
-import { isMetroRoto } from '../../../types/generales';
+import { requiresManualAutolectura } from '../../../types/generales';
 import type { ModuleId, SubmoduleId } from '../../../types/navigation';
 import { formatNumber } from '../../../utils/numberFormat';
 import { ElectricidadDashboardCharts } from '../../electricidad/components/ElectricidadDashboardCharts';
@@ -77,7 +77,7 @@ export function DashboardElectricidadPanel({
 
     const servicesWithReadingsSet = new Set(periodReadings.map((r) => r.servicioId));
     const pendingServices = filteredServices.filter(
-      (s) => !isMetroRoto(s) && !servicesWithReadingsSet.has(s.id)
+      (s) => requiresManualAutolectura(s) && !servicesWithReadingsSet.has(s.id)
     );
 
     // Consumo real del período filtrado desde las cadenas por servicio

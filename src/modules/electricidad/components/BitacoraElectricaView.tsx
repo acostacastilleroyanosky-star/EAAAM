@@ -24,7 +24,13 @@ import type {
   BitacoraRow,
   ElectricidadPlanServicioRecord,
 } from '../../../types/electricidad';
-import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
+import {
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
+  isAutoMaintainedEstadoMetro,
+  requiresManualAutolectura,
+  type ServicioElectricoRecord,
+} from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface BitacoraElectricaViewProps {
@@ -533,7 +539,7 @@ export function BitacoraElectricaView({
               Imprimir
             </button>
 
-            {!readOnly && activeService && !isMetroRoto(activeService) && (
+            {!readOnly && activeService && requiresManualAutolectura(activeService) && (
               <button
                 type="button"
                 onClick={() => onOpenNewReading(activeService.id)}
@@ -543,12 +549,17 @@ export function BitacoraElectricaView({
                 Nueva autolectura
               </button>
             )}
-            {activeService && isMetroRoto(activeService) && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
-                Metro roto · Sin solicitud de lecturas
-              </span>
-            )}
+            {activeService && !requiresManualAutolectura(activeService) && (() => {
+              const estado = getServicioEstadoMetro(activeService);
+              const isAuto = isAutoMaintainedEstadoMetro(estado);
+              return (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                  {getServicioEstadoMetroLabel(estado)} ·{' '}
+                  {isAuto ? 'Retención diaria automática' : 'Sin lectura diaria obligatoria'}
+                </span>
+              );
+            })()}
           </div>
         </div>
 
@@ -1066,9 +1077,11 @@ export function BitacoraElectricaView({
                   const pendingTooltip =
                     row.nextReadingFecha === null
                       ? 'Pendiente de lectura del día siguiente para cerrar consumo'
-                      : row.hasNegativeConsumption
-                        ? 'Lectura siguiente menor que la lectura actual'
-                        : undefined;
+                      : row.isMeterReplacementToNext
+                        ? `Cierre del medidor previo al cambio de metro del ${row.nextReadingFecha}`
+                        : row.hasNegativeConsumption
+                          ? 'Lectura siguiente menor que la lectura actual'
+                          : undefined;
 
                   return (
                     <tr
@@ -1081,6 +1094,22 @@ export function BitacoraElectricaView({
                       <td className="sticky left-0 z-10 border-r border-slate-200 bg-inherit px-3 py-2 font-mono font-medium tabular-nums text-slate-900 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span>{row.fecha}</span>
+                          {row.autoGenerada && (
+                            <span
+                              title="Lectura generada automáticamente manteniendo la última lectura"
+                              className="rounded bg-blue-100 px-1 py-0.5 text-[9px] font-semibold text-blue-800"
+                            >
+                              Auto
+                            </span>
+                          )}
+                          {row.cambioMetro && (
+                            <span
+                              title="Inicio de serie con metro nuevo"
+                              className="rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-800"
+                            >
+                              Metro nuevo
+                            </span>
+                          )}
                           {hasGap && (
                             <span
                               title={`Siguiente lectura registrada el ${row.nextReadingFecha} (${row.dayGap} días después)`}

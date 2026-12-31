@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AlertCircle, History, Zap } from 'lucide-react';
+import { AlertCircle, History, Info, RefreshCw, Zap } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import {
   getNextExpectedReadingDate,
@@ -8,8 +8,18 @@ import {
   validateAutolectura,
 } from '../../../services/electricidadEngine';
 import type { AutolecturaRecord } from '../../../types/electricidad';
-import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
+import {
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
+  requiresManualAutolectura,
+  type ServicioElectricoRecord,
+} from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
+
+export interface AutolecturaSaveMeta {
+  updateNumeroMetro?: string;
+  clearAjustePendiente?: boolean;
+}
 
 interface AutolecturaFormModalProps {
   open: boolean;
@@ -20,7 +30,7 @@ interface AutolecturaFormModalProps {
   existingReadings: AutolecturaRecord[];
   currentUserLabel?: string;
   onClose: () => void;
-  onSave: (record: AutolecturaRecord) => void;
+  onSave: (record: AutolecturaRecord, meta?: AutolecturaSaveMeta) => void;
 }
 
 export function AutolecturaFormModal({
@@ -41,6 +51,8 @@ export function AutolecturaFormModal({
   const [lecturaMadrugada, setLecturaMadrugada] = useState('');
   const [lecturaReactivo, setLecturaReactivo] = useState('');
   const [observaciones, setObservaciones] = useState('');
+  const [cambioMetro, setCambioMetro] = useState(false);
+  const [nuevoNumeroMetro, setNuevoNumeroMetro] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const comparisonAlertRef = useRef<HTMLDivElement | null>(null);
 
@@ -51,7 +63,7 @@ export function AutolecturaFormModal({
   }, [errors.previousComparison]);
 
   const selectableServices = useMemo(
-    () => (mode === 'create' ? services.filter((s) => !isMetroRoto(s)) : services),
+    () => (mode === 'create' ? services.filter((s) => requiresManualAutolectura(s)) : services),
     [mode, services]
   );
 
@@ -60,6 +72,7 @@ export function AutolecturaFormModal({
     setErrors({});
 
     if (mode === 'edit' && initialRecord) {
+      const svc = services.find((s) => s.id === initialRecord.servicioId);
       setServicioId(initialRecord.servicioId);
       setFecha(initialRecord.fecha);
       setLecturaPico(String(initialRecord.lecturaPico));
@@ -67,6 +80,8 @@ export function AutolecturaFormModal({
       setLecturaMadrugada(String(initialRecord.lecturaMadrugada));
       setLecturaReactivo(String(initialRecord.lecturaReactivo));
       setObservaciones(initialRecord.observaciones);
+      setCambioMetro(Boolean(initialRecord.cambioMetro));
+      setNuevoNumeroMetro(initialRecord.numeroMetro ?? svc?.numeroMetroActivo ?? '');
       return;
     }
 
@@ -75,6 +90,7 @@ export function AutolecturaFormModal({
         ? defaultServicioId
         : undefined;
     const initServId = validDefault || selectableServices[0]?.id || '';
+    const initService = services.find((s) => s.id === initServId);
     const nextInfo = getNextExpectedReadingDate(existingReadings, initServId);
     setServicioId(initServId);
     setFecha(nextInfo.nextDate ?? new Date().toISOString().slice(0, 10));
@@ -83,8 +99,15 @@ export function AutolecturaFormModal({
     setLecturaMadrugada('');
     setLecturaReactivo('');
     setObservaciones('');
+    setCambioMetro(false);
+    setNuevoNumeroMetro(initService?.numeroMetroActivo ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode, defaultServicioId, initialRecord]);
+
+  const selectedService = useMemo(
+    () => services.find((s) => s.id === servicioId) ?? null,
+    [services, servicioId]
+  );
 
   const expectedNextInfo = useMemo(
     () => getNextExpectedReadingDate(existingReadings, servicioId),
@@ -117,6 +140,9 @@ export function AutolecturaFormModal({
     );
     return list.length > 0 ? list[list.length - 1] : null;
   }, [servicioId, existingReadings, initialRecord?.id, fecha]);
+
+  const wasReactivatedPending = Boolean(selectedService?.permitirAjusteManualPendiente);
+  const allowNonMonotonic = Boolean(cambioMetro || wasReactivatedPending);
 
   const clearError = (...fields: string[]) => {
     setErrors((prev) => {
@@ -164,9 +190,11 @@ export function AutolecturaFormModal({
         lecturaDia: dia,
         lecturaMadrugada: madrugada,
         lecturaReactivo: reactivo,
+        cambioMetro,
       },
       services,
       existingReadings,
+      allowNonMonotonic,
     });
 
     if (!validation.valid) {
@@ -182,6 +210,8 @@ export function AutolecturaFormModal({
         : mode === 'create'
           ? actorName
           : undefined;
+    const cleanNewMetro = nuevoNumeroMetro.trim().toUpperCase();
+    const currentMetro = (selectedService?.numeroMetroActivo ?? '').trim().toUpperCase();
 
     const record: AutolecturaRecord = {
       id: mode === 'edit' && initialRecord ? initialRecord.id : `alec-${Date.now()}`,
@@ -196,12 +226,21 @@ export function AutolecturaFormModal({
       lecturaMadrugada: round2(madrugada),
       lecturaReactivo: round2(reactivo),
       observaciones: observaciones.trim(),
+      ...(cambioMetro ? { cambioMetro: true } : {}),
+      ...(cambioMetro && cleanNewMetro ? { numeroMetro: cleanNewMetro } : {}),
       ...(preservedCreatedBy ? { createdBy: preservedCreatedBy } : {}),
       updatedAt: nowIso,
       updatedBy: actorName,
     };
 
-    onSave(record);
+    const meta: AutolecturaSaveMeta = {
+      ...(cambioMetro && cleanNewMetro && cleanNewMetro !== currentMetro
+        ? { updateNumeroMetro: cleanNewMetro }
+        : {}),
+      ...(wasReactivatedPending ? { clearAjustePendiente: true } : {}),
+    };
+
+    onSave(record, meta);
   };
 
   return (
@@ -247,7 +286,10 @@ export function AutolecturaFormModal({
                 value={servicioId}
                 onChange={(e) => {
                   const nextId = e.target.value;
+                  const nextSvc = services.find((s) => s.id === nextId);
                   setServicioId(nextId);
+                  setCambioMetro(false);
+                  setNuevoNumeroMetro(nextSvc?.numeroMetroActivo ?? '');
                   if (mode === 'create') {
                     const nextInfo = getNextExpectedReadingDate(existingReadings, nextId);
                     setFecha(nextInfo.nextDate ?? new Date().toISOString().slice(0, 10));
@@ -257,12 +299,15 @@ export function AutolecturaFormModal({
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
               >
                 <option value="">Selecciona un servicio eléctrico...</option>
-                {selectableServices.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombreServicio} · Folio {s.folio} ({s.municipio})
-                    {isMetroRoto(s) ? ' [Metro roto]' : ''}
-                  </option>
-                ))}
+                {selectableServices.map((s) => {
+                  const estado = getServicioEstadoMetro(s);
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.nombreServicio} · Folio {s.folio} ({s.municipio})
+                      {estado !== 'operativo' ? ` [${getServicioEstadoMetroLabel(estado)}]` : ''}
+                    </option>
+                  );
+                })}
               </select>
               {services.length === 0 && (
                 <p className="mt-1 text-[11px] text-amber-700">
@@ -271,7 +316,7 @@ export function AutolecturaFormModal({
               )}
               {services.length > 0 && mode === 'create' && selectableServices.length === 0 && (
                 <p className="mt-1 text-[11px] text-amber-700">
-                  Todos los servicios eléctricos tienen el metro configurado como roto y no solicitan lecturas.
+                  No hay servicios con metro operativo para captura manual (los servicios defectuosos, sin servicio o no metrados no requieren captura manual).
                 </p>
               )}
               {errors.servicioId && (
@@ -313,6 +358,15 @@ export function AutolecturaFormModal({
             </div>
           </div>
 
+          {wasReactivatedPending && mode === 'create' && (
+            <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-[11px] text-blue-950">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
+              <span>
+                <strong>Servicio reactivado:</strong> puedes registrar manualmente esta primera lectura aunque sus valores no coincidan o sean menores que los anteriores. Si se instaló un metro contador nuevo, márcalo debajo.
+              </span>
+            </div>
+          )}
+
           {previousReference && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-[11px] text-blue-950">
               <span className="inline-flex items-center gap-1.5 font-medium">
@@ -325,6 +379,60 @@ export function AutolecturaFormModal({
                 {formatNumber(previousReference.lecturaMadrugada)} · Reactivo:{' '}
                 {formatNumber(previousReference.lecturaReactivo)}
               </span>
+            </div>
+          )}
+
+          {previousReference && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 space-y-2">
+              <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={cambioMetro}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setCambioMetro(checked);
+                    if (checked) {
+                      clearError(
+                        'lecturaPico',
+                        'lecturaDia',
+                        'lecturaMadrugada',
+                        'lecturaReactivo',
+                        'previousComparison'
+                      );
+                    }
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                />
+                <span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-slate-900">
+                    <RefreshCw className="h-3 w-3 text-[#0B5CAD]" aria-hidden="true" />
+                    ¿Se reemplazó con un metro contador nuevo?
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-500">
+                    Permite registrar valores distintos o menores respecto a la lectura anterior e inicia una nueva serie en Bitácora.
+                  </span>
+                </span>
+              </label>
+
+              {cambioMetro && (
+                <div className="pl-5">
+                  <label
+                    htmlFor="alec-nuevo-metro"
+                    className="mb-1 block text-[11px] font-medium text-slate-700"
+                  >
+                    Número del nuevo metro activo (opcional)
+                  </label>
+                  <input
+                    id="alec-nuevo-metro"
+                    type="text"
+                    maxLength={60}
+                    value={nuevoNumeroMetro}
+                    onChange={(e) => setNuevoNumeroMetro(e.target.value)}
+                    placeholder="Ej. MT-905112"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase text-slate-800 placeholder:normal-case placeholder:font-sans focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

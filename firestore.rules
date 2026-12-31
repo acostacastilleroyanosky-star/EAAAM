@@ -335,7 +335,7 @@ service cloud.firestore {
 
     function isValidServicioElectrico(data) {
       return data.keys().hasAll(['id', 'municipio', 'ruta', 'folio', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'metroRoto', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'estadoMetro', 'metroRoto', 'permitirAjusteManualPendiente', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         data.municipio is string && data.municipio.size() <= 80 &&
         data.ruta is string && data.ruta.size() <= 40 &&
@@ -359,7 +359,9 @@ service cloud.firestore {
           'Aseguramiento Productivo'
         ]) &&
         data.observaciones is string && data.observaciones.size() <= 500 &&
+        (!('estadoMetro' in data) || data.estadoMetro in ['operativo', 'defectuoso', 'no_metrado', 'sin_servicio']) &&
         (!('metroRoto' in data) || data.metroRoto is bool) &&
+        (!('permitirAjusteManualPendiente' in data) || data.permitirAjusteManualPendiente is bool) &&
         isOptString(data, 'createdAt', 64) &&
         isOptString(data, 'createdBy', 150) &&
         isOptString(data, 'updatedAt', 64) &&
@@ -438,7 +440,7 @@ service cloud.firestore {
 
     function isValidAutolectura(data) {
       return data.keys().hasAll(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones']) &&
-        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'autoGenerada', 'estadoMetroOrigen', 'cambioMetro', 'numeroMetro', 'createdBy', 'updatedAt', 'updatedBy']) &&
         isValidId(data.id) &&
         isValidId(data.servicioId) &&
         data.fecha is string && data.fecha.size() <= 20 &&
@@ -448,6 +450,10 @@ service cloud.firestore {
         data.lecturaMadrugada is number && data.lecturaMadrugada >= 0 &&
         data.lecturaReactivo is number && data.lecturaReactivo >= 0 &&
         data.observaciones is string && data.observaciones.size() <= 500 &&
+        (!('autoGenerada' in data) || data.autoGenerada is bool) &&
+        (!('estadoMetroOrigen' in data) || data.estadoMetroOrigen in ['operativo', 'defectuoso', 'no_metrado', 'sin_servicio']) &&
+        (!('cambioMetro' in data) || data.cambioMetro is bool) &&
+        isOptString(data, 'numeroMetro', 60) &&
         isOptString(data, 'createdBy', 150) &&
         isOptString(data, 'updatedAt', 64) &&
         isOptString(data, 'updatedBy', 150);
@@ -1024,10 +1030,10 @@ service cloud.firestore {
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == docId && 'codigoCliente' in incoming() && hasModuleWrite('generales');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidServicioElectrico(incoming()) && incoming().id == existing().id && (
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'metroRoto', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['municipio', 'ruta', 'folio', 'codigoCliente', 'tipoConsumidor', 'nombreServicio', 'tarifa', 'demandaContratada', 'numeroMetroActivo', 'actividad', 'observaciones', 'estadoMetro', 'metroRoto', 'permitirAjusteManualPendiente', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
           hasModuleWrite('generales')
         ) || (
-          incoming().diff(existing()).affectedKeys().hasOnly(['metroRoto', 'updatedAt', 'updatedBy']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['estadoMetro', 'metroRoto', 'permitirAjusteManualPendiente', 'numeroMetroActivo', 'updatedAt', 'updatedBy']) &&
           hasModuleWrite('electricidad')
         )
       );
@@ -1161,7 +1167,7 @@ service cloud.firestore {
       allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
+        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'autoGenerada', 'estadoMetroOrigen', 'cambioMetro', 'numeroMetro', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
     }
 

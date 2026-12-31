@@ -253,7 +253,9 @@
           ]
         },
         "observaciones": { "type": "string", "maxLength": 500 },
-        "metroRoto": { "type": "boolean", "description": "Indica si el metro contador está roto y excluido de lectura y alertas." },
+        "estadoMetro": { "type": "string", "enum": ["operativo", "defectuoso", "no_metrado", "sin_servicio"], "description": "Estado operativo del metro contador." },
+        "metroRoto": { "type": "boolean", "description": "Compatibilidad: indica si el metro contador está defectuoso." },
+        "permitirAjusteManualPendiente": { "type": "boolean", "description": "Permite registrar la primera lectura manual tras reactivación aunque difiera de lecturas previas." },
         "createdAt": { "type": "string", "maxLength": 64 },
         "createdBy": { "type": "string", "maxLength": 150 },
         "updatedAt": { "type": "string", "maxLength": 64 },
@@ -357,6 +359,10 @@
         "lecturaMadrugada": { "type": "number" },
         "lecturaReactivo": { "type": "number" },
         "observaciones": { "type": "string", "maxLength": 500 },
+        "autoGenerada": { "type": "boolean", "description": "Indica si fue generada automáticamente por estado defectuoso o sin servicio." },
+        "estadoMetroOrigen": { "type": "string", "enum": ["operativo", "defectuoso", "no_metrado", "sin_servicio"] },
+        "cambioMetro": { "type": "boolean", "description": "Indica si la lectura inicia un metro contador nuevo reemplazado." },
+        "numeroMetro": { "type": "string", "maxLength": 60 },
         "createdBy": { "type": "string", "maxLength": 150 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "updatedBy": { "type": "string", "maxLength": 150 }

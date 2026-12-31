@@ -12,7 +12,11 @@ import {
   type ImportConflictMode,
 } from '../../../services/electricidadImport';
 import type { AutolecturaRecord } from '../../../types/electricidad';
-import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
+import {
+  getServicioEstadoMetro,
+  getServicioEstadoMetroLabel,
+  type ServicioElectricoRecord,
+} from '../../../types/generales';
 import { formatNumber } from '../../../utils/numberFormat';
 
 interface AutolecturasImportModalProps {
@@ -197,11 +201,14 @@ export function AutolecturasImportModal({
           </div>
         </div>
 
-        {selectedService && isMetroRoto(selectedService) && (
+        {selectedService && getServicioEstadoMetro(selectedService) !== 'operativo' && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
             <span>
-              <strong>Metro roto:</strong> este servicio está excluido de solicitud de lecturas y Alertas informativas (solo úsalo si estás cargando historial previo).
+              <strong>{getServicioEstadoMetroLabel(getServicioEstadoMetro(selectedService))}:</strong>{' '}
+              {getServicioEstadoMetro(selectedService) === 'no_metrado'
+                ? 'este servicio no requiere autolecturas diarias ni aparece en Alertas informativas (úsalos solo para historial previo).'
+                : 'este servicio mantiene automáticamente la última lectura diaria registrada (úsalos solo si estás cargando historial previo).'}
             </span>
           </div>
         )}

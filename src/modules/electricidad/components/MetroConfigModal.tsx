@@ -1,13 +1,75 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Search, Settings, Wrench } from 'lucide-react';
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  PowerOff,
+  RefreshCw,
+  Search,
+  Settings,
+  Wrench,
+} from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import { isMetroRoto, type ServicioElectricoRecord } from '../../../types/generales';
+import {
+  SERVICIO_ELECTRICO_ESTADOS_METRO,
+  getServicioEstadoMetro,
+  isAutoMaintainedEstadoMetro,
+  type ServicioElectricoEstadoMetro,
+  type ServicioElectricoRecord,
+} from '../../../types/generales';
+
+export interface MetroConfigUpdateItem {
+  id: string;
+  estadoMetro: ServicioElectricoEstadoMetro;
+  previousEstado: ServicioElectricoEstadoMetro;
+  permitirAjusteManualPendiente: boolean;
+  numeroMetroActivo?: string;
+  replacedMeter?: boolean;
+}
 
 interface MetroConfigModalProps {
   open: boolean;
   services: ServicioElectricoRecord[];
   onClose: () => void;
-  onSave: (updates: Array<{ id: string; metroRoto: boolean }>) => Promise<boolean>;
+  onSave: (updates: MetroConfigUpdateItem[]) => Promise<boolean>;
+}
+
+const ESTADO_STYLES: Record<
+  ServicioElectricoEstadoMetro,
+  {
+    rowBg: string;
+    selectCls: string;
+  }
+> = {
+  operativo: {
+    rowBg: 'bg-white hover:bg-slate-50/70',
+    selectCls: 'border-emerald-200 bg-emerald-50 text-emerald-900 focus:border-emerald-500',
+  },
+  defectuoso: {
+    rowBg: 'bg-amber-50/50',
+    selectCls: 'border-amber-300 bg-amber-100 text-amber-950 focus:border-amber-500',
+  },
+  no_metrado: {
+    rowBg: 'bg-slate-50/70',
+    selectCls: 'border-slate-300 bg-slate-100 text-slate-800 focus:border-slate-500',
+  },
+  sin_servicio: {
+    rowBg: 'bg-rose-50/40',
+    selectCls: 'border-rose-300 bg-rose-100 text-rose-950 focus:border-rose-500',
+  },
+};
+
+function renderEstadoIcon(estado: ServicioElectricoEstadoMetro) {
+  switch (estado) {
+    case 'operativo':
+      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />;
+    case 'defectuoso':
+      return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />;
+    case 'no_metrado':
+      return <Ban className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
+    case 'sin_servicio':
+      return <PowerOff className="h-3.5 w-3.5 shrink-0 text-rose-700" aria-hidden="true" />;
+  }
 }
 
 export function MetroConfigModal({
@@ -17,62 +79,98 @@ export function MetroConfigModal({
   onSave,
 }: MetroConfigModalProps) {
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'todos' | 'operativo' | 'roto'>('todos');
-  const [draftBrokenMap, setDraftBrokenMap] = useState<Record<string, boolean>>({});
+  const [statusFilter, setStatusFilter] = useState<'todos' | ServicioElectricoEstadoMetro>('todos');
+  const [draftStateMap, setDraftStateMap] = useState<Record<string, ServicioElectricoEstadoMetro>>({});
+  const [draftReplacedMap, setDraftReplacedMap] = useState<Record<string, boolean>>({});
+  const [draftMetroNumMap, setDraftMetroNumMap] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    const initial: Record<string, boolean> = {};
+    const initialStates: Record<string, ServicioElectricoEstadoMetro> = {};
+    const initialMetroNums: Record<string, string> = {};
     services.forEach((s) => {
-      initial[s.id] = isMetroRoto(s);
+      initialStates[s.id] = getServicioEstadoMetro(s);
+      initialMetroNums[s.id] = s.numeroMetroActivo ?? '';
     });
-    setDraftBrokenMap(initial);
+    setDraftStateMap(initialStates);
+    setDraftReplacedMap({});
+    setDraftMetroNumMap(initialMetroNums);
     setSearch('');
     setStatusFilter('todos');
     setSubmitting(false);
   }, [open, services]);
 
-  const changes = useMemo(() => {
-    const list: Array<{ id: string; metroRoto: boolean }> = [];
+  const changes = useMemo<MetroConfigUpdateItem[]>(() => {
+    const list: MetroConfigUpdateItem[] = [];
     services.forEach((s) => {
-      const nextVal = Boolean(draftBrokenMap[s.id]);
-      if (nextVal !== isMetroRoto(s)) {
-        list.push({ id: s.id, metroRoto: nextVal });
+      const previousEstado = getServicioEstadoMetro(s);
+      const nextEstado = draftStateMap[s.id] ?? previousEstado;
+      const replacedMeter = Boolean(draftReplacedMap[s.id]);
+      const nextMetroNum = (draftMetroNumMap[s.id] ?? s.numeroMetroActivo ?? '').trim().toUpperCase();
+      const metroChanged = replacedMeter && nextMetroNum !== (s.numeroMetroActivo ?? '').trim().toUpperCase();
+
+      if (nextEstado !== previousEstado || metroChanged || replacedMeter) {
+        const reactivatedFromAuto =
+          isAutoMaintainedEstadoMetro(previousEstado) && nextEstado === 'operativo';
+        list.push({
+          id: s.id,
+          estadoMetro: nextEstado,
+          previousEstado,
+          permitirAjusteManualPendiente:
+            nextEstado === 'operativo'
+              ? reactivatedFromAuto || replacedMeter || Boolean(s.permitirAjusteManualPendiente)
+              : false,
+          ...(metroChanged ? { numeroMetroActivo: nextMetroNum } : {}),
+          ...(replacedMeter ? { replacedMeter: true } : {}),
+        });
       }
     });
     return list;
-  }, [services, draftBrokenMap]);
+  }, [services, draftStateMap, draftReplacedMap, draftMetroNumMap]);
 
   const stats = useMemo(() => {
-    let broken = 0;
+    const counts: Record<ServicioElectricoEstadoMetro, number> = {
+      operativo: 0,
+      defectuoso: 0,
+      no_metrado: 0,
+      sin_servicio: 0,
+    };
     services.forEach((s) => {
-      if (draftBrokenMap[s.id]) broken += 1;
+      const st = draftStateMap[s.id] ?? getServicioEstadoMetro(s);
+      counts[st] += 1;
     });
     return {
       total: services.length,
-      broken,
-      operational: services.length - broken,
+      ...counts,
     };
-  }, [services, draftBrokenMap]);
+  }, [services, draftStateMap]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
     return services.filter((s) => {
-      const isBroken = Boolean(draftBrokenMap[s.id]);
-      if (statusFilter === 'operativo' && isBroken) return false;
-      if (statusFilter === 'roto' && !isBroken) return false;
+      const st = draftStateMap[s.id] ?? getServicioEstadoMetro(s);
+      if (statusFilter !== 'todos' && st !== statusFilter) return false;
       if (!q) return true;
-      const haystack = `${s.nombreServicio} ${s.municipio} ${s.ruta} ${s.folio} ${s.numeroMetroActivo}`.toLowerCase();
+      const haystack =
+        `${s.nombreServicio} ${s.municipio} ${s.ruta} ${s.folio} ${s.numeroMetroActivo}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [services, draftBrokenMap, statusFilter, search]);
+  }, [services, draftStateMap, statusFilter, search]);
 
-  const handleToggle = (id: string) => {
-    setDraftBrokenMap((prev) => ({
+  const handleStateChange = (id: string, nextEstado: ServicioElectricoEstadoMetro) => {
+    setDraftStateMap((prev) => ({
       ...prev,
-      [id]: !prev[id],
+      [id]: nextEstado,
     }));
+    if (nextEstado !== 'operativo') {
+      setDraftReplacedMap((prev) => {
+        if (!prev[id]) return prev;
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    }
   };
 
   const handleConfirm = async () => {
@@ -94,7 +192,7 @@ export function MetroConfigModal({
     <Modal
       open={open}
       title="Configuración de metros contadores"
-      subtitle="Indica qué servicios eléctricos tienen el metro roto para excluirlos de solicitud de lecturas y Alertas informativas"
+      subtitle="Define el estado operativo de cada servicio eléctrico y el comportamiento de sus autolecturas diarias"
       onClose={() => {
         if (!submitting) onClose();
       }}
@@ -126,16 +224,24 @@ export function MetroConfigModal({
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-950">
-          <div className="flex items-center gap-2">
-            <Wrench className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-            <span>
-              Al marcar un servicio con <strong>metro roto</strong>, el sistema no solicitará nuevas lecturas ni lo mostrará en <strong>Alertas informativas</strong>.
-            </span>
+        <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-3 text-[11px] text-blue-950">
+          <div className="flex items-start gap-2">
+            <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
+            <div className="space-y-1">
+              <p>
+                <strong>Metro defectuoso</strong> y <strong>Sin servicio</strong>: el sistema conserva y registra automáticamente cada día la última lectura registrada. Al volver a <strong>Metro operativo</strong> podrás reanudar la captura manual aunque los valores no coincidan con los anteriores o reemplazar el metro.
+              </p>
+              <p>
+                <strong>No metrado</strong>: no exige autolecturas diarias ni se incluye en alertas o pendientes.
+              </p>
+            </div>
           </div>
-          <span className="font-mono text-[11px] font-medium text-amber-900">
-            {stats.operational} operativos · {stats.broken} rotos
-          </span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-blue-200/70 pt-2 font-mono text-[11px] font-medium text-blue-900">
+            <span>Operativos: {stats.operativo}</span>
+            <span>Defectuosos: {stats.defectuoso}</span>
+            <span>No metrados: {stats.no_metrado}</span>
+            <span>Sin servicio: {stats.sin_servicio}</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -157,16 +263,20 @@ export function MetroConfigModal({
           <select
             aria-label="Filtrar por estado del metro"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'todos' | 'operativo' | 'roto')}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as 'todos' | ServicioElectricoEstadoMetro)
+            }
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
           >
             <option value="todos">Todos ({stats.total})</option>
-            <option value="operativo">Metro operativo ({stats.operational})</option>
-            <option value="roto">Metro roto ({stats.broken})</option>
+            <option value="operativo">Metro operativo ({stats.operativo})</option>
+            <option value="defectuoso">Metro defectuoso ({stats.defectuoso})</option>
+            <option value="no_metrado">No metrado ({stats.no_metrado})</option>
+            <option value="sin_servicio">Sin servicio ({stats.sin_servicio})</option>
           </select>
         </div>
 
-        <div className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+        <div className="max-h-[390px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
           {filteredServices.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
               {services.length === 0
@@ -175,51 +285,100 @@ export function MetroConfigModal({
             </div>
           ) : (
             filteredServices.map((s) => {
-              const isBroken = Boolean(draftBrokenMap[s.id]);
+              const originalEstado = getServicioEstadoMetro(s);
+              const draftEstado = draftStateMap[s.id] ?? originalEstado;
+              const style = ESTADO_STYLES[draftEstado];
+              const isReactivatedToOperativo =
+                isAutoMaintainedEstadoMetro(originalEstado) && draftEstado === 'operativo';
+              const isReplaced = Boolean(draftReplacedMap[s.id]);
+
               return (
                 <div
                   key={s.id}
-                  className={`flex items-center justify-between gap-3 px-4 py-2.5 text-xs transition-colors ${
-                    isBroken ? 'bg-amber-50/50' : 'bg-white hover:bg-slate-50/70'
-                  }`}
+                  className={`space-y-2.5 px-4 py-3 text-xs transition-colors ${style.rowBg}`}
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-slate-900">{s.nombreServicio}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {s.municipio} · Ruta <span className="font-mono">{s.ruta}</span> · Folio{' '}
-                      <span className="font-mono">{s.folio}</span>
-                      {s.numeroMetroActivo ? (
-                        <>
-                          {' '}· Metro <span className="font-mono">{s.numeroMetroActivo}</span>
-                        </>
-                      ) : null}
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-900">{s.nombreServicio}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {s.municipio} · Ruta <span className="font-mono">{s.ruta}</span> · Folio{' '}
+                        <span className="font-mono">{s.folio}</span>
+                        {s.numeroMetroActivo ? (
+                          <>
+                            {' '}
+                            · Metro <span className="font-mono">{s.numeroMetroActivo}</span>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {renderEstadoIcon(draftEstado)}
+                      <select
+                        aria-label={`Estado del metro para ${s.nombreServicio}`}
+                        disabled={submitting}
+                        value={draftEstado}
+                        onChange={(e) =>
+                          handleStateChange(s.id, e.target.value as ServicioElectricoEstadoMetro)
+                        }
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium focus:outline-none disabled:opacity-60 ${style.selectCls}`}
+                      >
+                        {SERVICIO_ELECTRICO_ESTADOS_METRO.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isBroken}
-                    disabled={submitting}
-                    onClick={() => handleToggle(s.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                      isBroken
-                        ? 'border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200/70'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70'
-                    }`}
-                  >
-                    {isBroken ? (
-                      <>
-                        <AlertTriangle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
-                        Metro roto
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                        Metro operativo
-                      </>
-                    )}
-                  </button>
+                  {isReactivatedToOperativo && (
+                    <div className="rounded-lg border border-blue-200 bg-blue-50/80 p-3 text-[11px] text-blue-950 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <RefreshCw
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]"
+                          aria-hidden="true"
+                        />
+                        <p>
+                          Al pasar a <strong>Metro operativo</strong> podrás registrar lecturas manuales aunque no coincidan con las anteriores.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 pl-5">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={isReplaced}
+                            disabled={submitting}
+                            onChange={(e) =>
+                              setDraftReplacedMap((prev) => ({
+                                ...prev,
+                                [s.id]: e.target.checked,
+                              }))
+                            }
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                          />
+                          ¿Se reemplazó con un metro nuevo?
+                        </label>
+                        {isReplaced && (
+                          <input
+                            type="text"
+                            aria-label={`Nuevo número de metro para ${s.nombreServicio}`}
+                            value={draftMetroNumMap[s.id] ?? ''}
+                            disabled={submitting}
+                            maxLength={60}
+                            onChange={(e) =>
+                              setDraftMetroNumMap((prev) => ({
+                                ...prev,
+                                [s.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Nuevo No. de Metro (opcional)"
+                            className="min-w-[180px] flex-1 rounded-md border border-blue-300 bg-white px-2.5 py-1 font-mono text-[11px] uppercase text-slate-900 placeholder:normal-case placeholder:font-sans focus:border-blue-600 focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })
