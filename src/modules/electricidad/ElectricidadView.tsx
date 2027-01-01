@@ -799,9 +799,25 @@ export function ElectricidadView({
     });
 
     const totalGenerated = allBatchReadings.length;
+    if (fixedRangeReadings.length > 0) {
+      const fixedYears = Array.from(
+        new Set(fixedRangeReadings.map((r) => r.fecha.slice(0, 4)))
+      ).sort();
+      if (fixedYears.length === 1) {
+        setAutoYear(fixedYears[0]);
+      } else {
+        setAutoYear('all');
+      }
+      setAutoMonth('all');
+      const fixedServices = Array.from(new Set(fixedRangeReadings.map((r) => r.servicioId)));
+      if (fixedServices.length === 1 && autoServiceId !== 'todos' && autoServiceId !== fixedServices[0]) {
+        setAutoServiceId(fixedServices[0]);
+      }
+    }
+
     const autoSuffix =
       totalGenerated > 0
-        ? ` Se registraron ${totalGenerated} lectura${totalGenerated === 1 ? '' : 's'} diaria${totalGenerated === 1 ? '' : 's'} automática${totalGenerated === 1 ? '' : 's'}.`
+        ? ` Se registraron automáticamente ${totalGenerated} lectura${totalGenerated === 1 ? '' : 's'} diaria${totalGenerated === 1 ? '' : 's'}.`
         : '';
 
     onNotify(

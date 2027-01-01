@@ -24,10 +24,7 @@ function createFirestoreInstance(): Firestore {
       app,
       {
         ignoreUndefinedProperties: true,
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 30,
-        },
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );

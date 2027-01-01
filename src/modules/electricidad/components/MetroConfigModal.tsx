@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -8,10 +8,15 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
   Wrench,
 } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
-import { sortReadingsChronologically } from '../../../services/electricidadEngine';
+import {
+  addDaysToIsoDate,
+  countDaysInclusive,
+  sortReadingsChronologically,
+} from '../../../services/electricidadEngine';
 import type { AutolecturaRecord } from '../../../types/electricidad';
 import {
   SERVICIO_ELECTRICO_ESTADOS_METRO,
@@ -43,6 +48,7 @@ export interface MetroConfigUpdateItem {
 
 interface FixedRangeDraft {
   enabled: boolean;
+  selectedYear: string;
   startDate: string;
   endDate: string;
   pico: string;
@@ -58,6 +64,8 @@ interface MetroConfigModalProps {
   onClose: () => void;
   onSave: (updates: MetroConfigUpdateItem[]) => Promise<boolean>;
 }
+
+const MAX_FIXED_RANGE_DAYS = 1500;
 
 const ESTADO_STYLES: Record<
   ServicioElectricoEstadoMetro,
@@ -99,15 +107,28 @@ function renderEstadoIcon(estado: ServicioElectricoEstadoMetro) {
 
 function validateFixedRangeDraft(draft: FixedRangeDraft | undefined): {
   valid: boolean;
+  daysCount: number;
   error?: string;
   parsed?: MetroFixedRangeInput;
 } {
-  if (!draft || !draft.enabled) return { valid: true };
+  if (!draft || !draft.enabled) return { valid: true, daysCount: 0 };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(draft.endDate)) {
-    return { valid: false, error: 'Indica fecha inicial y fecha final válidas.' };
+    return { valid: false, daysCount: 0, error: 'Indica fecha inicial y fecha final válidas.' };
   }
   if (draft.startDate > draft.endDate) {
-    return { valid: false, error: 'La fecha inicial no puede ser posterior a la final.' };
+    return {
+      valid: false,
+      daysCount: 0,
+      error: 'La fecha inicial no puede ser posterior a la final.',
+    };
+  }
+  const daysCount = countDaysInclusive(draft.startDate, draft.endDate);
+  if (daysCount <= 0 || daysCount > MAX_FIXED_RANGE_DAYS) {
+    return {
+      valid: false,
+      daysCount,
+      error: `El rango debe tener entre 1 y ${MAX_FIXED_RANGE_DAYS} días.`,
+    };
   }
   const pico = draft.pico === '' ? Number.NaN : Number(draft.pico);
   const dia = draft.dia === '' ? Number.NaN : Number(draft.dia);
@@ -125,11 +146,13 @@ function validateFixedRangeDraft(draft: FixedRangeDraft | undefined): {
   ) {
     return {
       valid: false,
+      daysCount,
       error: 'Completa Pico, Día, Madrugada y Reactivo con valores numéricos >= 0.',
     };
   }
   return {
     valid: true,
+    daysCount,
     parsed: {
       startDate: draft.startDate,
       endDate: draft.endDate,
@@ -155,6 +178,7 @@ export function MetroConfigModal({
   const [draftMetroNumMap, setDraftMetroNumMap] = useState<Record<string, string>>({});
   const [draftFixedRangeMap, setDraftFixedRangeMap] = useState<Record<string, FixedRangeDraft>>({});
   const [submitting, setSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   const latestReadingByService = useMemo(() => {
     const map = new Map<string, AutolecturaRecord>();
@@ -173,10 +197,34 @@ export function MetroConfigModal({
     return map;
   }, [readings]);
 
+  const selectableYears = useMemo(() => {
+    const nowYear = new Date().getFullYear();
+    const set = new Set<string>([
+      String(nowYear - 1),
+      String(nowYear),
+      String(nowYear + 1),
+    ]);
+    readings.forEach((r) => {
+      if (/^\d{4}/.test(r.fecha)) set.add(r.fecha.slice(0, 4));
+    });
+    return Array.from(set).sort().reverse();
+  }, [readings]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     const todayIso = new Date().toISOString().slice(0, 10);
-    const currentYear = todayIso.slice(0, 4);
+    const currentYearNum = Number(todayIso.slice(0, 4));
+    const currentMonthDay = todayIso.slice(5, 10);
+    // Si estamos en los primeros días de enero y aún no hay lecturas del año nuevo, suele cerrarse el año anterior
+    const defaultFallbackYear =
+      currentMonthDay <= '01-07' ? String(currentYearNum - 1) : String(currentYearNum);
+
     const initialStates: Record<string, ServicioElectricoEstadoMetro> = {};
     const initialMetroNums: Record<string, string> = {};
     const initialFixedRanges: Record<string, FixedRangeDraft> = {};
@@ -185,10 +233,13 @@ export function MetroConfigModal({
       initialStates[s.id] = getServicioEstadoMetro(s);
       initialMetroNums[s.id] = s.numeroMetroActivo ?? '';
       const last = latestReadingByService.get(s.id);
+      const targetYear =
+        last && /^\d{4}/.test(last.fecha) ? last.fecha.slice(0, 4) : defaultFallbackYear;
       initialFixedRanges[s.id] = {
         enabled: false,
-        startDate: `${currentYear}-01-01`,
-        endDate: todayIso,
+        selectedYear: targetYear,
+        startDate: `${targetYear}-01-01`,
+        endDate: `${targetYear}-12-31`,
         pico: last ? String(last.lecturaPico) : '',
         dia: last ? String(last.lecturaDia) : '',
         madrugada: last ? String(last.lecturaMadrugada) : '',
@@ -204,9 +255,10 @@ export function MetroConfigModal({
     setSubmitting(false);
   }, [open, services, latestReadingByService]);
 
-  const { changes, hasRangeErrors } = useMemo(() => {
+  const { changes, hasRangeErrors, totalFixedReadings } = useMemo(() => {
     const list: MetroConfigUpdateItem[] = [];
     let anyError = false;
+    let totalGeneratedDays = 0;
 
     services.forEach((s) => {
       const previousEstado = getServicioEstadoMetro(s);
@@ -219,8 +271,11 @@ export function MetroConfigModal({
       const rangeEnabled = isAutoMaintainedEstadoMetro(nextEstado) && Boolean(rangeDraft?.enabled);
       const rangeCheck = rangeEnabled
         ? validateFixedRangeDraft(rangeDraft)
-        : { valid: true, parsed: undefined };
+        : { valid: true, daysCount: 0, parsed: undefined };
       if (!rangeCheck.valid) anyError = true;
+      if (rangeEnabled && rangeCheck.parsed) {
+        totalGeneratedDays += rangeCheck.daysCount;
+      }
 
       if (nextEstado !== previousEstado || metroChanged || replacedMeter || (rangeEnabled && rangeCheck.parsed)) {
         const reactivatedFromAuto =
@@ -239,7 +294,7 @@ export function MetroConfigModal({
         });
       }
     });
-    return { changes: list, hasRangeErrors: anyError };
+    return { changes: list, hasRangeErrors: anyError, totalFixedReadings: totalGeneratedDays };
   }, [services, draftStateMap, draftReplacedMap, draftMetroNumMap, draftFixedRangeMap]);
 
   const stats = useMemo(() => {
@@ -302,10 +357,12 @@ export function MetroConfigModal({
   ) => {
     setDraftFixedRangeMap((prev) => {
       const todayIso = new Date().toISOString().slice(0, 10);
+      const fallbackYear = todayIso.slice(0, 4);
       const current = prev[id] ?? {
         enabled: false,
-        startDate: `${todayIso.slice(0, 4)}-01-01`,
-        endDate: todayIso,
+        selectedYear: fallbackYear,
+        startDate: `${fallbackYear}-01-01`,
+        endDate: `${fallbackYear}-12-31`,
         pico: '',
         dia: '',
         madrugada: '',
@@ -315,6 +372,44 @@ export function MetroConfigModal({
         ...prev,
         [id]: { ...current, ...patch },
       };
+    });
+  };
+
+  const applyFullYearPreset = (id: string, yearStr: string) => {
+    updateFixedRangeField(id, {
+      selectedYear: yearStr,
+      startDate: `${yearStr}-01-01`,
+      endDate: `${yearStr}-12-31`,
+    });
+  };
+
+  const applyFromLastToYearEndPreset = (
+    id: string,
+    yearStr: string,
+    lastReading: AutolecturaRecord | undefined
+  ) => {
+    const yearEnd = `${yearStr}-12-31`;
+    if (!lastReading?.fecha) {
+      applyFullYearPreset(id, yearStr);
+      return;
+    }
+    const nextDay = addDaysToIsoDate(lastReading.fecha, 1) || lastReading.fecha;
+    const clampedStart = nextDay <= yearEnd ? nextDay : `${yearStr}-01-01`;
+    updateFixedRangeField(id, {
+      selectedYear: yearStr,
+      startDate: clampedStart,
+      endDate: yearEnd,
+    });
+  };
+
+  const applyUntilTodayPreset = (id: string, yearStr: string) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const start = `${yearStr}-01-01`;
+    const end = todayIso >= start ? todayIso : `${yearStr}-12-31`;
+    updateFixedRangeField(id, {
+      selectedYear: yearStr,
+      startDate: start,
+      endDate: end,
     });
   };
 
@@ -360,10 +455,14 @@ export function MetroConfigModal({
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
             {submitting
-              ? 'Guardando...'
-              : changes.length > 0
-                ? `Guardar cambios (${changes.length})`
-                : 'Listo'}
+              ? totalFixedReadings > 0
+                ? `Generando ${totalFixedReadings} lecturas...`
+                : 'Guardando...'
+              : totalFixedReadings > 0
+                ? `Guardar y generar (${totalFixedReadings} lecturas)`
+                : changes.length > 0
+                  ? `Guardar cambios (${changes.length})`
+                  : 'Listo'}
           </button>
         </>
       }
@@ -374,7 +473,7 @@ export function MetroConfigModal({
             <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
             <div className="space-y-1">
               <p>
-                <strong>Metro defectuoso</strong> y <strong>Sin servicio</strong>: el sistema conserva y registra automáticamente cada día la última lectura registrada (también puedes fijar una lectura para todo un rango de fechas con consumo 0 kW). Al volver a <strong>Metro operativo</strong> podrás reanudar la captura manual aunque los valores no coincidan con los anteriores o reemplazar el metro.
+                <strong>Metro defectuoso</strong> y <strong>Sin servicio</strong>: el sistema conserva y registra automáticamente cada día la última lectura registrada. Con <strong>Fijar lectura por fechas (0 kW)</strong> puedes generar automáticamente todos los días del año (365/366 registros) en un solo clic. Al volver a <strong>Metro operativo</strong> podrás reanudar la captura manual aunque los valores no coincidan con los anteriores o reemplazar el metro.
               </p>
               <p>
                 <strong>No metrado</strong>: no exige autolecturas diarias ni se incluye en alertas o pendientes.
@@ -421,7 +520,7 @@ export function MetroConfigModal({
           </select>
         </div>
 
-        <div className="max-h-[410px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+        <div className="max-h-[430px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
           {filteredServices.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
               {services.length === 0
@@ -441,7 +540,16 @@ export function MetroConfigModal({
               const rangeDraft = draftFixedRangeMap[s.id];
               const rangeValidation = rangeDraft?.enabled
                 ? validateFixedRangeDraft(rangeDraft)
-                : { valid: true };
+                : { valid: true, daysCount: 0 };
+              const yearOptions = Array.from(
+                new Set([
+                  ...selectableYears,
+                  ...(rangeDraft?.selectedYear ? [rangeDraft.selectedYear] : []),
+                ])
+              )
+                .sort()
+                .reverse();
+              const activeYear = rangeDraft?.selectedYear || yearOptions[0] || String(new Date().getFullYear());
 
               return (
                 <div
@@ -512,7 +620,7 @@ export function MetroConfigModal({
                           onClick={() =>
                             updateFixedRangeField(s.id, { enabled: !rangeDraft?.enabled })
                           }
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-[#0B5CAD] hover:bg-blue-50 disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#0B5CAD] hover:bg-blue-50 disabled:opacity-60"
                         >
                           <CalendarRange className="h-3 w-3" aria-hidden="true" />
                           {rangeDraft?.enabled
@@ -522,7 +630,92 @@ export function MetroConfigModal({
                       </div>
 
                       {rangeDraft?.enabled && (
-                        <div className="space-y-2 border-t border-slate-200/80 pt-2">
+                        <div className="space-y-2.5 border-t border-slate-200/80 pt-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-100 bg-blue-50/70 px-2.5 py-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#084685]">
+                                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                Autocompletado rápido:
+                              </span>
+                              <select
+                                aria-label={`Año para generar lecturas de ${s.nombreServicio}`}
+                                value={activeYear}
+                                disabled={submitting}
+                                onChange={(e) => applyFullYearPreset(s.id, e.target.value)}
+                                className="rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-800"
+                              >
+                                {yearOptions.map((yr) => (
+                                  <option key={yr} value={yr}>
+                                    Año {yr}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => applyFullYearPreset(s.id, activeYear)}
+                                className="rounded border border-blue-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0B5CAD] hover:bg-blue-100"
+                              >
+                                Todo el año {activeYear} ({countDaysInclusive(`${activeYear}-01-01`, `${activeYear}-12-31`)} días)
+                              </button>
+                              {latestReading && (
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() =>
+                                    applyFromLastToYearEndPreset(s.id, activeYear, latestReading)
+                                  }
+                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                                >
+                                  Desde última lectura hasta 31/12
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => applyUntilTodayPreset(s.id, activeYear)}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                Del 01/01 hasta hoy
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {latestReading && (
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() =>
+                                    updateFixedRangeField(s.id, {
+                                      pico: String(latestReading.lecturaPico),
+                                      dia: String(latestReading.lecturaDia),
+                                      madrugada: String(latestReading.lecturaMadrugada),
+                                      reactivo: String(latestReading.lecturaReactivo),
+                                    })
+                                  }
+                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                                >
+                                  Copiar última lectura
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() =>
+                                  updateFixedRangeField(s.id, {
+                                    pico: '0',
+                                    dia: '0',
+                                    madrugada: '0',
+                                    reactivo: '0',
+                                  })
+                                }
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                Ceros (0 kW)
+                              </button>
+                            </div>
+                          </div>
+
                           <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
                             <div>
                               <label className="mb-0.5 block text-[10px] font-medium text-slate-600">
@@ -624,8 +817,13 @@ export function MetroConfigModal({
                           {!rangeValidation.valid ? (
                             <p className="font-medium text-red-600">{rangeValidation.error}</p>
                           ) : (
-                            <p className="text-[10px] text-slate-500">
-                              Al guardar, se registrará esta misma lectura cada día del rango seleccionado (consumo diario = 0 kW).
+                            <p className="rounded bg-emerald-50 px-2.5 py-1.5 text-[10px] font-medium text-emerald-900">
+                              Al guardar, el sistema creará o actualizará automáticamente{' '}
+                              <span className="font-mono font-bold">{rangeValidation.daysCount}</span>{' '}
+                              registro{rangeValidation.daysCount === 1 ? '' : 's'} diario
+                              {rangeValidation.daysCount === 1 ? '' : 's'} (del{' '}
+                              <span className="font-mono">{rangeDraft.startDate}</span> al{' '}
+                              <span className="font-mono">{rangeDraft.endDate}</span>) con consumo diario = 0 kW.
                             </p>
                           )}
                         </div>
@@ -634,7 +832,7 @@ export function MetroConfigModal({
                   )}
 
                   {isReactivatedToOperativo && (
-                    <div className="rounded-lg border border-blue-200 bg-blue-50/80 p-3 text-[11px] text-blue-950 space-y-2">
+                    <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/80 p-3 text-[11px] text-blue-950">
                       <div className="flex items-start gap-2">
                         <RefreshCw
                           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B5CAD]"

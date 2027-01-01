@@ -40,6 +40,16 @@ export function addDaysToIsoDate(isoDate: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+export function countDaysInclusive(startDate: string, endDate: string): number {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDate.trim());
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endDate.trim());
+  if (!m1 || !m2) return 0;
+  const t1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const t2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  if (t2 < t1) return 0;
+  return Math.floor((t2 - t1) / 86_400_000) + 1;
+}
+
 export function getNextExpectedReadingDate(
   readings: AutolecturaRecord[],
   servicioId: string
@@ -877,7 +887,7 @@ export function buildMissingAutoMaintainedReadings(params: {
     let cursor = addDaysToIsoDate(lastReading.fecha, 1);
     let safetySteps = 0;
 
-    while (cursor && cursor <= targetEndDate && safetySteps < 400) {
+    while (cursor && cursor <= targetEndDate && safetySteps < 1500) {
       if (!existingDates.has(cursor)) {
         generated.push({
           id: `alec-${service.id}-${cursor}`,
@@ -947,7 +957,7 @@ export function buildFixedRangeReadings(params: {
   let cursor: string | null = startDate;
   let safetySteps = 0;
 
-  while (cursor && cursor <= endDate && safetySteps < 750) {
+  while (cursor && cursor <= endDate && safetySteps < 1500) {
     generated.push({
       id: `alec-${servicioId}-${cursor}`,
       servicioId,
