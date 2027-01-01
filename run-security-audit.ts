@@ -60,7 +60,7 @@ const secretPatterns: { label: string; regex: RegExp }[] = [
   { label: 'Uso de firebase-admin en cliente', regex: /from\s+['"]firebase-admin/ },
 ];
 
-const filesToScan = [
+const clientFilesToScan = [
   ...walkSourceFiles('src', new Set(['.ts', '.tsx', '.js', '.jsx', '.json'])),
   'firebase-applet-config.json',
   'firebase.json',
@@ -69,22 +69,67 @@ const filesToScan = [
 ].filter((rel) => fs.existsSync(path.join(rootDir, rel)));
 
 let secretsFound = 0;
-for (const rel of filesToScan) {
+for (const rel of clientFilesToScan) {
   const content = readText(rel) ?? '';
   for (const pat of secretPatterns) {
     if (pat.regex.test(content)) {
-      record(`Secretos: ${rel}`, 'FAIL', `Se detectó coincidencia de "${pat.label}".`);
+      record(`Secretos (cliente): ${rel}`, 'FAIL', `Se detectó coincidencia de "${pat.label}".`);
       secretsFound += 1;
     }
   }
 }
+
+const serverFilesToScan = [
+  ...walkSourceFiles('server', new Set(['.ts', '.tsx', '.js', '.jsx', '.json'])),
+  'server.ts',
+].filter((rel) => fs.existsSync(path.join(rootDir, rel)));
+
+for (const rel of serverFilesToScan) {
+  const content = readText(rel) ?? '';
+  for (const pat of secretPatterns.slice(0, 2)) {
+    if (pat.regex.test(content)) {
+      record(`Secretos (servidor): ${rel}`, 'FAIL', `Se detectó coincidencia de "${pat.label}".`);
+      secretsFound += 1;
+    }
+  }
+  if (/from\s+['"]firebase-admin\/(firestore|storage)/.test(content)) {
+    record(
+      `Starter Tier IAM: ${rel}`,
+      'WARN',
+      'Usa firebase-admin/firestore o storage, lo cual requiere IAM/Blaze (no disponible en Starter Tier).'
+    );
+  }
+}
+
 if (secretsFound === 0) {
   record(
-    'Secretos y credenciales',
+    'Secretos y aislamiento cliente/servidor',
     'PASS',
-    `Escaneados ${filesToScan.length} archivos sin llaves privadas, cuentas de servicio ni firebase-admin.`
+    `Escaneados ${clientFilesToScan.length} archivos cliente y ${serverFilesToScan.length} archivos servidor sin llaves privadas, cuentas de servicio ni firebase-admin en src/.`
   );
 }
+
+const hasLegacySqlDir = fs.existsSync(path.join(rootDir, 'src/db'));
+record(
+  'Fuente única de verdad (Firestore)',
+  hasLegacySqlDir ? 'FAIL' : 'PASS',
+  hasLegacySqlDir
+    ? 'Aún existe src/db/, generando ambigüedad frente a Firestore.'
+    : 'No existen esquemas SQL/Drizzle paralelos; Cloud Firestore es la única base operativa.'
+);
+
+const readmeContent = readText('README.md') ?? '';
+const envExampleContent = readText('.env.example') ?? '';
+const hasDocContradiction =
+  /no existe\s+`?server\.ts`?/i.test(readmeContent) ||
+  /no existe\s+`?server\.ts`?/i.test(envExampleContent);
+record(
+  'Coherencia documentación vs código',
+  hasDocContradiction ? 'FAIL' : 'PASS',
+  hasDocContradiction
+    ? 'README.md o .env.example aún afirman que no existe server.ts.'
+    : 'README.md y .env.example reflejan la arquitectura real (SPA + Express server.ts + Firestore).'
+);
 
 // 2. Auditar firestore.rules
 const rules = readText('firestore.rules');
@@ -140,22 +185,125 @@ if (!rules) {
     );
   }
 
-  // Avisos de diseño conocidos para revisión del propietario
+  // Verificar ausencia de correo administrador fijo (backdoor eliminado en Fase 2)
+  const clientCodeCombined = clientFilesToScan.map((rel) => readText(rel) ?? '').join('\n');
+  const hasHardcodedAdmin =
+    /isBootstrappedAdminEmail/.test(rules) ||
+    /BOOTSTRAP_ADMIN_EMAIL/.test(clientCodeCombined) ||
+    /yanoskyacosta@gmail\.com/i.test(rules) ||
+    /yanoskyacosta@gmail\.com/i.test(clientCodeCombined);
+  record(
+    'Sin correo administrador fijo',
+    hasHardcodedAdmin ? 'FAIL' : 'PASS',
+    hasHardcodedAdmin
+      ? 'Se detectó correo administrador fijo o helper isBootstrappedAdminEmail en reglas o cliente.'
+      : 'Bootstrap formalizado exclusivamente mediante /config_sistema/bootstrap atómico.'
+  );
+
+  // Verificar coherencia RBAC: hasModuleWrite hereda de roles_sistema y bloquea debeCambiarPassword
+  const hasWriteFallback =
+    /function\s+hasModuleWrite\(mod\)[\s\S]*?roles_sistema[\s\S]*?permisosPorDefecto/.test(rules);
+  record(
+    'Coherencia hasModuleWrite vs UI',
+    hasWriteFallback ? 'PASS' : 'FAIL',
+    hasWriteFallback
+      ? 'hasModuleWrite(mod) hereda permisosPorDefecto desde roles_sistema igual que la UI.'
+      : 'hasModuleWrite(mod) no hereda permisos predeterminados del rol.'
+  );
+
+  const hasPasswordProfileGate =
+    /sign_in_provider\s*==\s*'password'\s*&&\s*hasProfileDoc\(\)/.test(rules) &&
+    /hasCompletedPasswordChange\(\)/.test(rules);
+  record(
+    'Endurecimiento cuentas password',
+    hasPasswordProfileGate ? 'PASS' : 'FAIL',
+    hasPasswordProfileGate
+      ? 'isSignedInAndVerified() exige perfil existente para password y bloquea negocio si debeCambiarPassword == true.'
+      : 'Falta exigir hasProfileDoc() o bloqueo de debeCambiarPassword en firestore.rules.'
+  );
+
+  const periodLockedCols = [
+    'movimientos_combustible',
+    'movimientos_fincimex',
+    'modelo_5073_entregas',
+    'lubricantes_saldos_iniciales',
+    'lubricantes_movimientos',
+    'lubricantes_conciliaciones',
+    'autolecturas_electricas',
+    'electricidad_planes_mensuales',
+    'electricidad_planes_servicios',
+    'distribuciones_planes',
+    'distribuciones_asignaciones',
+    'distribuciones_diarias',
+    'distribuciones_detalles',
+    'otros_abastecimientos',
+    'distribuciones_boletas_asignacion',
+    'gee_operaciones',
+    'gee_une_mensual',
+  ];
+  const missingPeriodGuards = periodLockedCols.filter((colName) => {
+    const match = matchBlocks.find((m) => m[1] === colName);
+    return !match || !match[3].includes('isPeriodOpenForModule(');
+  });
+  const hasPeriodLockCollection =
+    /match\s+\/periodos_cerrados\/\{periodId\}/.test(rules) &&
+    missingPeriodGuards.length === 0;
+  record(
+    'Bloqueo de períodos contables en reglas',
+    hasPeriodLockCollection ? 'PASS' : 'FAIL',
+    hasPeriodLockCollection
+      ? `periodos_cerrados configurado y isPeriodOpenForModule aplicado a las ${periodLockedCols.length} colecciones operativas.`
+      : `Falta match /periodos_cerrados o isPeriodOpenForModule en: ${missingPeriodGuards.join(', ')}`
+  );
+
+  // Avisos de diseño conocidos para revisión del propietario (Starter Tier)
   if (rules.includes("sign_in_provider == 'password'")) {
     record(
-      'Decisión pendiente: cuentas password',
+      'Modo cuentas password (Starter Tier)',
       'WARN',
-      'isSignedInAndVerified() admite proveedor password para cuentas internas @usuarios.eaaam.local. Mantén deshabilitado el autorregistro público en Firebase Console.'
+      'isSignedInAndVerified() admite cuentas internas password solo si ya existe perfiles_usuario; el autorregistro público con password exige registro_publico.allowSelfRegistration == true.'
     );
   }
   if (rules.includes("'debeCambiarPassword'")) {
     record(
       'Límite SPA: debeCambiarPassword',
       'WARN',
-      'El usuario puede actualizar debeCambiarPassword desde cliente tras updatePassword(). La verificación estricta requiere backend o Cloud Functions.'
+      'El bloqueo de acceso a negocio aplica en reglas mientras debeCambiarPassword == true; el cambio en Auth sigue siendo cliente (Starter Tier sin Cloud Functions).'
     );
   }
 }
+
+// 2b. Verificar seguridad del motor de respaldo y restauración (Fase 5)
+const backupTypes = readText('src/types/backup.ts') ?? '';
+const backupEngine = readText('src/services/backupEngine.ts') ?? '';
+const backupCollectionsBlock =
+  backupTypes.match(
+    /export const BACKUP_COLLECTIONS[\s\S]*?export const BACKUP_PROTECTED_EXCLUDED_LABELS/
+  )?.[0] ?? '';
+const excludesProfilesAndPresence =
+  backupCollectionsBlock.length > 0 &&
+  !/name:\s*'perfiles_usuario'/.test(backupCollectionsBlock) &&
+  !/name:\s*'presencia_usuarios'/.test(backupCollectionsBlock);
+const protectsBootstrapDoc =
+  /name:\s*'config_sistema'[\s\S]*?singleDocIds:\s*\[\s*'registro_publico'\s*\]/.test(
+    backupCollectionsBlock
+  ) && !/singleDocIds:[^\]]*'bootstrap'/.test(backupCollectionsBlock);
+const protectsPeriodsAndAudit =
+  /name:\s*'periodos_cerrados'[\s\S]*?restorable:\s*false/.test(backupCollectionsBlock) &&
+  /name:\s*'auditoria_eventos'[\s\S]*?restorable:\s*false/.test(backupCollectionsBlock);
+const usesSha256 = backupEngine.includes('SHA-256');
+const backupSafe =
+  excludesProfilesAndPresence &&
+  protectsBootstrapDoc &&
+  protectsPeriodsAndAudit &&
+  usesSha256;
+record(
+  'Seguridad de respaldo y restauración (SHA-256)',
+  backupSafe ? 'PASS' : 'FAIL',
+  backupSafe
+    ? 'Respaldo excluye perfiles_usuario, presencia_usuarios y config_sistema/bootstrap; protege periodos_cerrados y auditoria_eventos (no restaurables) y valida SHA-256.'
+    : 'Revisar exclusiones protegidas en src/types/backup.ts o verificación SHA-256 en src/services/backupEngine.ts.'
+);
 
 // 3. Coherencia de configuración y scripts npm
 const fbConfigRaw = readText('firebase-applet-config.json');
@@ -194,10 +342,17 @@ if (pkgRaw) {
   );
   record(
     'Dependencia @firebase/rules-unit-testing',
-    hasRulesTestingPkg ? 'PASS' : 'WARN',
+    hasRulesTestingPkg ? 'PASS' : 'FAIL',
     hasRulesTestingPkg
-      ? 'Instalada en package.json.'
-      : 'No instalada. Para ejecutar pruebas en emulador instala: npm install -D @firebase/rules-unit-testing'
+      ? 'Declarada en package.json.'
+      : 'No declarada en package.json.'
+  );
+
+  const hasVitestPkg = Boolean(pkg.devDependencies?.['vitest'] || pkg.dependencies?.['vitest']);
+  record(
+    'Dependencia vitest',
+    hasVitestPkg ? 'PASS' : 'WARN',
+    hasVitestPkg ? 'Declarada en package.json.' : 'No declarada en package.json.'
   );
 }
 
@@ -214,7 +369,7 @@ record(
   hasJava ? 'PASS' : 'WARN',
   hasJava
     ? 'Java disponible; puedes ejecutar: npm run test:rules'
-    : 'Java no está instalado en este entorno. Instala JDK 17+ (o 21+) y ejecuta: npm run test:rules'
+    : 'Java no está instalado en este entorno local (se ejecuta en CI con JDK 21).'
 );
 
 // 5. Resumen

@@ -17,6 +17,10 @@ import {
   subscribeGeneralesCatalogs,
 } from '../services/generalesRepository';
 import {
+  fetchPeriodosCerradosDb,
+  subscribePeriodosCerradosDb,
+} from '../services/periodosRepository';
+import {
   fetchCombustibleDb,
   fetchDistribucionesDb,
   fetchElectricidadDb,
@@ -42,6 +46,7 @@ import type {
   GrupoElectrogenoPersistedState,
 } from '../types/grupoElectrogeno';
 import type { ModuleId } from '../types/navigation';
+import type { PeriodoCerradoRecord } from '../types/periodos';
 
 interface AppDataContextValue {
   catalogs: GeneralesCatalogState;
@@ -50,6 +55,9 @@ interface AppDataContextValue {
   generalesError: string | null;
   reloadGenerales: () => Promise<void>;
   reloadAll: () => Promise<void>;
+
+  periodosCerrados: PeriodoCerradoRecord[];
+  setPeriodosCerrados: React.Dispatch<React.SetStateAction<PeriodoCerradoRecord[]>>;
 
   fuelMovements: FuelMovementRecord[];
   setFuelMovements: React.Dispatch<React.SetStateAction<FuelMovementRecord[]>>;
@@ -113,6 +121,8 @@ export function AppDataProvider({
   );
   const [generalesLoading, setGeneralesLoading] = useState<boolean>(Boolean(authUserId));
   const [generalesError, setGeneralesError] = useState<string | null>(null);
+
+  const [periodosCerrados, setPeriodosCerrados] = useState<PeriodoCerradoRecord[]>([]);
 
   const [fuelMovements, setFuelMovements] = useState<FuelMovementRecord[]>(() =>
     createInitialFuelMovementsDemoData()
@@ -227,12 +237,13 @@ export function AppDataProvider({
       setGeneralesLoading(false);
     }
 
-    const [combRes, elecRes, elecPlanesRes, distRes, geeRes] = await Promise.allSettled([
+    const [combRes, elecRes, elecPlanesRes, distRes, geeRes, periodosRes] = await Promise.allSettled([
       canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
       canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
       canReadElectricidad ? fetchElectricidadPlanesDb() : Promise.resolve(null),
       canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
       canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
+      allowedSet.size > 0 ? fetchPeriodosCerradosDb() : Promise.resolve(null),
     ]);
 
     if (combRes.status === 'fulfilled' && combRes.value) {
@@ -263,11 +274,16 @@ export function AppDataProvider({
         operationTypes: mergeDefaultOperationTypes(remoteGee.operationTypes),
       });
     }
+
+    if (periodosRes.status === 'fulfilled' && periodosRes.value) {
+      setPeriodosCerrados(periodosRes.value);
+    }
   }, [allowedKey, authUserId]);
 
   useEffect(() => {
     if (!authUserId || !allowedKey) {
       setGeneralesLoading(false);
+      setPeriodosCerrados([]);
       return;
     }
 
@@ -309,6 +325,12 @@ export function AppDataProvider({
       allowedSet.has('reportes');
 
     const unsubs: Array<() => void> = [];
+
+    if (allowedSet.size > 0) {
+      unsubs.push(
+        subscribePeriodosCerradosDb((nextPeriodos) => setPeriodosCerrados(nextPeriodos))
+      );
+    }
 
     if (canReadGenerales) {
       setGeneralesLoading(true);
@@ -389,6 +411,8 @@ export function AppDataProvider({
         generalesError,
         reloadGenerales,
         reloadAll,
+        periodosCerrados,
+        setPeriodosCerrados,
         fuelMovements,
         setFuelMovements,
         fincimexMovements,

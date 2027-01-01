@@ -12,10 +12,15 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import { ClosedPeriodBanner } from '../../components/ui/ClosedPeriodBanner';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import {
+  getLockedPeriodForDate,
+  getLockedPeriodForYearMonth,
+} from '../../types/periodos';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 import {
   computeCardSubmayorPeriod,
@@ -126,6 +131,7 @@ export function CombustibleView({
     setFuelMovements,
     fincimexMovements,
     setFincimexMovements,
+    periodosCerrados,
   } = useAppData();
 
   const currentSub: CombustibleSubId =
@@ -516,6 +522,39 @@ export function CombustibleView({
     return computeFincimexPeriod(activeAccount, fincimexMovements, finYear, finMonth);
   }, [activeAccount, fincimexMovements, finYear, finMonth]);
 
+  const lockedMovPeriod = useMemo(
+    () =>
+      getLockedPeriodForDate(periodosCerrados, 'control_combustible', movDesde) ??
+      getLockedPeriodForDate(periodosCerrados, 'control_combustible', movHasta),
+    [periodosCerrados, movDesde, movHasta]
+  );
+
+  const lockedSubCardPeriod = useMemo(
+    () =>
+      subCardYear !== 'all' && subCardMonth !== 'all'
+        ? getLockedPeriodForYearMonth(
+            periodosCerrados,
+            'control_combustible',
+            Number(subCardYear),
+            Number(subCardMonth)
+          )
+        : null,
+    [periodosCerrados, subCardYear, subCardMonth]
+  );
+
+  const lockedFinPeriod = useMemo(
+    () =>
+      finYear !== 'all' && finMonth !== 'all'
+        ? getLockedPeriodForYearMonth(
+            periodosCerrados,
+            'control_combustible',
+            Number(finYear),
+            Number(finMonth)
+          )
+        : null,
+    [periodosCerrados, finYear, finMonth]
+  );
+
   // Datos de tarjetas del mismo combustible y período para el panel comparativo de conciliación
   const reconciliationCardsSummary = useMemo(() => {
     if (!activeAccount) return null;
@@ -709,6 +748,7 @@ export function CombustibleView({
          ========================================================== */}
       {currentSub === 'movimientos' && (
         <div className="space-y-4">
+          <ClosedPeriodBanner lockedPeriod={lockedMovPeriod} moduleId="control_combustible" compact />
           <DataTable<MovementTableRow>
             columns={movementColumns}
             rows={movementRows}
@@ -943,6 +983,8 @@ export function CombustibleView({
               </button>
             </div>
           </div>
+
+          <ClosedPeriodBanner lockedPeriod={lockedSubCardPeriod} moduleId="control_combustible" compact />
 
           {catalogs.tarjetas.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
@@ -1318,6 +1360,8 @@ export function CombustibleView({
               )}
             </div>
           </div>
+
+          <ClosedPeriodBanner lockedPeriod={lockedFinPeriod} moduleId="control_combustible" compact />
 
           {!activeAccount || !finPeriodResult ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">

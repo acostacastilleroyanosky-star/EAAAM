@@ -1,0 +1,47 @@
+name: EAAAM CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java JDK 21 (Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Lint Firestore rules
+        run: npm run lint:rules
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run static security audit
+        run: npm run audit:security
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run Firestore security rules tests
+        run: npm run test:rules

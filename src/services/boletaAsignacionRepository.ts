@@ -1,14 +1,14 @@
 import {
   collection,
-  deleteDoc,
   doc,
   limit,
   onSnapshot,
   query,
-  setDoc,
+  runTransaction,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { round2 } from './combustibleEngine';
+import { buildAccountingPeriodId } from '../types/periodos';
 import {
   OperationType,
   clampStr,
@@ -17,6 +17,7 @@ import {
   nonNegativeNum,
   sanitizeDocId,
 } from './firebaseClient';
+import { assertPeriodOpenInTransaction, isLockedPeriodError } from './periodosRepository';
 
 export interface BoletaAsignacionLinea {
   combustibleId: string;
@@ -170,19 +171,46 @@ export async function upsertBoletaAsignacionDb(
     updatedBy: clampStr(record.updatedBy || 'Usuario EAAAM', 150),
   };
 
+  const incomingPeriodId = buildAccountingPeriodId(year, month);
+  const targetRef = doc(db, COL_BOLETAS, id);
   try {
-    await setDoc(doc(db, COL_BOLETAS, id), payload);
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(targetRef);
+      const existingPeriodId = existingSnap.exists()
+        ? buildAccountingPeriodId(
+            Number(existingSnap.data()?.year ?? year),
+            Number(existingSnap.data()?.month ?? month)
+          )
+        : null;
+      await assertPeriodOpenInTransaction(tx, 'distribuciones', incomingPeriodId);
+      if (existingPeriodId && existingPeriodId !== incomingPeriodId) {
+        await assertPeriodOpenInTransaction(tx, 'distribuciones', existingPeriodId);
+      }
+      tx.set(targetRef, payload);
+    });
     return payload;
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.WRITE, `${COL_BOLETAS}/${id}`);
   }
 }
 
 export async function deleteBoletaAsignacionDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
+  const targetRef = doc(db, COL_BOLETAS, docId);
   try {
-    await deleteDoc(doc(db, COL_BOLETAS, docId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists()) return;
+      const existingPeriodId = buildAccountingPeriodId(
+        Number(snap.data()?.year ?? new Date().getFullYear()),
+        Number(snap.data()?.month ?? 1)
+      );
+      await assertPeriodOpenInTransaction(tx, 'distribuciones', existingPeriodId);
+      tx.delete(targetRef);
+    });
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.DELETE, `${COL_BOLETAS}/${docId}`);
   }
 }

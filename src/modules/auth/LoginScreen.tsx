@@ -89,8 +89,12 @@ export function LoginScreen({
 
   useEffect(() => {
     let active = true;
-    void fetchAuthPublicSettings().then((settings) => {
-      if (active) setAuthSettings(settings);
+    void fetchAuthPublicSettings({ force: true }).then((settings) => {
+      if (!active) return;
+      setAuthSettings(settings);
+      if (!settings.allowSelfRegistration) {
+        setMode((prev) => (prev === 'register' ? 'login' : prev));
+      }
     });
     return () => {
       active = false;
@@ -101,6 +105,11 @@ export function LoginScreen({
   const regStrength = evaluatePasswordStrength(regPassword);
 
   const switchMode = (nextMode: AuthMode) => {
+    if (nextMode === 'register' && !authSettings.allowSelfRegistration) {
+      setMode('login');
+      setAuthError('El registro público está deshabilitado por el administrador.');
+      return;
+    }
     setMode(nextMode);
     setAuthError(null);
     setResetSentMsg(null);

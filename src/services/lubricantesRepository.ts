@@ -1,11 +1,10 @@
 import {
   collection,
-  deleteDoc,
   doc,
   limit,
   onSnapshot,
   query,
-  setDoc,
+  runTransaction,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -21,6 +20,7 @@ import {
   DEFAULT_LUBRICANTE_FIRMANTES,
   LUBRICANTE_CATEGORIAS,
 } from '../types/lubricantes';
+import { buildAccountingPeriodId } from '../types/periodos';
 import {
   OperationType,
   clampStr,
@@ -29,6 +29,11 @@ import {
   nonNegativeNum,
   sanitizeDocId,
 } from './firebaseClient';
+import {
+  assertPeriodOpenInTransaction,
+  assertPeriodsOpenBatchDb,
+  isLockedPeriodError,
+} from './periodosRepository';
 
 const COL_SALDOS = 'lubricantes_saldos_iniciales';
 const COL_MOVIMIENTOS = 'lubricantes_movimientos';
@@ -221,10 +226,26 @@ export async function upsertLubricanteSaldoInicialDb(
   record: LubricanteSaldoInicialRecord
 ): Promise<LubricanteSaldoInicialRecord> {
   const payload = buildSaldoPayload(record);
+  const incomingPeriodId = buildAccountingPeriodId(payload.year, payload.month);
+  const targetRef = doc(db, COL_SALDOS, payload.id);
   try {
-    await setDoc(doc(db, COL_SALDOS, payload.id), payload);
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(targetRef);
+      const existingPeriodId = existingSnap.exists()
+        ? buildAccountingPeriodId(
+            Number(existingSnap.data()?.year ?? payload.year),
+            Number(existingSnap.data()?.month ?? payload.month)
+          )
+        : null;
+      await assertPeriodOpenInTransaction(tx, 'control_combustible', incomingPeriodId);
+      if (existingPeriodId && existingPeriodId !== incomingPeriodId) {
+        await assertPeriodOpenInTransaction(tx, 'control_combustible', existingPeriodId);
+      }
+      tx.set(targetRef, payload);
+    });
     return payload;
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.WRITE, `${COL_SALDOS}/${payload.id}`);
   }
 }
@@ -233,12 +254,16 @@ export async function upsertLubricanteSaldosBatchDb(
   records: LubricanteSaldoInicialRecord[]
 ): Promise<void> {
   if (records.length === 0) return;
+  const payloads = records.map(buildSaldoPayload);
+  await assertPeriodsOpenBatchDb(
+    'control_combustible',
+    payloads.map((p) => buildAccountingPeriodId(p.year, p.month))
+  );
   const CHUNK = 400;
   try {
-    for (let i = 0; i < records.length; i += CHUNK) {
+    for (let i = 0; i < payloads.length; i += CHUNK) {
       const batch = writeBatch(db);
-      records.slice(i, i + CHUNK).forEach((rec) => {
-        const payload = buildSaldoPayload(rec);
+      payloads.slice(i, i + CHUNK).forEach((payload) => {
         batch.set(doc(db, COL_SALDOS, payload.id), payload);
       });
       await batch.commit();
@@ -250,9 +275,20 @@ export async function upsertLubricanteSaldosBatchDb(
 
 export async function deleteLubricanteSaldoInicialDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
+  const targetRef = doc(db, COL_SALDOS, docId);
   try {
-    await deleteDoc(doc(db, COL_SALDOS, docId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists()) return;
+      const existingPeriodId = buildAccountingPeriodId(
+        Number(snap.data()?.year ?? new Date().getFullYear()),
+        Number(snap.data()?.month ?? 1)
+      );
+      await assertPeriodOpenInTransaction(tx, 'control_combustible', existingPeriodId);
+      tx.delete(targetRef);
+    });
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.DELETE, `${COL_SALDOS}/${docId}`);
   }
 }
@@ -296,20 +332,47 @@ export async function upsertLubricanteMovimientoDb(
   record: LubricanteMovimientoRecord
 ): Promise<LubricanteMovimientoRecord> {
   const payload = buildMovimientoPayload(record);
+  const incomingPeriodId = buildAccountingPeriodId(payload.year, payload.month);
+  const targetRef = doc(db, COL_MOVIMIENTOS, payload.id);
 
   try {
-    await setDoc(doc(db, COL_MOVIMIENTOS, payload.id), payload);
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(targetRef);
+      const existingPeriodId = existingSnap.exists()
+        ? buildAccountingPeriodId(
+            Number(existingSnap.data()?.year ?? payload.year),
+            Number(existingSnap.data()?.month ?? payload.month)
+          )
+        : null;
+      await assertPeriodOpenInTransaction(tx, 'control_combustible', incomingPeriodId);
+      if (existingPeriodId && existingPeriodId !== incomingPeriodId) {
+        await assertPeriodOpenInTransaction(tx, 'control_combustible', existingPeriodId);
+      }
+      tx.set(targetRef, payload);
+    });
     return payload;
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.WRITE, `${COL_MOVIMIENTOS}/${payload.id}`);
   }
 }
 
 export async function deleteLubricanteMovimientoDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
+  const targetRef = doc(db, COL_MOVIMIENTOS, docId);
   try {
-    await deleteDoc(doc(db, COL_MOVIMIENTOS, docId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists()) return;
+      const existingPeriodId = buildAccountingPeriodId(
+        Number(snap.data()?.year ?? new Date().getFullYear()),
+        Number(snap.data()?.month ?? 1)
+      );
+      await assertPeriodOpenInTransaction(tx, 'control_combustible', existingPeriodId);
+      tx.delete(targetRef);
+    });
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.DELETE, `${COL_MOVIMIENTOS}/${docId}`);
   }
 }
@@ -328,10 +391,15 @@ export async function upsertLubricanteConciliacionDb(
     updatedBy: clampStr(record.updatedBy || 'Usuario EAAAM', 150),
   };
 
+  const targetRef = doc(db, COL_CONCILIACIONES, payload.id);
   try {
-    await setDoc(doc(db, COL_CONCILIACIONES, payload.id), payload);
+    await runTransaction(db, async (tx) => {
+      await assertPeriodOpenInTransaction(tx, 'control_combustible', periodId);
+      tx.set(targetRef, payload);
+    });
     return payload;
   } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
     handleFirestoreError(error, OperationType.WRITE, `${COL_CONCILIACIONES}/${payload.id}`);
   }
 }

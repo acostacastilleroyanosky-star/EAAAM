@@ -21,9 +21,14 @@ import {
   Truck,
   Upload,
 } from 'lucide-react';
+import { ClosedPeriodBanner } from '../../components/ui/ClosedPeriodBanner';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import {
+  getLockedPeriodForDate,
+  getLockedPeriodForYearMonth,
+} from '../../types/periodos';
 import { escapeCsvCell } from '../../utils/exportSanitize';
 import { round2 } from '../../services/combustibleEngine';
 import {
@@ -165,6 +170,7 @@ export function DistribucionesView({
     setDistribuciones,
     distribucionesFilter,
     setDistribucionesFilter,
+    periodosCerrados,
   } = useAppData();
 
   const currentTab: DistSubId = VALID_DIST_SUBMODULES.includes(activeSubmodule as DistSubId)
@@ -175,6 +181,16 @@ export function DistribucionesView({
     distribuciones;
   const { year: selectedYear, month: selectedMonth, fecha: selectedDate } =
     distribucionesFilter;
+
+  const lockedPeriod = useMemo(
+    () =>
+      selectedMonth !== 'all'
+        ? getLockedPeriodForYearMonth(periodosCerrados, 'distribuciones', selectedYear, selectedMonth)
+        : currentTab === 'dist_diaria'
+          ? getLockedPeriodForDate(periodosCerrados, 'distribuciones', selectedDate)
+          : null,
+    [periodosCerrados, selectedYear, selectedMonth, currentTab, selectedDate]
+  );
 
   // Sub-tabs internos & filtros específicos por sección
   const [planesSubView, setPlanesSubView] = useState<'listado' | 'resumen'>('listado');
@@ -1456,57 +1472,61 @@ export function DistribucionesView({
   };
 
   const renderSharedPeriodBar = (extraRight?: React.ReactNode) => (
-    <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="flex items-center gap-1.5">
-          <label htmlFor="dist-year" className="text-xs font-medium text-slate-600">
-            Año:
-          </label>
-          <select
-            id="dist-year"
-            value={selectedYear}
-            onChange={(e) =>
-              setDistribucionesFilter((prev) => ({
-                ...prev,
-                year: Number(e.target.value),
-              }))
-            }
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
-                Año {y}
-              </option>
-            ))}
-          </select>
+    <div className="space-y-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="dist-year" className="text-xs font-medium text-slate-600">
+              Año:
+            </label>
+            <select
+              id="dist-year"
+              value={selectedYear}
+              onChange={(e) =>
+                setDistribucionesFilter((prev) => ({
+                  ...prev,
+                  year: Number(e.target.value),
+                }))
+              }
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  Año {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="dist-month" className="text-xs font-medium text-slate-600">
+              Mes:
+            </label>
+            <select
+              id="dist-month"
+              value={selectedMonth}
+              onChange={(e) =>
+                setDistribucionesFilter((prev) => ({
+                  ...prev,
+                  month: e.target.value === 'all' ? 'all' : Number(e.target.value),
+                }))
+              }
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            >
+              <option value="all">Todos los meses</option>
+              {SPANISH_MONTHS.map((m, idx) => (
+                <option key={idx + 1} value={idx + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <label htmlFor="dist-month" className="text-xs font-medium text-slate-600">
-            Mes:
-          </label>
-          <select
-            id="dist-month"
-            value={selectedMonth}
-            onChange={(e) =>
-              setDistribucionesFilter((prev) => ({
-                ...prev,
-                month: e.target.value === 'all' ? 'all' : Number(e.target.value),
-              }))
-            }
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-          >
-            <option value="all">Todos los meses</option>
-            {SPANISH_MONTHS.map((m, idx) => (
-              <option key={idx + 1} value={idx + 1}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </div>
+        {extraRight && <div className="flex flex-wrap items-center gap-2">{extraRight}</div>}
       </div>
 
-      {extraRight && <div className="flex flex-wrap items-center gap-2">{extraRight}</div>}
+      <ClosedPeriodBanner lockedPeriod={lockedPeriod} moduleId="distribuciones" compact />
     </div>
   );
 

@@ -11,7 +11,9 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
+import { ClosedPeriodBanner } from '../../../components/ui/ClosedPeriodBanner';
 import { useAppData } from '../../../context/AppDataContext';
+import { getLockedPeriodForYearMonth } from '../../../types/periodos';
 import {
   subscribeBoletasAsignacion,
   type BoletaAsignacionRecord,
@@ -120,7 +122,18 @@ export function Modelo5073View({
     String(now.getMonth() + 1).padStart(2, '0')
   );
 
-  const { catalogs, fuelMovements, electricidadReadings, grupoElectrogeno } = useAppData();
+  const { catalogs, fuelMovements, electricidadReadings, grupoElectrogeno, periodosCerrados } = useAppData();
+
+  const lockedAccountingPeriod = useMemo(
+    () =>
+      getLockedPeriodForYearMonth(
+        periodosCerrados,
+        'control_combustible',
+        Number(selectedYear),
+        Number(selectedMonth)
+      ),
+    [periodosCerrados, selectedYear, selectedMonth]
+  );
   const [configVersions, setConfigVersions] = useState<Modelo5073ConfigVersionRecord[]>([]);
   const [entregas, setEntregas] = useState<Modelo5073EntregaRecord[]>([]);
   const [acumuladoAnterior, setAcumuladoAnterior] = useState<Modelo5073AcumuladoAnteriorRecord[]>(
@@ -1353,6 +1366,12 @@ export function Modelo5073View({
           </button>
         </div>
       </div>
+
+      <ClosedPeriodBanner
+        lockedPeriod={lockedAccountingPeriod}
+        moduleId="control_combustible"
+        compact
+      />
 
       {/* Aviso visual de candado cuando el mes está cerrado */}
       {isCurrentMonthClosed && (

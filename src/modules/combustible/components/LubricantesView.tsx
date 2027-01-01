@@ -13,7 +13,10 @@ import {
   Settings2,
   Trash2,
 } from 'lucide-react';
+import { ClosedPeriodBanner } from '../../../components/ui/ClosedPeriodBanner';
 import { Modal } from '../../../components/ui/Modal';
+import { useAppData } from '../../../context/AppDataContext';
+import { getLockedPeriodForYearMonth } from '../../../types/periodos';
 import { formatReadableFirebaseError } from '../../../services/firebaseClient';
 import { recordAuditSafely } from '../../../services/auditRepository';
 import { formatAuditTooltip, formatCompactAuditLabel } from '../../../utils/auditFormat';
@@ -102,10 +105,22 @@ export function LubricantesView({
   currentUserLabel = 'Usuario EAAAM',
   onNotify,
 }: LubricantesViewProps) {
+  const { periodosCerrados } = useAppData();
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
   const [showMovementsDetail, setShowMovementsDetail] = useState(false);
+
+  const lockedPeriod = useMemo(
+    () =>
+      getLockedPeriodForYearMonth(
+        periodosCerrados,
+        'control_combustible',
+        selectedYear,
+        selectedMonth
+      ),
+    [periodosCerrados, selectedYear, selectedMonth]
+  );
 
   const [allSaldos, setAllSaldos] = useState<LubricanteSaldoInicialRecord[]>([]);
   const [allMovimientos, setAllMovimientos] = useState<LubricanteMovimientoRecord[]>([]);
@@ -724,6 +739,8 @@ export function LubricantesView({
           </button>
         </div>
       </div>
+
+      <ClosedPeriodBanner lockedPeriod={lockedPeriod} moduleId="control_combustible" compact />
 
       {/* Avisos compactos */}
       {canCarryFromPrev && !readOnly && (

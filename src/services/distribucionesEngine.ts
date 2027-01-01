@@ -69,17 +69,14 @@ export function resolveFuelSlot(
     return mappings[fuel.id];
   }
   const normalized = fuel.nombre.trim().toUpperCase();
-  if (
-    normalized.includes('B-90') ||
-    normalized.includes('B90') ||
-    normalized.includes('REGULAR')
-  ) {
+  if (normalized.includes('B-90') || normalized.includes('B90')) {
     return 'B-90';
   }
   if (
     normalized.includes('B-94') ||
     normalized.includes('B94') ||
-    normalized.includes('ESPECIAL')
+    normalized.includes('B-95') ||
+    normalized.includes('B95')
   ) {
     return 'B-94';
   }
@@ -89,6 +86,12 @@ export function resolveFuelSlot(
     normalized.includes('GASOIL')
   ) {
     return 'DIESEL';
+  }
+  if (normalized.includes('REGULAR')) {
+    return 'B-90';
+  }
+  if (normalized.includes('ESPECIAL')) {
+    return 'B-94';
   }
   return null;
 }
@@ -102,8 +105,8 @@ export function resolveExecutionStatus(
 
   if (dist <= 0.005) return 'Pendiente';
   if (target <= 0) return dist > 0 ? 'Excedido' : 'Pendiente';
-  if (dist > target + 0.01) return 'Excedido';
-  if (Math.abs(dist - target) <= 0.01 || dist >= target) return 'Cumplido';
+  if (dist > round2(target + 0.01)) return 'Excedido';
+  if (round2(Math.abs(dist - target)) <= 0.01 || dist >= target) return 'Cumplido';
   return 'Parcial';
 }
 

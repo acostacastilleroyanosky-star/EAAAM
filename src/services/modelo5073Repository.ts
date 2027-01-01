@@ -5,6 +5,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   writeBatch,
   type Unsubscribe,
@@ -16,6 +17,8 @@ import {
   handleFirestoreError,
   sanitizeDocId,
 } from './firebaseClient';
+import { buildLockedPeriodErrorMessage } from './periodosRepository';
+import { isRecordLockingModule, type PeriodoCerradoRecord } from '../types/periodos';
 import {
   MODELO_5073_ACUMULADO_ANTERIOR_FILAS,
   MODELO_5073_MONTH_KEYS,
@@ -317,6 +320,31 @@ function normalizeOptSaldo(value: number | null | undefined, label: string): num
   return Math.round(value * 100) / 100;
 }
 
+function assertPeriodoSnapOpenForCombustible(
+  periodId: string,
+  snapData: Record<string, unknown> | undefined
+): void {
+  if (!snapData) return;
+  const rec: PeriodoCerradoRecord = {
+    id: periodId,
+    year: Number(snapData.year ?? 2000),
+    month: Number(snapData.month ?? 1),
+    cerrado: snapData.cerrado === true,
+    motivo: String(snapData.motivo ?? ''),
+    modulosBloqueados: Array.isArray(snapData.modulosBloqueados)
+      ? (snapData.modulosBloqueados as PeriodoCerradoRecord['modulosBloqueados'])
+      : ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno'],
+    cerradoPor: String(snapData.cerradoPor ?? ''),
+    cerradoPorUid: String(snapData.cerradoPorUid ?? ''),
+    cerradoEn: String(snapData.cerradoEn ?? ''),
+    updatedAt: String(snapData.updatedAt ?? ''),
+    updatedBy: String(snapData.updatedBy ?? ''),
+  };
+  if (isRecordLockingModule(rec, 'control_combustible')) {
+    throw new Error(buildLockedPeriodErrorMessage(periodId, 'control_combustible', rec.motivo));
+  }
+}
+
 export async function saveModelo5073EntregaDb(input: {
   year: number;
   month: number;
@@ -333,7 +361,10 @@ export async function saveModelo5073EntregaDb(input: {
   const year = Math.min(2100, Math.max(2000, Math.trunc(input.year)));
   const month = Math.min(12, Math.max(1, Math.trunc(input.month)));
   const docId = buildPeriodKey(year, month);
-  const rawDate = input.fechaEntrega !== undefined ? input.fechaEntrega : (input.existingRecord?.fechaEntrega ?? '');
+  const rawDate =
+    input.fechaEntrega !== undefined
+      ? input.fechaEntrega
+      : (input.existingRecord?.fechaEntrega ?? '');
   const cleanDate = clampStr(rawDate.trim(), 10);
   if (cleanDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
     throw new Error('La fecha de entrega debe tener el formato AAAA-MM-DD.');
@@ -345,52 +376,77 @@ export async function saveModelo5073EntregaDb(input: {
   ): number | null =>
     incoming !== undefined ? normalizeOptSaldo(incoming, label) : (existing ?? null);
 
-  const payload: Modelo5073EntregaRecord = {
-    id: docId,
-    year,
-    month,
-    fechaEntrega: cleanDate,
-    saldoAnteriorGasolinaMilesL: pickSaldo(
-      input.saldoAnteriorGasolinaMilesL,
-      input.existingRecord?.saldoAnteriorGasolinaMilesL,
-      'fila 041 (Col. 11)'
-    ),
-    saldoAnteriorDieselMilesL: pickSaldo(
-      input.saldoAnteriorDieselMilesL,
-      input.existingRecord?.saldoAnteriorDieselMilesL,
-      'fila 140 (Col. 11)'
-    ),
-    saldoAnterior042Col11: pickSaldo(
-      input.saldoAnterior042Col11,
-      input.existingRecord?.saldoAnterior042Col11,
-      'fila 042 (Col. 11)'
-    ),
-    saldoAnterior140Col6: pickSaldo(
-      input.saldoAnterior140Col6,
-      input.existingRecord?.saldoAnterior140Col6,
-      'fila 140 (Col. 6)'
-    ),
-    saldoAnterior220Col6: pickSaldo(
-      input.saldoAnterior220Col6,
-      input.existingRecord?.saldoAnterior220Col6,
-      'fila 220 (Col. 6)'
-    ),
-    saldoAnterior970Col6: pickSaldo(
-      input.saldoAnterior970Col6,
-      input.existingRecord?.saldoAnterior970Col6,
-      'fila 970 (Col. 6)'
-    ),
-    cerrado: input.existingRecord?.cerrado === true,
-    cerradoEn: clampStr(input.existingRecord?.cerradoEn ?? '', 64),
-    cerradoPor: clampStr(input.existingRecord?.cerradoPor ?? '', 150),
-    updatedAt: new Date().toISOString(),
-    updatedBy: clampStr(input.updatedBy || 'Usuario EAAAM', 150),
-  };
+  const entregaRef = doc(db, COL_ENTREGAS, docId);
+  const periodoRef = doc(db, 'periodos_cerrados', docId);
+  const nowIso = new Date().toISOString();
+  const safeUser = clampStr(input.updatedBy || 'Usuario EAAAM', 150);
 
   try {
-    await setDoc(doc(db, COL_ENTREGAS, docId), payload);
-    return payload;
+    return await runTransaction(db, async (tx) => {
+      const [entregaSnap, periodoSnap] = await Promise.all([
+        tx.get(entregaRef),
+        tx.get(periodoRef),
+      ]);
+      if (periodoSnap.exists()) {
+        assertPeriodoSnapOpenForCombustible(docId, periodoSnap.data() as Record<string, unknown>);
+      }
+      const liveExisting = entregaSnap.exists()
+        ? (entregaSnap.data() as Partial<Modelo5073EntregaRecord>)
+        : input.existingRecord;
+
+      const resolvedDate =
+        input.fechaEntrega !== undefined
+          ? cleanDate
+          : clampStr(liveExisting?.fechaEntrega ?? '', 10);
+
+      const payload: Modelo5073EntregaRecord = {
+        id: docId,
+        year,
+        month,
+        fechaEntrega: resolvedDate,
+        saldoAnteriorGasolinaMilesL: pickSaldo(
+          input.saldoAnteriorGasolinaMilesL,
+          liveExisting?.saldoAnteriorGasolinaMilesL,
+          'fila 041 (Col. 11)'
+        ),
+        saldoAnteriorDieselMilesL: pickSaldo(
+          input.saldoAnteriorDieselMilesL,
+          liveExisting?.saldoAnteriorDieselMilesL,
+          'fila 140 (Col. 11)'
+        ),
+        saldoAnterior042Col11: pickSaldo(
+          input.saldoAnterior042Col11,
+          liveExisting?.saldoAnterior042Col11,
+          'fila 042 (Col. 11)'
+        ),
+        saldoAnterior140Col6: pickSaldo(
+          input.saldoAnterior140Col6,
+          liveExisting?.saldoAnterior140Col6,
+          'fila 140 (Col. 6)'
+        ),
+        saldoAnterior220Col6: pickSaldo(
+          input.saldoAnterior220Col6,
+          liveExisting?.saldoAnterior220Col6,
+          'fila 220 (Col. 6)'
+        ),
+        saldoAnterior970Col6: pickSaldo(
+          input.saldoAnterior970Col6,
+          liveExisting?.saldoAnterior970Col6,
+          'fila 970 (Col. 6)'
+        ),
+        cerrado: liveExisting?.cerrado === true,
+        cerradoEn: clampStr(liveExisting?.cerradoEn ?? '', 64),
+        cerradoPor: clampStr(liveExisting?.cerradoPor ?? '', 150),
+        updatedAt: nowIso,
+        updatedBy: safeUser,
+      };
+      tx.set(entregaRef, payload);
+      return payload;
+    });
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('El período contable ')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${docId}`);
   }
 }
@@ -419,100 +475,179 @@ export async function closeModelo5073MonthBatchDb(input: {
 
   const nowIso = new Date().toISOString();
   const safeUser = clampStr(input.closedBy || 'Usuario EAAAM', 150);
-  const batch = writeBatch(db);
 
-  // 1. Bloquear el mes actual (manteniendo fecha de entrega y saldos previos)
-  const lockedPayload: Modelo5073EntregaRecord = {
-    id: currentDocId,
-    year,
-    month,
-    fechaEntrega: clampStr(input.existingEntrega?.fechaEntrega ?? '', 10),
-    saldoAnteriorGasolinaMilesL: input.existingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
-    saldoAnteriorDieselMilesL: input.existingEntrega?.saldoAnteriorDieselMilesL ?? null,
-    saldoAnterior042Col11: input.existingEntrega?.saldoAnterior042Col11 ?? null,
-    saldoAnterior140Col6: input.existingEntrega?.saldoAnterior140Col6 ?? null,
-    saldoAnterior220Col6: input.existingEntrega?.saldoAnterior220Col6 ?? null,
-    saldoAnterior970Col6: input.existingEntrega?.saldoAnterior970Col6 ?? null,
-    cerrado: true,
-    cerradoEn: nowIso,
-    cerradoPor: safeUser,
-    updatedAt: nowIso,
-    updatedBy: safeUser,
-  };
-  batch.set(doc(db, COL_ENTREGAS, currentDocId), lockedPayload);
-
-  // 2. Guardar saldos de cierre como base inicial del mes siguiente (solo campos numéricos presentes)
+  const normalizedSaldosToApply: Partial<Record<Modelo5073SaldoAnteriorKey, number>> = {};
   let savedSaldosCount = 0;
-  const mergedSaldos: Record<Modelo5073SaldoAnteriorKey, number | null> = {
-    saldoAnteriorGasolinaMilesL: input.nextExistingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
-    saldoAnteriorDieselMilesL: input.nextExistingEntrega?.saldoAnteriorDieselMilesL ?? null,
-    saldoAnterior042Col11: input.nextExistingEntrega?.saldoAnterior042Col11 ?? null,
-    saldoAnterior140Col6: input.nextExistingEntrega?.saldoAnterior140Col6 ?? null,
-    saldoAnterior220Col6: input.nextExistingEntrega?.saldoAnterior220Col6 ?? null,
-    saldoAnterior970Col6: input.nextExistingEntrega?.saldoAnterior970Col6 ?? null,
-  };
   for (const field of MODELO_5073_SALDOS_ANTERIORES_FIELDS) {
     const incomingVal = input.saldosCierre[field.key];
     if (typeof incomingVal === 'number') {
-      mergedSaldos[field.key] = normalizeOptSaldo(
-        incomingVal,
-        `fila ${field.fila} (Col. ${field.columna})`
-      );
+      normalizedSaldosToApply[field.key] =
+        normalizeOptSaldo(incomingVal, `fila ${field.fila} (Col. ${field.columna})`) ?? 0;
       savedSaldosCount += 1;
     }
   }
 
-  if (savedSaldosCount > 0) {
-    const nextPayload: Modelo5073EntregaRecord = {
-      id: nextDocId,
-      year: nextPeriod.year,
-      month: nextPeriod.month,
-      fechaEntrega: clampStr(input.nextExistingEntrega?.fechaEntrega ?? '', 10),
-      ...mergedSaldos,
-      cerrado: input.nextExistingEntrega?.cerrado === true,
-      cerradoEn: clampStr(input.nextExistingEntrega?.cerradoEn ?? '', 64),
-      cerradoPor: clampStr(input.nextExistingEntrega?.cerradoPor ?? '', 150),
-      updatedAt: nowIso,
-      updatedBy: safeUser,
-    };
-    batch.set(doc(db, COL_ENTREGAS, nextDocId), nextPayload);
-  }
-
-  // 3. Guardar valores de Columna 14 en Acumulado por mes (preservando los otros 11 meses)
-  const acumByKey = new Map(input.existingAcumuladoRecords.map((r) => [r.id, r]));
-  let savedAcumRows = 0;
-
+  const acumTargets: Array<{
+    fila: Modelo5073AcumuladoFila;
+    docId: string;
+    normalizedVal: number | null;
+    ref: ReturnType<typeof doc>;
+  }> = [];
   for (const rowMeta of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
     const incomingVal = input.col14Values[rowMeta.fila];
     if (typeof incomingVal !== 'number') continue;
-    const normalizedVal = normalizeOptSaldo(
-      incomingVal,
-      `fila ${rowMeta.fila} (${monthKey})`
-    );
+    const normalizedVal = normalizeOptSaldo(incomingVal, `fila ${rowMeta.fila} (${monthKey})`);
     const docId = sanitizeDocId(buildAcumuladoAnteriorKey(year, rowMeta.fila));
-    const existing = acumByKey.get(docId);
-    const mergedMonths = {} as Modelo5073MonthValues;
-    for (const mk of MODELO_5073_MONTH_KEYS) {
-      mergedMonths[mk] = existing?.[mk] ?? null;
-    }
-    mergedMonths[monthKey] = normalizedVal;
-
-    const acumPayload: Modelo5073AcumuladoAnteriorRecord = {
-      id: docId,
-      year,
+    acumTargets.push({
       fila: rowMeta.fila,
-      ...mergedMonths,
-      updatedAt: nowIso,
-      updatedBy: safeUser,
-    };
-    batch.set(doc(db, COL_ACUMULADO_ANTERIOR, docId), acumPayload);
-    savedAcumRows += 1;
+      docId,
+      normalizedVal,
+      ref: doc(db, COL_ACUMULADO_ANTERIOR, docId),
+    });
   }
 
+  const currentEntregaRef = doc(db, COL_ENTREGAS, currentDocId);
+  const currentPeriodoRef = doc(db, 'periodos_cerrados', currentDocId);
+  const nextEntregaRef = doc(db, COL_ENTREGAS, nextDocId);
+  const nextPeriodoRef = doc(db, 'periodos_cerrados', nextDocId);
+
   try {
-    await batch.commit();
-    return { savedAcumRows, savedSaldosCount };
+    return await runTransaction(db, async (tx) => {
+      // 1. Todas las lecturas atómicas primero (<= 14 documentos)
+      const [currentEntregaSnap, currentPeriodoSnap, nextEntregaSnap, nextPeriodoSnap, ...acumSnaps] =
+        await Promise.all([
+          tx.get(currentEntregaRef),
+          tx.get(currentPeriodoRef),
+          savedSaldosCount > 0 ? tx.get(nextEntregaRef) : Promise.resolve(null),
+          savedSaldosCount > 0 ? tx.get(nextPeriodoRef) : Promise.resolve(null),
+          ...acumTargets.map((t) => tx.get(t.ref)),
+        ]);
+
+      if (currentPeriodoSnap.exists()) {
+        assertPeriodoSnapOpenForCombustible(
+          currentDocId,
+          currentPeriodoSnap.data() as Record<string, unknown>
+        );
+      }
+      if (nextPeriodoSnap && nextPeriodoSnap.exists()) {
+        assertPeriodoSnapOpenForCombustible(
+          nextDocId,
+          nextPeriodoSnap.data() as Record<string, unknown>
+        );
+      }
+
+      const liveCurrent = currentEntregaSnap.exists()
+        ? (currentEntregaSnap.data() as Partial<Modelo5073EntregaRecord>)
+        : input.existingEntrega;
+
+      if (liveCurrent?.cerrado === true) {
+        throw new Error(`El período ${currentDocId} en Modelo 5073-09 ya fue cerrado por otro usuario.`);
+      }
+
+      // 2. Bloquear el mes actual preservando los datos reales del servidor
+      const lockedPayload: Modelo5073EntregaRecord = {
+        id: currentDocId,
+        year,
+        month,
+        fechaEntrega: clampStr(liveCurrent?.fechaEntrega ?? '', 10),
+        saldoAnteriorGasolinaMilesL: liveCurrent?.saldoAnteriorGasolinaMilesL ?? null,
+        saldoAnteriorDieselMilesL: liveCurrent?.saldoAnteriorDieselMilesL ?? null,
+        saldoAnterior042Col11: liveCurrent?.saldoAnterior042Col11 ?? null,
+        saldoAnterior140Col6: liveCurrent?.saldoAnterior140Col6 ?? null,
+        saldoAnterior220Col6: liveCurrent?.saldoAnterior220Col6 ?? null,
+        saldoAnterior970Col6: liveCurrent?.saldoAnterior970Col6 ?? null,
+        cerrado: true,
+        cerradoEn: nowIso,
+        cerradoPor: safeUser,
+        updatedAt: nowIso,
+        updatedBy: safeUser,
+      };
+      tx.set(currentEntregaRef, lockedPayload);
+
+      // 3. Guardar saldos de cierre como base inicial del mes siguiente desde estado vivo
+      if (savedSaldosCount > 0) {
+        const liveNext =
+          nextEntregaSnap && nextEntregaSnap.exists()
+            ? (nextEntregaSnap.data() as Partial<Modelo5073EntregaRecord>)
+            : input.nextExistingEntrega;
+
+        const mergedSaldos: Record<Modelo5073SaldoAnteriorKey, number | null> = {
+          saldoAnteriorGasolinaMilesL:
+            normalizedSaldosToApply.saldoAnteriorGasolinaMilesL ??
+            liveNext?.saldoAnteriorGasolinaMilesL ??
+            null,
+          saldoAnteriorDieselMilesL:
+            normalizedSaldosToApply.saldoAnteriorDieselMilesL ??
+            liveNext?.saldoAnteriorDieselMilesL ??
+            null,
+          saldoAnterior042Col11:
+            normalizedSaldosToApply.saldoAnterior042Col11 ??
+            liveNext?.saldoAnterior042Col11 ??
+            null,
+          saldoAnterior140Col6:
+            normalizedSaldosToApply.saldoAnterior140Col6 ??
+            liveNext?.saldoAnterior140Col6 ??
+            null,
+          saldoAnterior220Col6:
+            normalizedSaldosToApply.saldoAnterior220Col6 ??
+            liveNext?.saldoAnterior220Col6 ??
+            null,
+          saldoAnterior970Col6:
+            normalizedSaldosToApply.saldoAnterior970Col6 ??
+            liveNext?.saldoAnterior970Col6 ??
+            null,
+        };
+
+        const nextPayload: Modelo5073EntregaRecord = {
+          id: nextDocId,
+          year: nextPeriod.year,
+          month: nextPeriod.month,
+          fechaEntrega: clampStr(liveNext?.fechaEntrega ?? '', 10),
+          ...mergedSaldos,
+          cerrado: liveNext?.cerrado === true,
+          cerradoEn: clampStr(liveNext?.cerradoEn ?? '', 64),
+          cerradoPor: clampStr(liveNext?.cerradoPor ?? '', 150),
+          updatedAt: nowIso,
+          updatedBy: safeUser,
+        };
+        tx.set(nextEntregaRef, nextPayload);
+      }
+
+      // 4. Guardar valores de Columna 14 preservando los otros 11 meses desde Firestore
+      const fallbackAcumByKey = new Map(input.existingAcumuladoRecords.map((r) => [r.id, r]));
+      acumTargets.forEach((target, idx) => {
+        const snap = acumSnaps[idx];
+        const liveData = snap?.exists()
+          ? (snap.data() as Partial<Modelo5073AcumuladoAnteriorRecord>)
+          : fallbackAcumByKey.get(target.docId);
+
+        const mergedMonths = {} as Modelo5073MonthValues;
+        for (const mk of MODELO_5073_MONTH_KEYS) {
+          const val = liveData?.[mk];
+          mergedMonths[mk] = typeof val === 'number' && Number.isFinite(val) ? val : null;
+        }
+        mergedMonths[monthKey] = target.normalizedVal;
+
+        const acumPayload: Modelo5073AcumuladoAnteriorRecord = {
+          id: target.docId,
+          year,
+          fila: target.fila,
+          ...mergedMonths,
+          updatedAt: nowIso,
+          updatedBy: safeUser,
+        };
+        tx.set(target.ref, acumPayload);
+      });
+
+      return { savedAcumRows: acumTargets.length, savedSaldosCount };
+    });
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('El período ') || error.message.startsWith('El período contable '))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${currentDocId}`);
   }
 }
@@ -529,28 +664,47 @@ export async function reopenModelo5073MonthDb(input: {
   const nowIso = new Date().toISOString();
   const safeUser = clampStr(input.updatedBy || 'Usuario EAAAM', 150);
 
-  const payload: Modelo5073EntregaRecord = {
-    id: docId,
-    year,
-    month,
-    fechaEntrega: clampStr(input.existingEntrega?.fechaEntrega ?? '', 10),
-    saldoAnteriorGasolinaMilesL: input.existingEntrega?.saldoAnteriorGasolinaMilesL ?? null,
-    saldoAnteriorDieselMilesL: input.existingEntrega?.saldoAnteriorDieselMilesL ?? null,
-    saldoAnterior042Col11: input.existingEntrega?.saldoAnterior042Col11 ?? null,
-    saldoAnterior140Col6: input.existingEntrega?.saldoAnterior140Col6 ?? null,
-    saldoAnterior220Col6: input.existingEntrega?.saldoAnterior220Col6 ?? null,
-    saldoAnterior970Col6: input.existingEntrega?.saldoAnterior970Col6 ?? null,
-    cerrado: false,
-    cerradoEn: '',
-    cerradoPor: '',
-    updatedAt: nowIso,
-    updatedBy: safeUser,
-  };
+  const entregaRef = doc(db, COL_ENTREGAS, docId);
+  const periodoRef = doc(db, 'periodos_cerrados', docId);
 
   try {
-    await setDoc(doc(db, COL_ENTREGAS, docId), payload);
-    return payload;
+    return await runTransaction(db, async (tx) => {
+      const [entregaSnap, periodoSnap] = await Promise.all([
+        tx.get(entregaRef),
+        tx.get(periodoRef),
+      ]);
+      if (periodoSnap.exists()) {
+        assertPeriodoSnapOpenForCombustible(docId, periodoSnap.data() as Record<string, unknown>);
+      }
+
+      const live = entregaSnap.exists()
+        ? (entregaSnap.data() as Partial<Modelo5073EntregaRecord>)
+        : input.existingEntrega;
+
+      const payload: Modelo5073EntregaRecord = {
+        id: docId,
+        year,
+        month,
+        fechaEntrega: clampStr(live?.fechaEntrega ?? '', 10),
+        saldoAnteriorGasolinaMilesL: live?.saldoAnteriorGasolinaMilesL ?? null,
+        saldoAnteriorDieselMilesL: live?.saldoAnteriorDieselMilesL ?? null,
+        saldoAnterior042Col11: live?.saldoAnterior042Col11 ?? null,
+        saldoAnterior140Col6: live?.saldoAnterior140Col6 ?? null,
+        saldoAnterior220Col6: live?.saldoAnterior220Col6 ?? null,
+        saldoAnterior970Col6: live?.saldoAnterior970Col6 ?? null,
+        cerrado: false,
+        cerradoEn: '',
+        cerradoPor: '',
+        updatedAt: nowIso,
+        updatedBy: safeUser,
+      };
+      tx.set(entregaRef, payload);
+      return payload;
+    });
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('El período contable ')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `${COL_ENTREGAS}/${docId}`);
   }
 }
@@ -611,68 +765,110 @@ export async function moveOrCopyModelo5073AcumuladoMonthDb(input: {
     throw new Error('El mes de origen y destino deben ser diferentes.');
   }
 
-  const byKey = new Map(input.records.map((r) => [r.id, r]));
   const nowIso = new Date().toISOString();
   const safeUser = clampStr(input.updatedBy || 'Usuario EAAAM', 150);
-  const batch = writeBatch(db);
-  let movedCount = 0;
 
-  for (const rowMeta of MODELO_5073_ACUMULADO_ANTERIOR_FILAS) {
+  const pairs = MODELO_5073_ACUMULADO_ANTERIOR_FILAS.map((rowMeta) => {
     const srcId = sanitizeDocId(buildAcumuladoAnteriorKey(fromYear, rowMeta.fila));
-    const srcRec = byKey.get(srcId);
-    const val = srcRec?.[input.fromMonthKey] ?? null;
-    if (srcRec === undefined || val === null) continue;
-
-    movedCount += 1;
-
     const dstId = sanitizeDocId(buildAcumuladoAnteriorKey(toYear, rowMeta.fila));
-    const dstExisting = byKey.get(dstId);
-    const dstMonths = {} as Modelo5073MonthValues;
-    for (const mk of MODELO_5073_MONTH_KEYS) {
-      dstMonths[mk] = dstExisting?.[mk] ?? null;
-    }
-    dstMonths[input.toMonthKey] = normalizeOptSaldo(val, `fila ${rowMeta.fila} (${input.toMonthKey})`);
-
-    const dstPayload: Modelo5073AcumuladoAnteriorRecord = {
-      id: dstId,
-      year: toYear,
+    return {
       fila: rowMeta.fila,
-      ...dstMonths,
-      updatedAt: nowIso,
-      updatedBy: safeUser,
+      srcId,
+      dstId,
+      srcRef: doc(db, COL_ACUMULADO_ANTERIOR, srcId),
+      dstRef: doc(db, COL_ACUMULADO_ANTERIOR, dstId),
     };
-    batch.set(doc(db, COL_ACUMULADO_ANTERIOR, dstId), dstPayload);
+  });
 
-    if (input.deleteSource) {
-      const updatedSrcMonths = {} as Modelo5073MonthValues;
-      let anyRemaining = false;
-      for (const mk of MODELO_5073_MONTH_KEYS) {
-        const nextVal = mk === input.fromMonthKey ? null : (srcRec[mk] ?? null);
-        updatedSrcMonths[mk] = nextVal;
-        if (nextVal !== null) anyRemaining = true;
+  try {
+    return await runTransaction(db, async (tx) => {
+      // Leer todos los documentos origen y destino antes de escribir (<= 20 docs)
+      const uniqueRefMap = new Map<string, ReturnType<typeof doc>>();
+      for (const p of pairs) {
+        uniqueRefMap.set(p.srcId, p.srcRef);
+        uniqueRefMap.set(p.dstId, p.dstRef);
       }
+      const uniqueKeys = Array.from(uniqueRefMap.keys());
+      const snaps = await Promise.all(uniqueKeys.map((k) => tx.get(uniqueRefMap.get(k)!)));
+      const liveById = new Map<string, Partial<Modelo5073AcumuladoAnteriorRecord>>();
+      uniqueKeys.forEach((k, idx) => {
+        const s = snaps[idx];
+        if (s?.exists()) {
+          liveById.set(k, s.data() as Partial<Modelo5073AcumuladoAnteriorRecord>);
+        }
+      });
 
-      if (!anyRemaining) {
-        batch.delete(doc(db, COL_ACUMULADO_ANTERIOR, srcId));
-      } else {
-        const srcPayload: Modelo5073AcumuladoAnteriorRecord = {
-          id: srcId,
-          year: fromYear,
-          fila: rowMeta.fila,
-          ...updatedSrcMonths,
+      let movedCount = 0;
+
+      for (const p of pairs) {
+        const srcRec = liveById.get(p.srcId);
+        const val = srcRec?.[input.fromMonthKey] ?? null;
+        if (!srcRec || val === null) continue;
+
+        movedCount += 1;
+
+        const dstExisting = liveById.get(p.dstId);
+        const dstMonths = {} as Modelo5073MonthValues;
+        for (const mk of MODELO_5073_MONTH_KEYS) {
+          const cur = dstExisting?.[mk];
+          dstMonths[mk] = typeof cur === 'number' && Number.isFinite(cur) ? cur : null;
+        }
+        dstMonths[input.toMonthKey] = normalizeOptSaldo(
+          val,
+          `fila ${p.fila} (${input.toMonthKey})`
+        );
+
+        const dstPayload: Modelo5073AcumuladoAnteriorRecord = {
+          id: p.dstId,
+          year: toYear,
+          fila: p.fila,
+          ...dstMonths,
           updatedAt: nowIso,
           updatedBy: safeUser,
         };
-        batch.set(doc(db, COL_ACUMULADO_ANTERIOR, srcId), srcPayload);
+        // Si srcId == dstId (mismo año, distinto mes), mantener coherencia en mapa vivo
+        liveById.set(p.dstId, dstPayload);
+
+        if (input.deleteSource && p.srcId === p.dstId) {
+          dstMonths[input.fromMonthKey] = null;
+          dstPayload[input.fromMonthKey] = null;
+        }
+
+        tx.set(p.dstRef, dstPayload);
+
+        if (input.deleteSource && p.srcId !== p.dstId) {
+          const updatedSrcMonths = {} as Modelo5073MonthValues;
+          let anyRemaining = false;
+          for (const mk of MODELO_5073_MONTH_KEYS) {
+            const rawSrcVal = srcRec[mk];
+            const nextVal =
+              mk === input.fromMonthKey
+                ? null
+                : typeof rawSrcVal === 'number' && Number.isFinite(rawSrcVal)
+                  ? rawSrcVal
+                  : null;
+            updatedSrcMonths[mk] = nextVal;
+            if (nextVal !== null) anyRemaining = true;
+          }
+
+          if (!anyRemaining) {
+            tx.delete(p.srcRef);
+          } else {
+            const srcPayload: Modelo5073AcumuladoAnteriorRecord = {
+              id: p.srcId,
+              year: fromYear,
+              fila: p.fila,
+              ...updatedSrcMonths,
+              updatedAt: nowIso,
+              updatedBy: safeUser,
+            };
+            tx.set(p.srcRef, srcPayload);
+          }
+        }
       }
-    }
-  }
 
-  if (movedCount === 0) return 0;
-
-  try {
-    await batch.commit();
-    return movedCount;
+      return movedCount;
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, COL_ACUMULADO_ANTERIOR);
   }

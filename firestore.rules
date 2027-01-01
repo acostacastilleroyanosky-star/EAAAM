@@ -26,17 +26,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // DECISIÓN PENDIENTE DE REVISIÓN DEL PROPIETARIO:
-    // Las cuentas internas creadas por el administrador con nombre de usuario
-    // (@usuarios.eaaam.local) usan el proveedor 'password' y no disponen de buzón
-    // para verificar correo electrónico. Por ello se admite sign_in_provider == 'password'
-    // únicamente cuando el perfil ya existe y fue autorizado en perfiles_usuario.
-    // Requisito operativo: deshabilitar o restringir el autorregistro público de
-    // Correo/Contraseña en Firebase Console y crear cuentas internas solo por el admin.
+    // Cuentas internas creadas por el administrador (@usuarios.eaaam.local)
+    // usan proveedor 'password' sin buzón de correo; por ello se exige que
+    // ya cuenten con perfil autorizado en perfiles_usuario (authMethod == 'password').
+    // El autorregistro público con 'password' exige email_verified == true y que
+    // config_sistema/registro_publico.allowSelfRegistration esté habilitado.
     function isSignedInAndVerified() {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
-        request.auth.token.firebase.sign_in_provider == 'password'
+        (
+          request.auth.token.firebase.sign_in_provider == 'password' &&
+          hasProfileDoc() &&
+          (!('authMethod' in myProfile()) || myProfile().authMethod == 'password')
+        )
       );
     }
 
@@ -68,37 +70,37 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid)).data;
     }
 
-    function isBootstrappedAdminEmail() {
-      return isSignedIn() &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email == 'yanoskyacosta@gmail.com';
+    function hasCompletedPasswordChange() {
+      return !('debeCambiarPassword' in myProfile()) || myProfile().debeCambiarPassword != true;
     }
 
     function isAdmin() {
-      return isBootstrappedAdminEmail() || (
-        isSignedInAndVerified() &&
+      return isSignedInAndVerified() &&
         hasProfileDoc() &&
         myProfile().estado == 'activo' &&
+        hasCompletedPasswordChange() &&
         (
           myProfile().rol == 'administrador' ||
           (
             exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
             get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase == 'administrador'
           )
-        )
-      );
+        );
     }
 
     function isActiveUser() {
       return isSignedInAndVerified() &&
         hasProfileDoc() &&
         myProfile().estado == 'activo' &&
+        hasCompletedPasswordChange() &&
         myProfile().rol != 'pendiente';
     }
 
     function hasNonPendingRoleLevel() {
-      return !exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) ||
-        get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase != 'pendiente';
+      return myProfile().rol in ['administrador', 'operador', 'consultor'] || (
+        exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
+        get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase != 'pendiente'
+      );
     }
 
     function hasModuleRead(mod) {
@@ -122,12 +124,24 @@ service cloud.firestore {
       return isAdmin() || (
         isActiveUser() &&
         hasNonPendingRoleLevel() &&
-        myProfile().permisosModulos is map &&
-        myProfile().permisosModulos.get(mod, 'ninguno') == 'escritura' &&
+        !(mod in ['dashboard', 'reportes', 'usuarios']) &&
         myProfile().rol != 'consultor' &&
         (
-          !exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) ||
-          get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase != 'consultor'
+          myProfile().rol == 'operador' ||
+          (
+            exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
+            get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.nivelBase == 'operador'
+          )
+        ) &&
+        myProfile().permisosModulos is map &&
+        (
+          (mod in myProfile().permisosModulos && myProfile().permisosModulos[mod] == 'escritura') ||
+          (
+            !(mod in myProfile().permisosModulos) &&
+            exists(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)) &&
+            mod in get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.permisosPorDefecto &&
+            get(/databases/$(database)/documents/roles_sistema/$(myProfile().rol)).data.permisosPorDefecto[mod] == 'escritura'
+          )
         )
       );
     }
@@ -144,6 +158,33 @@ service cloud.firestore {
           hasModuleRead('reportes')
         )
       );
+    }
+
+    function periodKeyFromFecha(fecha) {
+      return fecha is string && fecha.size() >= 7 && fecha.matches('^\\d{4}-\\d{2}.*')
+        ? fecha[0:7]
+        : '';
+    }
+
+    function periodKeyFromYearMonth(year, month) {
+      return year is number && month is number && year >= 2000 && year <= 2100 && month >= 1 && month <= 12
+        ? string(int(year)) + '-' + (int(month) < 10 ? '0' + string(int(month)) : string(int(month)))
+        : '';
+    }
+
+    function isPeriodoDocBlockingModule(pData, mod) {
+      return pData.cerrado == true && (
+        !('modulosBloqueados' in pData) ||
+        !(pData.modulosBloqueados is list) ||
+        pData.modulosBloqueados.size() == 0 ||
+        (mod in pData.modulosBloqueados)
+      );
+    }
+
+    function isPeriodOpenForModule(periodKey, mod) {
+      return periodKey == '' ||
+        !exists(/databases/$(database)/documents/periodos_cerrados/$(periodKey)) ||
+        !isPeriodoDocBlockingModule(get(/databases/$(database)/documents/periodos_cerrados/$(periodKey)).data, mod);
     }
 
     // =========================================================================
@@ -827,6 +868,27 @@ service cloud.firestore {
         isOptString(data, 'metadata', 600);
     }
 
+    function isValidPeriodoCerrado(data) {
+      return data.keys().hasAll(['id', 'year', 'month', 'cerrado', 'motivo', 'modulosBloqueados', 'cerradoPor', 'cerradoPorUid', 'cerradoEn', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'year', 'month', 'cerrado', 'motivo', 'modulosBloqueados', 'cerradoPor', 'cerradoPorUid', 'cerradoEn', 'reabiertoPor', 'reabiertoEn', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.id.matches('^\\d{4}-\\d{2}$') &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.id == periodKeyFromYearMonth(data.year, data.month) &&
+        data.cerrado is bool &&
+        data.motivo is string && data.motivo.size() <= 300 &&
+        data.modulosBloqueados is list && data.modulosBloqueados.size() >= 1 && data.modulosBloqueados.size() <= 4 &&
+        data.modulosBloqueados[0] in ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno'] &&
+        data.cerradoPor is string && data.cerradoPor.size() <= 150 &&
+        data.cerradoPorUid is string && data.cerradoPorUid.size() <= 128 &&
+        data.cerradoEn is string && data.cerradoEn.size() <= 64 &&
+        isOptString(data, 'reabiertoPor', 150) &&
+        isOptString(data, 'reabiertoEn', 64) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
     // =========================================================================
     // CONNECTION TEST DOCUMENT
     // =========================================================================
@@ -849,11 +911,14 @@ service cloud.firestore {
         (
           docId == 'bootstrap' &&
           request.auth.token.email_verified == true &&
+          request.auth.token.firebase.sign_in_provider != 'password' &&
           isValidBootstrapSentinel(incoming()) &&
           incoming().adminUid == request.auth.uid &&
           incoming().adminEmail == request.auth.token.email &&
           !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
-          existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid))
+          existsAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid)).data.rol == 'administrador' &&
+          getAfter(/databases/$(database)/documents/perfiles_usuario/$(request.auth.uid)).data.estado == 'activo'
         ) ||
         (
           docId == 'registro_publico' &&
@@ -904,17 +969,20 @@ service cloud.firestore {
             isOwner(userId) &&
             (
               (
-                isBootstrappedAdminEmail() &&
-                incoming().rol == 'administrador' &&
-                incoming().estado == 'activo'
-              ) ||
-              (
+                request.auth.token.firebase.sign_in_provider != 'password' &&
                 !exists(/databases/$(database)/documents/config_sistema/bootstrap) &&
                 existsAfter(/databases/$(database)/documents/config_sistema/bootstrap) &&
                 incoming().rol == 'administrador' &&
                 incoming().estado == 'activo'
               ) ||
               (
+                (
+                  request.auth.token.firebase.sign_in_provider != 'password' ||
+                  (
+                    exists(/databases/$(database)/documents/config_sistema/registro_publico) &&
+                    get(/databases/$(database)/documents/config_sistema/registro_publico).data.allowSelfRegistration == true
+                  )
+                ) &&
                 incoming().rol == 'pendiente' &&
                 incoming().estado == 'pendiente' &&
                 incoming().permisosModulos.size() == 0
@@ -1082,19 +1150,29 @@ service cloud.firestore {
     match /movimientos_combustible/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelMovement(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'createdAt', 'tarjetaId', 'vehiculoId', 'choferId', 'combustibleId', 'numeroComprobante', 'tipoOperacion', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'control_combustible');
     }
 
     match /movimientos_fincimex/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFincimexMovement(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['cuentaId', 'fecha', 'createdAt', 'documento', 'debito', 'credito', 'enganchePos', 'devoluciones', 'otrasEntradas', 'otrasSalidas', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'control_combustible');
     }
 
     match /modelo_5073_config_versiones/{docId} {
@@ -1109,15 +1187,19 @@ service cloud.firestore {
     match /modelo_5073_entregas/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
-      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == existing().id && (
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidModelo5073Entrega(incoming()) && incoming().id == existing().id &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible') && (
         (isAdmin() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'fechaEntrega', 'saldoAnteriorGasolinaMilesL', 'saldoAnteriorDieselMilesL', 'saldoAnterior042Col11', 'saldoAnterior140Col6', 'saldoAnterior220Col6', 'saldoAnterior970Col6', 'cerrado', 'cerradoEn', 'cerradoPor', 'updatedAt', 'updatedBy'])) ||
         (hasModuleWrite('control_combustible') &&
           (!('cerrado' in existing()) || existing().cerrado != true) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'fechaEntrega', 'saldoAnteriorGasolinaMilesL', 'saldoAnteriorDieselMilesL', 'saldoAnterior042Col11', 'saldoAnterior140Col6', 'saldoAnterior220Col6', 'saldoAnterior970Col6', 'cerrado', 'cerradoEn', 'cerradoPor', 'updatedAt', 'updatedBy']))
       );
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && (
+      allow delete: if isSignedInAndVerified() && isValidId(docId) &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible') && (
         isAdmin() ||
         (hasModuleWrite('control_combustible') && (!('cerrado' in existing()) || existing().cerrado != true))
       );
@@ -1135,28 +1217,43 @@ service cloud.firestore {
     match /lubricantes_saldos_iniciales/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteSaldoInicial(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteSaldoInicial(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteSaldoInicial(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible');
     }
 
     match /lubricantes_movimientos/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteMovimiento(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'tipo', 'fecha', 'documento', 'codigo', 'descripcion', 'categoria', 'um', 'ubicacion', 'cantidad', 'precio', 'importe', 'cuentaContable', 'contraparte', 'observaciones', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible');
     }
 
     match /lubricantes_conciliaciones/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteConciliacion(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteConciliacion(incoming()) && incoming().id == docId && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidLubricanteConciliacion(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'observaciones', 'firmantes', 'updatedAt', 'updatedBy']) && hasModuleWrite('control_combustible');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'observaciones', 'firmantes', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'control_combustible');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('control_combustible') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'control_combustible');
     }
 
     // =========================================================================
@@ -1165,30 +1262,46 @@ service cloud.firestore {
     match /autolecturas_electricas/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == docId && hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidAutolectura(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'autoGenerada', 'estadoMetroOrigen', 'cambioMetro', 'numeroMetro', 'createdBy', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'createdAt', 'lecturaPico', 'lecturaDia', 'lecturaMadrugada', 'lecturaReactivo', 'observaciones', 'autoGenerada', 'estadoMetroOrigen', 'cambioMetro', 'numeroMetro', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'electricidad') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'electricidad');
     }
 
     match /electricidad_planes_mensuales/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == docId && hasModuleWrite('electricidad');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == docId && hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanMensual(incoming()) && incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'planMensualAsignado', 'organismo', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+        incoming().diff(existing()).affectedKeys().hasOnly(['year', 'month', 'planMensualAsignado', 'organismo', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'electricidad');
     }
 
     match /electricidad_planes_servicios/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('electricidad') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow create: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == docId &&
-        existsAfter(/databases/$(database)/documents/electricidad_planes_mensuales/$(incoming().planMensualId)) && hasModuleWrite('electricidad');
+        existsAfter(/databases/$(database)/documents/electricidad_planes_mensuales/$(incoming().planMensualId)) &&
+        hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'electricidad');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidElectricidadPlanServicio(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['planMensualId', 'servicioId', 'year', 'month', 'planDia', 'planPico', 'planTotal', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('electricidad');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad');
+        incoming().diff(existing()).affectedKeys().hasOnly(['planMensualId', 'servicioId', 'year', 'month', 'planDia', 'planPico', 'planTotal', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'electricidad');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('electricidad') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'electricidad');
     }
 
     // =========================================================================
@@ -1197,46 +1310,71 @@ service cloud.firestore {
     match /distribuciones_planes/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPlan(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPlan(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelPlan(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'nombre', 'year', 'month', 'combustibleId', 'cantidadPlanificadaLitros', 'importePlanificadoCup', 'estado', 'observaciones', 'modificationHistory', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones');
     }
 
     match /distribuciones_asignaciones/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelAssignment(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidFuelAssignment(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidFuelAssignment(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'year', 'month', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'area', 'cantidadAsignadaLitros', 'importeAsignadoCup', 'estado', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'year', 'month', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'area', 'cantidadAsignadaLitros', 'importeAsignadoCup', 'estado', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones');
     }
 
     match /distribuciones_diarias/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistribution(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistribution(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistribution(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'fecha', 'year', 'month', 'codigoEntidad', 'nombreEntidad', 'aprobadoPor', 'observaciones', 'estado', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'fecha', 'year', 'month', 'codigoEntidad', 'nombreEntidad', 'aprobadoPor', 'observaciones', 'estado', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones');
     }
 
     match /distribuciones_detalles/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistributionDetail(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistributionDetail(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidDailyDistributionDetail(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['distributionId', 'fecha', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'planId', 'assignmentId', 'sourceMovementId', 'numeroComprobante', 'origen', 'planLitros', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['distributionId', 'fecha', 'tarjetaId', 'numeroTarjetaSnapshot', 'vehiculoId', 'choferId', 'combustibleId', 'planId', 'assignmentId', 'sourceMovementId', 'numeroComprobante', 'origen', 'planLitros', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'distribuciones');
     }
 
     match /otros_abastecimientos/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidOtherFuelSupply(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidOtherFuelSupply(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidOtherFuelSupply(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'combustibleId', 'procedimiento', 'documento', 'destino', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'combustibleId', 'procedimiento', 'documento', 'destino', 'litros', 'precioAplicado', 'importeCup', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'distribuciones');
     }
 
     match /distribuciones_configuracion/{docId} {
@@ -1251,10 +1389,15 @@ service cloud.firestore {
     match /distribuciones_boletas_asignacion/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidBoletaAsignacion(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidBoletaAsignacion(incoming()) && incoming().id == docId && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidBoletaAsignacion(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'year', 'month', 'numeroBoleta', 'lineas', 'totalLitros', 'totalImporteCup', 'updatedAt', 'updatedBy']) && hasModuleWrite('distribuciones');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones');
+        incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'year', 'month', 'numeroBoleta', 'lineas', 'totalLitros', 'totalImporteCup', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'distribuciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('distribuciones') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'distribuciones');
     }
 
     // =========================================================================
@@ -1281,19 +1424,43 @@ service cloud.firestore {
     match /gee_operaciones/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('distribuciones') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeOperation(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'existenciaInicialManual', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'fecha', 'tipoOperacion', 'horaInicial', 'horaFinal', 'horometroInicial', 'horometroFinal', 'combustibleAbastecido', 'combustibleConsumido', 'existenciaInicialManual', 'coeficienteEnergiaAplicado', 'observaciones', 'firmaSupervisor', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'grupo_electrogeno');
     }
 
     match /gee_une_mensual/{docId} {
       allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('grupo_electrogeno') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
       allow list: if isSignedInAndVerified() && (hasModuleRead('grupo_electrogeno') || hasModuleRead('control_combustible') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
-      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno');
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == docId && hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'grupo_electrogeno');
       allow update: if isSignedInAndVerified() && isValidId(docId) && isValidGeeUneMonthly(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) && hasModuleWrite('grupo_electrogeno');
-      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno');
+        incoming().diff(existing()).affectedKeys().hasOnly(['generatorId', 'year', 'month', 'combustibleCertificadoUne', 'observaciones', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'grupo_electrogeno');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno') &&
+        isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'grupo_electrogeno');
+    }
+
+    // =========================================================================
+    // PERÍODOS CONTABLES CERRADOS
+    // =========================================================================
+    match /periodos_cerrados/{periodId} {
+      allow get: if isSignedInAndVerified() && isValidId(periodId) && (isActiveUser() || isAdmin());
+      allow list: if isSignedInAndVerified() && (isActiveUser() || isAdmin());
+      allow create, update: if isSignedInAndVerified() &&
+        isAdmin() &&
+        isValidId(periodId) &&
+        isValidPeriodoCerrado(incoming()) &&
+        incoming().id == periodId;
+      allow delete: if false;
     }
 
     // =========================================================================

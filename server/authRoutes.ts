@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, type AuthRequest } from './authMiddleware.ts';
 import { publicServerCache } from './cache.ts';
 import { SERVER_CONFIG, type AuthAttemptAction } from './config.ts';
 import { SlidingWindowLimiter, extractClientIp } from './rateLimiter.ts';

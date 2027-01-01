@@ -18,8 +18,7 @@ import { KpiCard } from '../../components/ui/KpiCard';
 import { useAppData } from '../../context/AppDataContext';
 import {
   addTipoVehiculoDb,
-  closeOpenHistoryForDriverDb,
-  closeOpenHistoryForVehicleDb,
+  assignVehicleDriverTransactionDb,
   compareHistorialChoferVehiculo,
   compareServiciosElectricos,
   compareVehiculosByMatricula,
@@ -35,12 +34,10 @@ import {
   deleteVehiculoDb,
   saveActividadDb,
   saveAreaDb,
-  saveChoferDb,
+  saveChoferWithBajaTransactionDb,
   saveFincimexDb,
-  saveHistorialChoferVehiculoDb,
   saveServicioElectricoDb,
   saveTarjetaDb,
-  saveVehiculoDb,
   updateCombustibleDb,
 } from '../../services/generalesRepository';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
@@ -727,30 +724,29 @@ export function GeneralesView({
     setAssigningCajaId(vehiculo.id);
     try {
       const todayIso = new Date().toISOString().slice(0, 10);
-      const updated = await saveVehiculoDb(
-        { ...vehiculo, choferId: CHOFER_CAJA_ID },
-        false,
-        currentUserLabel
-      );
-      const closedIds = await closeOpenHistoryForVehicleDb(vehiculo.id, choferBaja.fechaBaja || todayIso);
-      const createdEntry = await saveHistorialChoferVehiculoDb({
-        vehiculoId: vehiculo.id,
-        vehiculoMatriculaSnapshot: vehiculo.matricula,
-        choferId: CHOFER_CAJA_ID,
-        choferNombreSnapshot: CHOFER_CAJA_LABEL,
-        fechaInicio: todayIso,
-        fechaBaja: null,
-        motivo: `Pasado a Caja tras baja de ${choferBaja.nombreApellidos}`,
-      });
+      const fechaCierre = choferBaja.fechaBaja || todayIso;
+      const { vehiculo: updated, closedHistoryIds: closedIds, createdHistory: createdEntry } =
+        await assignVehicleDriverTransactionDb({
+          vehiculo: { ...vehiculo, choferId: CHOFER_CAJA_ID },
+          isCreate: false,
+          closeFechaBaja: fechaCierre,
+          newHistory: {
+            choferId: CHOFER_CAJA_ID,
+            choferNombreSnapshot: CHOFER_CAJA_LABEL,
+            fechaInicio: todayIso,
+            motivo: `Pasado a Caja tras baja de ${choferBaja.nombreApellidos}`,
+          },
+          actorName: currentUserLabel,
+        });
       setCatalogs((prev) => ({
         ...prev,
         vehiculos: prev.vehiculos
           .map((v) => (v.id === updated.id ? updated : v))
           .sort(compareVehiculosByMatricula),
         historial_chofer_vehiculo: [
-          createdEntry,
+          ...(createdEntry ? [createdEntry] : []),
           ...prev.historial_chofer_vehiculo.map((h) =>
-            closedIds.includes(h.id) ? { ...h, fechaBaja: choferBaja.fechaBaja || todayIso } : h
+            closedIds.includes(h.id) ? { ...h, fechaBaja: fechaCierre } : h
           ),
         ].sort(compareHistorialChoferVehiculo),
       }));
@@ -849,8 +845,31 @@ export function GeneralesView({
         const prevVehiculo = !isCreate ? (formState.record as VehiculoRecord | null) : null;
         const prevChoferId = prevVehiculo?.choferId ?? null;
         const nextChoferId = (payload.choferId as string | null) ?? null;
-        const saved = await saveVehiculoDb(
-          {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const driverChanged = prevChoferId !== nextChoferId;
+
+        const nextHistoryPayload =
+          driverChanged && nextChoferId
+            ? {
+                choferId: nextChoferId,
+                choferNombreSnapshot: isCajaChoferId(nextChoferId)
+                  ? CHOFER_CAJA_LABEL
+                  : driverById.get(nextChoferId)?.nombreApellidos ?? 'Chofer',
+                fechaInicio: todayIso,
+                motivo: isCajaChoferId(nextChoferId)
+                  ? 'Asignado a Caja'
+                  : isCreate
+                    ? 'Asignación inicial'
+                    : 'Reasignación de chofer',
+              }
+            : null;
+
+        const {
+          vehiculo: saved,
+          closedHistoryIds: closedIds,
+          createdHistory: createdHistoryEntry,
+        } = await assignVehicleDriverTransactionDb({
+          vehiculo: {
             id: isCreate ? undefined : editingId,
             matricula: payload.matricula as string,
             marca: payload.marca as string,
@@ -865,39 +884,12 @@ export function GeneralesView({
             ...prevAuditMeta,
           },
           isCreate,
-          currentUserLabel
-        );
+          closeFechaBaja: driverChanged && !isCreate && prevChoferId ? todayIso : undefined,
+          newHistory: nextHistoryPayload,
+          actorName: currentUserLabel,
+        });
         savedId = saved.id;
         auditSummary = `Vehículo ${saved.matricula} · ${saved.marca} ${saved.modelo}`;
-
-        const todayIso = new Date().toISOString().slice(0, 10);
-        let closedIds: string[] = [];
-        let createdHistoryEntry = null as GeneralesCatalogState['historial_chofer_vehiculo'][number] | null;
-
-        if (prevChoferId !== nextChoferId) {
-          if (!isCreate && prevChoferId) {
-            closedIds = await closeOpenHistoryForVehicleDb(saved.id, todayIso);
-          }
-          if (nextChoferId) {
-            const nextNombre = isCajaChoferId(nextChoferId)
-              ? CHOFER_CAJA_LABEL
-              : driverById.get(nextChoferId)?.nombreApellidos ?? 'Chofer';
-            const motivo = isCajaChoferId(nextChoferId)
-              ? 'Asignado a Caja'
-              : isCreate
-                ? 'Asignación inicial'
-                : 'Reasignación de chofer';
-            createdHistoryEntry = await saveHistorialChoferVehiculoDb({
-              vehiculoId: saved.id,
-              vehiculoMatriculaSnapshot: saved.matricula,
-              choferId: nextChoferId,
-              choferNombreSnapshot: nextNombre,
-              fechaInicio: todayIso,
-              fechaBaja: null,
-              motivo,
-            });
-          }
-        }
 
         setCatalogs((prev) => {
           const nextHistory = [
@@ -919,8 +911,10 @@ export function GeneralesView({
         const prevChofer = !isCreate ? (formState.record as ChoferRecord | null) : null;
         const prevFechaBaja = (prevChofer?.fechaBaja ?? '').trim();
         const nextFechaBaja = ((payload.fechaBaja as string) ?? '').trim();
-        const saved = await saveChoferDb(
-          {
+        const shouldCloseHistory = Boolean(!isCreate && nextFechaBaja && nextFechaBaja !== prevFechaBaja);
+
+        const { chofer: saved, closedHistoryIds: closedIds } = await saveChoferWithBajaTransactionDb({
+          chofer: {
             id: isCreate ? undefined : editingId,
             nombreApellidos: payload.nombreApellidos as string,
             carneIdentidad: payload.carneIdentidad as string,
@@ -932,19 +926,12 @@ export function GeneralesView({
             ...prevAuditMeta,
           },
           isCreate,
-          currentUserLabel
-        );
+          closeFechaBaja: shouldCloseHistory ? nextFechaBaja : undefined,
+          closeMotivo: shouldCloseHistory ? 'Baja del chofer' : undefined,
+          actorName: currentUserLabel,
+        });
         savedId = saved.id;
         auditSummary = `Chofer ${saved.nombreApellidos}${nextFechaBaja ? ` (Baja ${nextFechaBaja})` : ''}`;
-
-        let closedIds: string[] = [];
-        if (!isCreate && nextFechaBaja && nextFechaBaja !== prevFechaBaja) {
-          closedIds = await closeOpenHistoryForDriverDb(
-            saved.id,
-            nextFechaBaja,
-            'Baja del chofer'
-          );
-        }
 
         setCatalogs((prev) => ({
           ...prev,

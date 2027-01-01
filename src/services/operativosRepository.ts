@@ -7,6 +7,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   writeBatch,
   type Unsubscribe,
@@ -47,6 +48,12 @@ import type {
   ParameterChangeHistoryEntry,
 } from '../types/grupoElectrogeno';
 import {
+  buildAccountingPeriodId,
+  extractPeriodIdFromDate,
+  isRecordLockingModule,
+  type PeriodoModuloId,
+} from '../types/periodos';
+import {
   OperationType,
   auth,
   clampOptStr,
@@ -57,6 +64,15 @@ import {
   sanitizeDocId,
   type FirestoreErrorInfo,
 } from './firebaseClient';
+import {
+  assertPeriodOpenForYearMonthDb,
+  assertPeriodOpenInTransaction,
+  assertPeriodoDataOpen,
+  assertPeriodsOpenBatchDb,
+  buildLockedPeriodErrorMessage,
+  fetchPeriodosCerradosDb,
+  isLockedPeriodError,
+} from './periodosRepository';
 
 const COL = {
   movCombustible: 'movimientos_combustible',
@@ -102,6 +118,68 @@ async function commitInChunks(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function periodIdFromRawData(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return null;
+  if (typeof data.fecha === 'string') {
+    const byDate = extractPeriodIdFromDate(data.fecha);
+    if (byDate) return byDate;
+  }
+  const y = Number(data.year);
+  const m = Number(data.month);
+  if (Number.isFinite(y) && Number.isFinite(m) && y >= 2000 && y <= 2100 && m >= 1 && m <= 12) {
+    return buildAccountingPeriodId(y, m);
+  }
+  return null;
+}
+
+async function runDocWriteWithPeriodLock(
+  collectionName: string,
+  docId: string,
+  moduleId: PeriodoModuloId,
+  incomingPeriodId: string | null,
+  payload: object
+): Promise<void> {
+  const targetRef = doc(db, collectionName, docId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const targetSnap = await tx.get(targetRef);
+      const existingPeriodId = targetSnap.exists()
+        ? periodIdFromRawData(targetSnap.data() as Record<string, unknown>)
+        : null;
+
+      await assertPeriodOpenInTransaction(tx, moduleId, incomingPeriodId);
+      if (existingPeriodId && existingPeriodId !== incomingPeriodId) {
+        await assertPeriodOpenInTransaction(tx, moduleId, existingPeriodId);
+      }
+
+      tx.set(targetRef, payload);
+    });
+  } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
+    handleFirestoreError(error, OperationType.WRITE, `${collectionName}/${docId}`);
+  }
+}
+
+async function runDocDeleteWithPeriodLock(
+  collectionName: string,
+  docId: string,
+  moduleId: PeriodoModuloId
+): Promise<void> {
+  const targetRef = doc(db, collectionName, docId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const targetSnap = await tx.get(targetRef);
+      if (!targetSnap.exists()) return;
+      const existingPeriodId = periodIdFromRawData(targetSnap.data() as Record<string, unknown>);
+      await assertPeriodOpenInTransaction(tx, moduleId, existingPeriodId);
+      tx.delete(targetRef);
+    });
+  } catch (error) {
+    if (isLockedPeriodError(error)) throw error;
+    handleFirestoreError(error, OperationType.DELETE, `${collectionName}/${docId}`);
   }
 }
 
@@ -232,12 +310,13 @@ export async function upsertFuelMovementDb(
   actorName?: string
 ): Promise<void> {
   const payload = buildFuelMovementDoc(record, actorName);
-
-  try {
-    await setDoc(doc(db, COL.movCombustible, payload.id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.movCombustible}/${payload.id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.movCombustible,
+    payload.id,
+    'control_combustible',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
 }
 
 export async function upsertFuelMovementsBatchDb(
@@ -246,6 +325,10 @@ export async function upsertFuelMovementsBatchDb(
 ): Promise<FuelMovementRecord[]> {
   if (records.length === 0) return [];
   const payloads = records.map((r) => buildFuelMovementDoc(r, actorName));
+  await assertPeriodsOpenBatchDb(
+    'control_combustible',
+    payloads.map((p) => extractPeriodIdFromDate(p.fecha))
+  );
   const ops = payloads.map(
     (payload) => (batch: ReturnType<typeof writeBatch>) =>
       batch.set(doc(db, COL.movCombustible, payload.id), payload)
@@ -256,11 +339,7 @@ export async function upsertFuelMovementsBatchDb(
 
 export async function deleteFuelMovementDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.movCombustible, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.movCombustible}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.movCombustible, docId, 'control_combustible');
 }
 
 export async function upsertFincimexMovementDb(
@@ -289,20 +368,18 @@ export async function upsertFincimexMovementDb(
     updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
   };
 
-  try {
-    await setDoc(doc(db, COL.movFincimex, id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.movFincimex}/${id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.movFincimex,
+    id,
+    'control_combustible',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
 }
 
 export async function deleteFincimexMovementDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.movFincimex, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.movFincimex}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.movFincimex, docId, 'control_combustible');
 }
 
 // ============================================================================
@@ -384,12 +461,13 @@ export async function upsertAutolecturaDb(
   actorName?: string
 ): Promise<void> {
   const payload = buildAutolecturaDoc(record, actorName);
-
-  try {
-    await setDoc(doc(db, COL.autolecturas, payload.id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.autolecturas}/${payload.id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.autolecturas,
+    payload.id,
+    'electricidad',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
 }
 
 export async function upsertAutolecturasBatchDb(
@@ -397,34 +475,46 @@ export async function upsertAutolecturasBatchDb(
   actorName?: string
 ): Promise<void> {
   if (records.length === 0) return;
-  const ops = records.map((record) => {
-    const payload = buildAutolecturaDoc(record, actorName);
-    return (batch: ReturnType<typeof writeBatch>) =>
-      batch.set(doc(db, COL.autolecturas, payload.id), payload);
-  });
+  const payloads = records.map((record) => buildAutolecturaDoc(record, actorName));
+  await assertPeriodsOpenBatchDb(
+    'electricidad',
+    payloads.map((p) => extractPeriodIdFromDate(p.fecha))
+  );
+  const ops = payloads.map(
+    (payload) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.autolecturas, payload.id), payload)
+  );
   await commitInChunks(ops, COL.autolecturas);
 }
 
 export async function deleteAutolecturaDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.autolecturas, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.autolecturas}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.autolecturas, docId, 'electricidad');
 }
 
 export async function deleteAutolecturasBatchDb(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  const ops = ids.map((id) => {
-    const docId = sanitizeDocId(id);
-    return (batch: ReturnType<typeof writeBatch>) =>
-      batch.delete(doc(db, COL.autolecturas, docId));
-  });
+  const cleanIds = ids.map((id) => sanitizeDocId(id));
+  const snaps = await Promise.all(
+    cleanIds.map((docId) => getDoc(doc(db, COL.autolecturas, docId)))
+  );
+  const periodIds = snaps
+    .filter((s) => s.exists())
+    .map((s) => periodIdFromRawData(s.data() as Record<string, unknown>));
+  await assertPeriodsOpenBatchDb('electricidad', periodIds);
+  const ops = cleanIds.map(
+    (docId) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.delete(doc(db, COL.autolecturas, docId))
+  );
   await commitInChunks(ops, COL.autolecturas);
 }
 
 export async function deleteAllAutolecturasDb(): Promise<number> {
+  const periodos = await fetchPeriodosCerradosDb();
+  const locked = periodos.find((p) => isRecordLockingModule(p, 'electricidad'));
+  if (locked) {
+    throw new Error(buildLockedPeriodErrorMessage(locked.id, 'electricidad', locked.motivo));
+  }
   let deletedCount = 0;
   try {
     while (true) {
@@ -508,6 +598,10 @@ export async function saveElectricidadMonthlyPlansBulkDb(
 ): Promise<ElectricidadPlanMensualRecord[]> {
   if (plans.length === 0) return [];
   const payloads = plans.map(buildElectricidadPlanMensualDoc);
+  await assertPeriodsOpenBatchDb(
+    'electricidad',
+    payloads.map((p) => buildAccountingPeriodId(p.year, p.month))
+  );
   const ops = payloads.map(
     (payload) => (batch: ReturnType<typeof writeBatch>) =>
       batch.set(doc(db, COL.elecPlanesMensuales, payload.id), payload)
@@ -525,6 +619,7 @@ export async function saveElectricidadPlanMensualBatchDb(params: {
 }> {
   const monthlyPayload = buildElectricidadPlanMensualDoc(params.monthlyPlan);
   const cleanMonthlyId = monthlyPayload.id;
+  const periodId = buildAccountingPeriodId(monthlyPayload.year, monthlyPayload.month);
 
   const cleanAllocations: ElectricidadPlanServicioRecord[] = params.serviceAllocations.map((item) => {
     const cleanDia = nonNegativeNum(item.planDia);
@@ -545,6 +640,52 @@ export async function saveElectricidadPlanMensualBatchDb(params: {
     };
   });
 
+  if (cleanAllocations.length <= 400) {
+    const monthlyRef = doc(db, COL.elecPlanesMensuales, cleanMonthlyId);
+    const periodoRef = doc(db, 'periodos_cerrados', periodId);
+    try {
+      const mergedMonthly = await runTransaction(db, async (tx) => {
+        const [monthlySnap, periodoSnap] = await Promise.all([
+          tx.get(monthlyRef),
+          tx.get(periodoRef),
+        ]);
+        if (periodoSnap.exists()) {
+          assertPeriodoDataOpen(periodId, periodoSnap.data() as Record<string, unknown>, 'electricidad');
+        }
+        const liveData = monthlySnap.exists()
+          ? (monthlySnap.data() as Partial<ElectricidadPlanMensualRecord>)
+          : null;
+        if (liveData) {
+          const existingPeriod = buildAccountingPeriodId(
+            Number(liveData.year ?? monthlyPayload.year),
+            Number(liveData.month ?? monthlyPayload.month)
+          );
+          if (existingPeriod !== periodId) {
+            await assertPeriodOpenInTransaction(tx, 'electricidad', existingPeriod);
+          }
+        }
+        const finalMonthly: ElectricidadPlanMensualRecord = {
+          ...monthlyPayload,
+          createdAt: clampStr(liveData?.createdAt || monthlyPayload.createdAt, 64),
+          createdBy: clampStr(liveData?.createdBy || monthlyPayload.createdBy, 150),
+        };
+        tx.set(monthlyRef, finalMonthly);
+        cleanAllocations.forEach((svc) => {
+          tx.set(doc(db, COL.elecPlanesServicios, svc.id), svc);
+        });
+        return finalMonthly;
+      });
+      return {
+        monthlyPlan: mergedMonthly,
+        serviceAllocations: cleanAllocations,
+      };
+    } catch (error) {
+      if (isLockedPeriodError(error)) throw error;
+      handleFirestoreError(error, OperationType.WRITE, `${COL.elecPlanesMensuales}/${cleanMonthlyId}`);
+    }
+  }
+
+  await assertPeriodOpenForYearMonthDb('electricidad', monthlyPayload.year, monthlyPayload.month);
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
     (batch) => batch.set(doc(db, COL.elecPlanesMensuales, cleanMonthlyId), monthlyPayload),
     ...cleanAllocations.map(
@@ -565,13 +706,40 @@ export async function deleteElectricidadPlanMensualDb(
   serviceIdsToDelete: string[]
 ): Promise<void> {
   const cleanMonthlyId = sanitizeDocId(planMensualId);
+  const cleanServiceIds = serviceIdsToDelete.map((id) => sanitizeDocId(id));
+  const monthlyRef = doc(db, COL.elecPlanesMensuales, cleanMonthlyId);
+
+  if (cleanServiceIds.length <= 400) {
+    try {
+      await runTransaction(db, async (tx) => {
+        const monthlySnap = await tx.get(monthlyRef);
+        const existingPeriodId = monthlySnap.exists()
+          ? periodIdFromRawData(monthlySnap.data() as Record<string, unknown>)
+          : null;
+        await assertPeriodOpenInTransaction(tx, 'electricidad', existingPeriodId);
+        cleanServiceIds.forEach((cleanId) => {
+          tx.delete(doc(db, COL.elecPlanesServicios, cleanId));
+        });
+        tx.delete(monthlyRef);
+      });
+      return;
+    } catch (error) {
+      if (isLockedPeriodError(error)) throw error;
+      handleFirestoreError(error, OperationType.DELETE, `${COL.elecPlanesMensuales}/${cleanMonthlyId}`);
+    }
+  }
+
+  const monthlySnap = await getDoc(monthlyRef);
+  if (monthlySnap.exists()) {
+    const existingPeriodId = periodIdFromRawData(monthlySnap.data() as Record<string, unknown>);
+    await assertPeriodsOpenBatchDb('electricidad', [existingPeriodId]);
+  }
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
-    ...serviceIdsToDelete.map((id) => {
-      const cleanId = sanitizeDocId(id);
-      return (batch: ReturnType<typeof writeBatch>) =>
-        batch.delete(doc(db, COL.elecPlanesServicios, cleanId));
-    }),
-    (batch) => batch.delete(doc(db, COL.elecPlanesMensuales, cleanMonthlyId)),
+    ...cleanServiceIds.map(
+      (cleanId) => (batch: ReturnType<typeof writeBatch>) =>
+        batch.delete(doc(db, COL.elecPlanesServicios, cleanId))
+    ),
+    (batch) => batch.delete(monthlyRef),
   ];
   await commitInChunks(ops, COL.elecPlanesMensuales);
 }
@@ -813,38 +981,34 @@ function buildDetailDoc(record: DailyDistributionDetailRecord): DailyDistributio
 
 export async function upsertPlanDb(record: FuelPlanRecord): Promise<void> {
   const payload = buildPlanDoc(record);
-  try {
-    await setDoc(doc(db, COL.distPlanes, payload.id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.distPlanes}/${payload.id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.distPlanes,
+    payload.id,
+    'distribuciones',
+    buildAccountingPeriodId(payload.year, payload.month),
+    payload
+  );
 }
 
 export async function deletePlanDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.distPlanes, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.distPlanes}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.distPlanes, docId, 'distribuciones');
 }
 
 export async function upsertAssignmentDb(record: FuelAssignmentRecord): Promise<void> {
   const payload = buildAssignmentDoc(record);
-  try {
-    await setDoc(doc(db, COL.distAsignaciones, payload.id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.distAsignaciones}/${payload.id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.distAsignaciones,
+    payload.id,
+    'distribuciones',
+    buildAccountingPeriodId(payload.year, payload.month),
+    payload
+  );
 }
 
 export async function deleteAssignmentDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.distAsignaciones, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.distAsignaciones}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.distAsignaciones, docId, 'distribuciones');
 }
 
 export async function upsertDailyDistributionWithDetailsDb(
@@ -853,10 +1017,49 @@ export async function upsertDailyDistributionWithDetailsDb(
 ): Promise<void> {
   const distDoc = buildDistributionDoc(distribution);
   const distRef = doc(db, COL.distDiarias, distDoc.id);
+  const periodId =
+    extractPeriodIdFromDate(distDoc.fecha) ?? buildAccountingPeriodId(distDoc.year, distDoc.month);
+  const detDocs = detailsToUpsert.map(buildDetailDoc);
+  const detailPeriodIds = detDocs
+    .map((d) => extractPeriodIdFromDate(d.fecha))
+    .filter((id): id is string => Boolean(id));
+  const uniquePeriods = Array.from(new Set([periodId, ...detailPeriodIds]));
+
+  if (detDocs.length < 400 && uniquePeriods.length <= 5) {
+    try {
+      await runTransaction(db, async (tx) => {
+        const existingDistSnap = await tx.get(distRef);
+        const existingDistPeriod = existingDistSnap.exists()
+          ? periodIdFromRawData(existingDistSnap.data() as Record<string, unknown>)
+          : null;
+        const periodsToCheck = Array.from(
+          new Set([
+            ...uniquePeriods,
+            ...(existingDistPeriod ? [existingDistPeriod] : []),
+          ])
+        );
+        for (const pId of periodsToCheck) {
+          await assertPeriodOpenInTransaction(tx, 'distribuciones', pId);
+        }
+
+        if (detDocs.length === 0 || !existingDistSnap.exists()) {
+          tx.set(distRef, distDoc);
+        }
+        detDocs.forEach((detDoc) => {
+          tx.set(doc(db, COL.distDetalles, detDoc.id), detDoc);
+        });
+      });
+      return;
+    } catch (error) {
+      if (isLockedPeriodError(error)) throw error;
+      handleFirestoreError(error, OperationType.WRITE, `${COL.distDiarias}/${distDoc.id}`);
+    }
+  }
+
+  await assertPeriodsOpenBatchDb('distribuciones', uniquePeriods);
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
-  if (detailsToUpsert.length > 0) {
-    // Si otro usuario ya creó/actualizó la cabecera diaria, no la sobrescribimos al guardar solo líneas de detalle
+  if (detDocs.length > 0) {
     try {
       const existingDistSnap = await getDoc(distRef);
       if (!existingDistSnap.exists()) {
@@ -869,8 +1072,7 @@ export async function upsertDailyDistributionWithDetailsDb(
     ops.push((batch) => batch.set(distRef, distDoc));
   }
 
-  detailsToUpsert.forEach((d) => {
-    const detDoc = buildDetailDoc(d);
+  detDocs.forEach((detDoc) => {
     ops.push((batch) => batch.set(doc(db, COL.distDetalles, detDoc.id), detDoc));
   });
 
@@ -879,11 +1081,7 @@ export async function upsertDailyDistributionWithDetailsDb(
 
 export async function deleteDistributionDetailDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.distDetalles, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.distDetalles}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.distDetalles, docId, 'distribuciones');
 }
 
 export async function upsertOtherSupplyDb(record: OtherFuelSupplyRecord): Promise<void> {
@@ -905,20 +1103,18 @@ export async function upsertOtherSupplyDb(record: OtherFuelSupplyRecord): Promis
     updatedBy: clampStr(record.updatedBy, 150),
   };
 
-  try {
-    await setDoc(doc(db, COL.otrosAbast, id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.otrosAbast}/${id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.otrosAbast,
+    id,
+    'distribuciones',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
 }
 
 export async function deleteOtherSupplyDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.otrosAbast, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.otrosAbast}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.otrosAbast, docId, 'distribuciones');
 }
 
 export async function saveDistribucionesAuxDb(
@@ -951,6 +1147,16 @@ export async function importDistribucionesBatchDb(batchData: {
   distributions: DailyDistributionRecord[];
   details: DailyDistributionDetailRecord[];
 }): Promise<void> {
+  const periodIds: Array<string | null> = [
+    ...batchData.plans.map((p) => buildAccountingPeriodId(p.year, p.month)),
+    ...batchData.assignments.map((a) => buildAccountingPeriodId(a.year, a.month)),
+    ...batchData.distributions.map(
+      (dist) => extractPeriodIdFromDate(dist.fecha) ?? buildAccountingPeriodId(dist.year, dist.month)
+    ),
+    ...batchData.details.map((det) => extractPeriodIdFromDate(det.fecha)),
+  ];
+  await assertPeriodsOpenBatchDb('distribuciones', periodIds);
+
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
     ...batchData.plans.map((p) => {
       const d = buildPlanDoc(p);
@@ -1144,32 +1350,34 @@ function buildGeeOperationDoc(record: GeneratorOperationRecord): GeneratorOperat
 
 export async function upsertGeneratorOperationDb(record: GeneratorOperationRecord): Promise<void> {
   const payload = buildGeeOperationDoc(record);
-  try {
-    await setDoc(doc(db, COL.geeOperaciones, payload.id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.geeOperaciones}/${payload.id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.geeOperaciones,
+    payload.id,
+    'grupo_electrogeno',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
 }
 
 export async function upsertGeneratorOperationsBatchDb(
   records: GeneratorOperationRecord[]
 ): Promise<void> {
   if (records.length === 0) return;
-  const ops = records.map((record) => {
-    const docData = buildGeeOperationDoc(record);
-    return (batch: ReturnType<typeof writeBatch>) =>
-      batch.set(doc(db, COL.geeOperaciones, docData.id), docData);
-  });
+  const payloads = records.map(buildGeeOperationDoc);
+  await assertPeriodsOpenBatchDb(
+    'grupo_electrogeno',
+    payloads.map((p) => extractPeriodIdFromDate(p.fecha))
+  );
+  const ops = payloads.map(
+    (docData) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.geeOperaciones, docData.id), docData)
+  );
   await commitInChunks(ops, COL.geeOperaciones);
 }
 
 export async function deleteGeneratorOperationDb(id: string): Promise<void> {
   const docId = sanitizeDocId(id);
-  try {
-    await deleteDoc(doc(db, COL.geeOperaciones, docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `${COL.geeOperaciones}/${docId}`);
-  }
+  await runDocDeleteWithPeriodLock(COL.geeOperaciones, docId, 'grupo_electrogeno');
 }
 
 export async function upsertUneMonthlyDb(record: GeneratorUneMonthlyRecord): Promise<void> {
@@ -1185,11 +1393,13 @@ export async function upsertUneMonthlyDb(record: GeneratorUneMonthlyRecord): Pro
     updatedBy: clampStr(record.updatedBy, 150),
   };
 
-  try {
-    await setDoc(doc(db, COL.geeUneMensual, id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${COL.geeUneMensual}/${id}`);
-  }
+  await runDocWriteWithPeriodLock(
+    COL.geeUneMensual,
+    id,
+    'grupo_electrogeno',
+    buildAccountingPeriodId(payload.year, payload.month),
+    payload
+  );
 }
 
 // ============================================================================

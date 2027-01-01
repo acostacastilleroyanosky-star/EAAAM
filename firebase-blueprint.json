@@ -796,12 +796,33 @@
         "metadata": { "type": "string", "maxLength": 600 }
       },
       "required": ["id", "createdAt", "actorUid", "actorName", "actorFirstName", "module", "entity", "recordId", "action", "summary", "sensitive"]
+    },
+    "PeriodoCerrado": {
+      "title": "PeriodoCerrado",
+      "description": "Estado de cierre contable mensual (AAAA-MM) por módulos operativos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "cerrado": { "type": "boolean" },
+        "motivo": { "type": "string", "maxLength": 300 },
+        "modulosBloqueados": { "type": "array" },
+        "cerradoPor": { "type": "string", "maxLength": 150 },
+        "cerradoPorUid": { "type": "string", "maxLength": 128 },
+        "cerradoEn": { "type": "string", "maxLength": 64 },
+        "reabiertoPor": { "type": "string", "maxLength": 150 },
+        "reabiertoEn": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "year", "month", "cerrado", "motivo", "modulosBloqueados", "cerradoPor", "cerradoPorUid", "cerradoEn", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
     "/config_sistema/{docId}": {
       "schema": { "$ref": "#/entities/BootstrapSentinel" },
-      "description": "Documento de control atómico de bootstrap del primer administrador."
+      "description": "Documentos de control del sistema: 'bootstrap' (BootstrapSentinel atómico del primer administrador) y 'registro_publico' (AuthPublicConfig)."
     },
     "/roles_sistema/{roleCode}": {
       "schema": { "$ref": "#/entities/RoleDefinition" },
@@ -946,6 +967,10 @@
     "/lubricantes_conciliaciones/{docId}": {
       "schema": { "$ref": "#/entities/LubricanteConciliacion" },
       "description": "Aprobaciones, firmantes y observaciones de conciliación mensual de lubricantes."
+    },
+    "/periodos_cerrados/{periodId}": {
+      "schema": { "$ref": "#/entities/PeriodoCerrado" },
+      "description": "Control transversal de cierre y reapertura de períodos contables mensuales (AAAA-MM)."
     },
     "/auditoria_eventos/{docId}": {
       "schema": { "$ref": "#/entities/AuditEvent" },

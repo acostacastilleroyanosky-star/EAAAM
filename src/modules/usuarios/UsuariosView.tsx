@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  DatabaseBackup,
   Download,
   Eye,
   EyeOff,
   History,
   KeyRound,
   Lock,
+  LockOpen,
   Mail,
   Pencil,
   Plus,
@@ -39,13 +41,19 @@ import {
   sortUserProfiles,
   subscribeAllUserProfilesAndRoles,
 } from '../../services/authProfileRepository';
+import { useAppData } from '../../context/AppDataContext';
 import { formatReadableFirebaseError } from '../../services/firebaseClient';
 import { fetchAuditEventsDb, recordAuditSafely } from '../../services/auditRepository';
+import {
+  fetchPeriodosCerradosDb,
+  setPeriodoCerradoTransactionDb,
+} from '../../services/periodosRepository';
 import {
   ACCOUNT_STATUS_LABELS,
   BASE_LEVEL_LABELS,
   CONFIGURABLE_MODULES,
   DEFAULT_AUTH_PUBLIC_SETTINGS,
+  MIN_PASSWORD_LENGTH,
   findRoleDefinition,
   getRoleBadgeClass,
   type AuthPublicSettings,
@@ -58,8 +66,17 @@ import {
 } from '../../types/auth';
 import type { AuditActionType, AuditEventRecord, AuditModuleId } from '../../types/audit';
 import type { ModuleId } from '../../types/navigation';
+import {
+  PERIODO_MODULOS_ALL,
+  PERIODO_MODULO_LABELS,
+  buildAccountingPeriodId,
+  formatAccountingPeriodLabel,
+  type PeriodoCerradoRecord,
+  type PeriodoModuloId,
+} from '../../types/periodos';
 import { formatFullAuditDateTime, formatShortAuditDate } from '../../utils/auditFormat';
 import { escapeCsvCell } from '../../utils/exportSanitize';
+import { BackupRestorePanel } from './components/BackupRestorePanel';
 
 interface UsuariosViewProps {
   currentUserId: string;
@@ -137,7 +154,11 @@ function countAccessSummary(
   roleDef: RoleDefinitionRecord
 ): { lectura: number; escritura: number } {
   if (roleDef.nivelBase === 'administrador') {
-    return { lectura: 0, escritura: CONFIGURABLE_MODULES.length };
+    const writableCount = CONFIGURABLE_MODULES.filter((m) => m.supportsWrite).length;
+    return {
+      lectura: CONFIGURABLE_MODULES.length - writableCount,
+      escritura: writableCount,
+    };
   }
   if (roleDef.nivelBase === 'pendiente' || user.estado !== 'activo') {
     return { lectura: 0, escritura: 0 };
@@ -162,7 +183,10 @@ export function UsuariosView({
   onRolesChanged,
   onNotify,
 }: UsuariosViewProps) {
-  const [activeTab, setActiveTab] = useState<'usuarios' | 'roles' | 'config' | 'auditoria'>('usuarios');
+  const { periodosCerrados, setPeriodosCerrados, reloadAll } = useAppData();
+  const [activeTab, setActiveTab] = useState<
+    'usuarios' | 'roles' | 'config' | 'periodos' | 'respaldo' | 'auditoria'
+  >('usuarios');
   const [profiles, setProfiles] = useState<UserProfileRecord[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -223,6 +247,135 @@ export function UsuariosView({
   const [auditFromDate, setAuditFromDate] = useState('');
   const [auditToDate, setAuditToDate] = useState('');
   const [selectedAuditEvent, setSelectedAuditEvent] = useState<AuditEventRecord | null>(null);
+
+  // Gestión de períodos contables cerrados
+  const nowForPeriod = new Date();
+  const [periodYear, setPeriodYear] = useState<number>(nowForPeriod.getFullYear());
+  const [periodMonth, setPeriodMonth] = useState<number>(nowForPeriod.getMonth() + 1);
+  const [periodModulos, setPeriodModulos] = useState<PeriodoModuloId[]>([...PERIODO_MODULOS_ALL]);
+  const [periodMotivo, setPeriodMotivo] = useState('');
+  const [savingPeriod, setSavingPeriod] = useState(false);
+  const [periodRefreshing, setPeriodRefreshing] = useState(false);
+
+  const selectedPeriodId = buildAccountingPeriodId(periodYear, periodMonth);
+  const existingSelectedPeriod = useMemo(
+    () => periodosCerrados.find((p) => p.id === selectedPeriodId) ?? null,
+    [periodosCerrados, selectedPeriodId]
+  );
+
+  const periodYearOptions = useMemo(() => {
+    const years = new Set<number>();
+    const currentYr = new Date().getFullYear();
+    for (let y = currentYr - 3; y <= currentYr + 2; y += 1) years.add(y);
+    periodosCerrados.forEach((p) => {
+      if (Number.isInteger(p.year)) years.add(p.year);
+    });
+    years.add(periodYear);
+    return Array.from(years).sort((a, b) => b - a);
+  }, [periodYear, periodosCerrados]);
+
+  const refreshPeriodos = useCallback(async () => {
+    setPeriodRefreshing(true);
+    try {
+      const latest = await fetchPeriodosCerradosDb();
+      setPeriodosCerrados(latest);
+    } catch (err) {
+      onNotify(
+        'Error al actualizar períodos',
+        formatReadableFirebaseError(err, 'No se pudieron recargar los períodos contables.'),
+        'error'
+      );
+    } finally {
+      setPeriodRefreshing(false);
+    }
+  }, [onNotify, setPeriodosCerrados]);
+
+  const handleTogglePeriodModule = (modId: PeriodoModuloId) => {
+    setPeriodModulos((prev) =>
+      prev.includes(modId) ? prev.filter((item) => item !== modId) : [...prev, modId]
+    );
+  };
+
+  const handleApplyPeriodAction = async (cerrado: boolean, target?: PeriodoCerradoRecord) => {
+    const targetYear = target ? target.year : periodYear;
+    const targetMonth = target ? target.month : periodMonth;
+    const targetId = buildAccountingPeriodId(targetYear, targetMonth);
+    const modulosToSave = target
+      ? target.modulosBloqueados
+      : periodModulos.length > 0
+        ? periodModulos
+        : [...PERIODO_MODULOS_ALL];
+
+    if (cerrado && modulosToSave.length === 0) {
+      onNotify(
+        'Selecciona al menos un módulo',
+        'Marca al menos un módulo operativo para bloquear durante el cierre del período.',
+        'warning'
+      );
+      return;
+    }
+
+    setSavingPeriod(true);
+    try {
+      const saved = await setPeriodoCerradoTransactionDb({
+        year: targetYear,
+        month: targetMonth,
+        cerrado,
+        motivo: target
+          ? cerrado
+            ? target.motivo || 'Re-cierre contable mensual'
+            : periodMotivo.trim() || `Reapertura autorizada desde panel (${target.motivo || 'sin motivo previo'})`
+          : periodMotivo.trim(),
+        modulosBloqueados: modulosToSave,
+        actorName: currentUserLabel,
+      });
+
+      setPeriodosCerrados((prev) => {
+        const next = prev.filter((p) => p.id !== saved.id);
+        return [saved, ...next].sort((a, b) => b.id.localeCompare(a.id));
+      });
+      if (!target) {
+        setPeriodMotivo('');
+      }
+
+      const modLabels = saved.modulosBloqueados.map((m) => PERIODO_MODULO_LABELS[m]).join(', ');
+      recordAuditSafely({
+        module: 'usuarios',
+        entity: 'Período contable',
+        recordId: saved.id,
+        action: cerrado ? 'CERRAR' : 'REABRIR',
+        sensitive: true,
+        summary: cerrado
+          ? `Cerrado período ${formatAccountingPeriodLabel(saved.id)} (${saved.id}) para: ${modLabels}`
+          : `Reabierto período ${formatAccountingPeriodLabel(saved.id)} (${saved.id})`,
+        actorName: currentUserLabel,
+        metadata: {
+          periodId: saved.id,
+          cerrado: saved.cerrado,
+          modulosBloqueados: saved.modulosBloqueados,
+          motivo: saved.motivo,
+        },
+      });
+
+      onNotify(
+        cerrado
+          ? `Período ${formatAccountingPeriodLabel(targetId)} cerrado`
+          : `Período ${formatAccountingPeriodLabel(targetId)} reabierto`,
+        cerrado
+          ? `Bloqueadas las escrituras para: ${modLabels}.`
+          : 'El período quedó habilitado nuevamente para registros y ajustes.',
+        cerrado ? 'warning' : 'success'
+      );
+    } catch (err) {
+      onNotify(
+        cerrado ? 'No se pudo cerrar el período' : 'No se pudo reabrir el período',
+        formatReadableFirebaseError(err, 'Error al actualizar el estado del período contable.'),
+        'error'
+      );
+    } finally {
+      setSavingPeriod(false);
+    }
+  };
 
   const loadAuditEvents = useCallback(async () => {
     setAuditLoading(true);
@@ -613,7 +766,7 @@ export function UsuariosView({
       });
       onNotify(
         'Perfil eliminado',
-        `Se eliminó el perfil de acceso de ${deleteUserTarget.email}.`,
+        `Se eliminó el perfil y presencia de ${deleteUserTarget.email}. Si deseas impedir que vuelva a solicitar acceso, usa "Bloquear" o elimina su cuenta en Firebase Console.`,
         'info'
       );
       setDeleteUserTarget(null);
@@ -852,7 +1005,7 @@ export function UsuariosView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-1">
             <button
               type="button"
               onClick={() => setActiveTab('usuarios')}
@@ -891,6 +1044,30 @@ export function UsuariosView({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('periodos')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'periodos'
+                  ? 'bg-[#0B5CAD] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Períodos ({periodosCerrados.filter((p) => p.cerrado).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('respaldo')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'respaldo'
+                  ? 'bg-[#0B5CAD] text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <DatabaseBackup className="h-3.5 w-3.5" aria-hidden="true" />
+              Respaldo
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('auditoria')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 activeTab === 'auditoria'
@@ -926,20 +1103,38 @@ export function UsuariosView({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() =>
-              activeTab === 'auditoria' ? void loadAuditEvents() : void loadData()
-            }
-            disabled={activeTab === 'auditoria' ? auditLoading : loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${(activeTab === 'auditoria' ? auditLoading : loading) ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            Actualizar
-          </button>
+          {activeTab !== 'respaldo' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'auditoria') void loadAuditEvents();
+                else if (activeTab === 'periodos') void refreshPeriodos();
+                else void loadData();
+              }}
+              disabled={
+                activeTab === 'auditoria'
+                  ? auditLoading
+                  : activeTab === 'periodos'
+                    ? periodRefreshing
+                    : loading
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  (activeTab === 'auditoria'
+                    ? auditLoading
+                    : activeTab === 'periodos'
+                      ? periodRefreshing
+                      : loading)
+                    ? 'animate-spin'
+                    : ''
+                }`}
+                aria-hidden="true"
+              />
+              Actualizar
+            </button>
+          )}
         </div>
       </div>
 
@@ -1670,6 +1865,293 @@ export function UsuariosView({
         </div>
       )}
 
+      {activeTab === 'periodos' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <KpiCard
+              compact
+              title="Períodos cerrados"
+              value={String(periodosCerrados.filter((p) => p.cerrado).length)}
+              meta="Con bloqueo contable activo"
+              icon={Lock}
+            />
+            <KpiCard
+              compact
+              title="Períodos reabiertos"
+              value={String(periodosCerrados.filter((p) => !p.cerrado).length)}
+              meta="Historial de reaperturas"
+              icon={LockOpen}
+            />
+            <KpiCard
+              compact
+              title="Período seleccionado"
+              value={formatAccountingPeriodLabel(selectedPeriodId)}
+              meta={existingSelectedPeriod?.cerrado ? 'Cerrado en Firestore' : 'Abierto para registros'}
+              icon={Clock}
+            />
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Cierre y reapertura de períodos contables
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Al cerrar un mes, las reglas de Firestore y los repositorios impiden crear, editar, mover fechas o eliminar registros en los módulos bloqueados (incluidos administradores hasta reabrir).
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold ${
+                  existingSelectedPeriod?.cerrado
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                }`}
+              >
+                {existingSelectedPeriod?.cerrado ? (
+                  <>
+                    <Lock className="h-3 w-3" aria-hidden="true" />
+                    Cerrado ({selectedPeriodId})
+                  </>
+                ) : (
+                  <>
+                    <LockOpen className="h-3 w-3" aria-hidden="true" />
+                    Abierto ({selectedPeriodId})
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Año</label>
+                <select
+                  value={periodYear}
+                  onChange={(e) => setPeriodYear(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
+                >
+                  {periodYearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Mes</label>
+                <select
+                  value={periodMonth}
+                  onChange={(e) => setPeriodMonth(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                >
+                  {[
+                    'Enero',
+                    'Febrero',
+                    'Marzo',
+                    'Abril',
+                    'Mayo',
+                    'Junio',
+                    'Julio',
+                    'Agosto',
+                    'Septiembre',
+                    'Octubre',
+                    'Noviembre',
+                    'Diciembre',
+                  ].map((label, idx) => (
+                    <option key={idx + 1} value={idx + 1}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Motivo / referencia del cierre o reapertura
+                </label>
+                <input
+                  type="text"
+                  value={periodMotivo}
+                  onChange={(e) => setPeriodMotivo(e.target.value)}
+                  maxLength={300}
+                  placeholder="Ej. Cierre contable mensual conciliado"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  Módulos alcanzados por el candado
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPeriodModulos([...PERIODO_MODULOS_ALL])}
+                  disabled={Boolean(existingSelectedPeriod?.cerrado)}
+                  className="text-[11px] font-medium text-[#0B5CAD] hover:underline disabled:opacity-50"
+                >
+                  Seleccionar los 4 módulos
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {PERIODO_MODULOS_ALL.map((modId) => {
+                  const activeList = existingSelectedPeriod?.cerrado
+                    ? existingSelectedPeriod.modulosBloqueados
+                    : periodModulos;
+                  const checked = activeList.includes(modId);
+                  return (
+                    <label
+                      key={modId}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                        checked
+                          ? 'border-[#0B5CAD]/40 bg-blue-50/70 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-600'
+                      } ${existingSelectedPeriod?.cerrado ? 'opacity-75 cursor-not-allowed' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={Boolean(existingSelectedPeriod?.cerrado)}
+                        onChange={() => handleTogglePeriodModule(modId)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B5CAD] focus:ring-[#0B5CAD]"
+                      />
+                      <span className="font-medium">{PERIODO_MODULO_LABELS[modId]}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {existingSelectedPeriod?.cerrado ? (
+                <button
+                  type="button"
+                  disabled={savingPeriod}
+                  onClick={() => void handleApplyPeriodAction(false, existingSelectedPeriod)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-purple-300 bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60"
+                >
+                  <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingPeriod
+                    ? 'Procesando...'
+                    : `Reabrir ${formatAccountingPeriodLabel(selectedPeriodId)}`}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={savingPeriod || periodModulos.length === 0}
+                  onClick={() => void handleApplyPeriodAction(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingPeriod
+                    ? 'Cerrando período...'
+                    : `Cerrar período ${formatAccountingPeriodLabel(selectedPeriodId)}`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-2.5">
+              <h3 className="text-xs font-semibold text-slate-800">
+                Registro de períodos cerrados y reabiertos ({periodosCerrados.length})
+              </h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
+                    <th className="px-3 py-2.5 whitespace-nowrap">Período</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Estado</th>
+                    <th className="px-3 py-2.5">Módulos bloqueados</th>
+                    <th className="px-3 py-2.5">Motivo</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Última acción</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {periodosCerrados.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        No hay períodos cerrados registrados todavía. Todos los meses operativos están abiertos.
+                      </td>
+                    </tr>
+                  )}
+                  {periodosCerrados.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="font-semibold text-slate-900">
+                          {formatAccountingPeriodLabel(p.id)}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500">{p.id}</div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {p.cerrado ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            Cerrado
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <LockOpen className="h-3 w-3" aria-hidden="true" />
+                            Reabierto
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-700">
+                        {p.modulosBloqueados.map((m) => PERIODO_MODULO_LABELS[m]).join(' · ')}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-700">{p.motivo || '—'}</td>
+                      <td className="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">
+                        <div className="font-medium text-slate-800">
+                          {p.cerrado ? p.cerradoPor || p.updatedBy : p.reabiertoPor || p.updatedBy}
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-500">
+                          {formatFullAuditDateTime(p.cerrado ? p.cerradoEn || p.updatedAt : p.reabiertoEn || p.updatedAt)}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        {p.cerrado ? (
+                          <button
+                            type="button"
+                            disabled={savingPeriod}
+                            onClick={() => void handleApplyPeriodAction(false, p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800 hover:bg-purple-100 disabled:opacity-50"
+                          >
+                            <LockOpen className="h-3 w-3" aria-hidden="true" />
+                            Reabrir
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={savingPeriod}
+                            onClick={() => void handleApplyPeriodAction(true, p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            Volver a cerrar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'respaldo' && (
+        <BackupRestorePanel
+          currentUserLabel={currentUserLabel}
+          onRestoreCompleted={reloadAll}
+          onNotify={onNotify}
+        />
+      )}
+
       {/* Modal: Configurar Rol y Permisos por Módulo de un Usuario */}
       <Modal
         open={Boolean(editingUser)}
@@ -2011,8 +2493,16 @@ export function UsuariosView({
           <p>
             ¿Confirmas que deseas eliminar el perfil de{' '}
             <span className="font-semibold text-slate-900">{deleteUserTarget?.email}</span>? Perderá
-            todo acceso inmediato.
+            todo acceso inmediato a los módulos y se limpiará su presencia activa.
           </p>
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+            <strong>Nota de arquitectura (Starter Tier):</strong> El perfil en Firestore se elimina
+            al instante, pero la credencial de Firebase Authentication permanece registrada. Si el
+            usuario usa Google y vuelve a entrar, creará una solicitud nueva en estado{' '}
+            <em>Pendiente</em>. Para impedir permanentemente un reingreso, usa{' '}
+            <strong>Bloquear</strong> en lugar de eliminar, o borra el usuario en{' '}
+            <strong>Firebase Console → Authentication</strong>.
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -2181,7 +2671,7 @@ export function UsuariosView({
                   disabled={creatingUser}
                   value={createPassword}
                   onChange={(e) => setCreatePassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres`}
                   className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-3 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 <button

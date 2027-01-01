@@ -6,6 +6,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   where,
   writeBatch,
@@ -883,12 +884,18 @@ export async function deleteVehiculoDb(id: string): Promise<void> {
     const linkedCardsSnap = await getDocs(
       query(collection(db, COL.tarjetas), where('vehiculoId', '==', docId), limit(100))
     );
-    const batch = writeBatch(db);
-    linkedCardsSnap.docs.forEach((d) => {
-      batch.update(d.ref, { vehiculoId: null });
+    const vehicleRef = doc(db, COL.vehiculos, docId);
+    const cardRefs = linkedCardsSnap.docs.map((d) => d.ref);
+
+    await runTransaction(db, async (tx) => {
+      const cardSnaps = await Promise.all(cardRefs.map((ref) => tx.get(ref)));
+      cardSnaps.forEach((snap) => {
+        if (snap.exists() && snap.data()?.vehiculoId === docId) {
+          tx.update(snap.ref, { vehiculoId: null });
+        }
+      });
+      tx.delete(vehicleRef);
     });
-    batch.delete(doc(db, COL.vehiculos, docId));
-    await batch.commit();
     invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.vehiculos}/${docId}`);
@@ -936,12 +943,18 @@ export async function deleteChoferDb(id: string): Promise<void> {
     const linkedVehiclesSnap = await getDocs(
       query(collection(db, COL.vehiculos), where('choferId', '==', docId), limit(100))
     );
-    const batch = writeBatch(db);
-    linkedVehiclesSnap.docs.forEach((d) => {
-      batch.update(d.ref, { choferId: null });
+    const driverRef = doc(db, COL.choferes, docId);
+    const vehicleRefs = linkedVehiclesSnap.docs.map((d) => d.ref);
+
+    await runTransaction(db, async (tx) => {
+      const vehicleSnaps = await Promise.all(vehicleRefs.map((ref) => tx.get(ref)));
+      vehicleSnaps.forEach((snap) => {
+        if (snap.exists() && snap.data()?.choferId === docId) {
+          tx.update(snap.ref, { choferId: null });
+        }
+      });
+      tx.delete(driverRef);
     });
-    batch.delete(doc(db, COL.choferes, docId));
-    await batch.commit();
     invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.choferes}/${docId}`);
@@ -1120,84 +1133,107 @@ export async function updateCombustibleDb(
   closedDateForPreviousPrice: string,
   actorName?: string
 ): Promise<CombustibleRecord> {
-  const priceChanged =
-    Number(input.precioPorLitro.toFixed(2)) !== Number(existing.precioPorLitro.toFixed(2));
   const fuelId = sanitizeDocId(existing.id);
   const auditPatch = buildAuditPatchForSave(existing, false, actorName);
-
-  const fuelDoc = {
-    id: fuelId,
-    nombre: clampStr(input.nombre, 120),
-    precioPorLitro: nonNegativeNum(input.precioPorLitro),
-    fechaVigencia: clampStr(input.fechaVigencia, 20),
-    estado: input.estado,
-    observaciones: clampStr(input.observaciones, 500),
-    ...auditPatch,
-  };
+  const cleanPrecio = nonNegativeNum(input.precioPorLitro);
+  const cleanFechaVigencia = clampStr(input.fechaVigencia, 20);
+  const cleanNombre = clampStr(input.nombre, 120);
+  const cleanObs = clampStr(input.observaciones, 500);
+  const closedDate = clampOptStr(closedDateForPreviousPrice, 20);
 
   try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, COL.combustibles, fuelId), {
-      nombre: fuelDoc.nombre,
-      precioPorLitro: fuelDoc.precioPorLitro,
-      fechaVigencia: fuelDoc.fechaVigencia,
-      estado: fuelDoc.estado,
-      observaciones: fuelDoc.observaciones,
-      updatedAt: auditPatch.updatedAt,
-      updatedBy: auditPatch.updatedBy,
+    const openHistSnap = await getDocs(
+      query(
+        collection(db, COL.historialPrecios),
+        where('combustibleId', '==', fuelId),
+        where('fechaHasta', '==', null),
+        limit(50)
+      )
+    );
+    const fuelRef = doc(db, COL.combustibles, fuelId);
+    const openHistRefs = openHistSnap.docs.map((d) => d.ref);
+
+    const result = await runTransaction(db, async (tx) => {
+      const [fuelSnap, ...histSnaps] = await Promise.all([
+        tx.get(fuelRef),
+        ...openHistRefs.map((ref) => tx.get(ref)),
+      ]);
+      const livePrecio = fuelSnap.exists()
+        ? Number(fuelSnap.data()?.precioPorLitro ?? existing.precioPorLitro)
+        : existing.precioPorLitro;
+      const priceChanged = Number(cleanPrecio.toFixed(2)) !== Number(livePrecio.toFixed(2));
+
+      const fuelDoc = {
+        id: fuelId,
+        nombre: cleanNombre,
+        precioPorLitro: cleanPrecio,
+        fechaVigencia: cleanFechaVigencia,
+        estado: input.estado,
+        observaciones: cleanObs,
+        ...(fuelSnap.exists() && fuelSnap.data()?.createdAt
+          ? { createdAt: String(fuelSnap.data()?.createdAt) }
+          : auditPatch.createdAt
+            ? { createdAt: auditPatch.createdAt }
+            : {}),
+        ...(fuelSnap.exists() && fuelSnap.data()?.createdBy
+          ? { createdBy: String(fuelSnap.data()?.createdBy) }
+          : auditPatch.createdBy
+            ? { createdBy: auditPatch.createdBy }
+            : {}),
+        updatedAt: auditPatch.updatedAt,
+        updatedBy: auditPatch.updatedBy,
+      };
+
+      tx.set(fuelRef, fuelDoc);
+
+      let updatedHistory = existing.historialPrecios;
+      if (priceChanged) {
+        const closedHistIds = new Set<string>();
+        histSnaps.forEach((snap) => {
+          if (snap.exists() && !snap.data()?.fechaHasta) {
+            tx.update(snap.ref, { fechaHasta: closedDate });
+            closedHistIds.add(snap.id);
+          }
+        });
+
+        const histId = createUuid();
+        const nowIso = new Date().toISOString();
+        const newHistDoc = {
+          id: histId,
+          combustibleId: fuelId,
+          precio: cleanPrecio,
+          fechaDesde: cleanFechaVigencia,
+          fechaHasta: null as string | null,
+          observaciones: clampStr(input.observaciones || 'Actualización de tarifa', 500),
+          registradoEn: nowIso,
+        };
+        tx.set(doc(db, COL.historialPrecios, histId), newHistDoc);
+
+        updatedHistory = [
+          ...existing.historialPrecios.map((h) =>
+            h.fechaHasta === null || closedHistIds.has(h.id)
+              ? { ...h, fechaHasta: closedDateForPreviousPrice }
+              : h
+          ),
+          {
+            id: histId,
+            precio: newHistDoc.precio,
+            fechaDesde: newHistDoc.fechaDesde,
+            fechaHasta: null,
+            observaciones: newHistDoc.observaciones,
+            registradoEn: nowIso.slice(0, 10),
+          },
+        ];
+      }
+
+      return {
+        ...fuelDoc,
+        historialPrecios: updatedHistory,
+      };
     });
 
-    let updatedHistory = existing.historialPrecios;
-
-    if (priceChanged) {
-      const openHistSnap = await getDocs(
-        query(
-          collection(db, COL.historialPrecios),
-          where('combustibleId', '==', fuelId),
-          where('fechaHasta', '==', null),
-          limit(50)
-        )
-      );
-      const closedDate = clampOptStr(closedDateForPreviousPrice, 20);
-      openHistSnap.docs.forEach((d) => {
-        batch.update(d.ref, { fechaHasta: closedDate });
-      });
-
-      const histId = createUuid();
-      const nowIso = new Date().toISOString();
-      const newHistDoc = {
-        id: histId,
-        combustibleId: fuelId,
-        precio: fuelDoc.precioPorLitro,
-        fechaDesde: fuelDoc.fechaVigencia,
-        fechaHasta: null as string | null,
-        observaciones: clampStr(input.observaciones || 'Actualización de tarifa', 500),
-        registradoEn: nowIso,
-      };
-      batch.set(doc(db, COL.historialPrecios, histId), newHistDoc);
-
-      updatedHistory = [
-        ...existing.historialPrecios.map((h) =>
-          h.fechaHasta === null ? { ...h, fechaHasta: closedDateForPreviousPrice } : h
-        ),
-        {
-          id: histId,
-          precio: newHistDoc.precio,
-          fechaDesde: newHistDoc.fechaDesde,
-          fechaHasta: null,
-          observaciones: newHistDoc.observaciones,
-          registradoEn: nowIso.slice(0, 10),
-        },
-      ];
-    }
-
-    await batch.commit();
     invalidateGeneralesCache();
-
-    return {
-      ...fuelDoc,
-      historialPrecios: updatedHistory,
-    };
+    return result;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `${COL.combustibles}/${fuelId}`);
   }
@@ -1209,10 +1245,18 @@ export async function deleteCombustibleDb(id: string): Promise<void> {
     const histSnap = await getDocs(
       query(collection(db, COL.historialPrecios), where('combustibleId', '==', docId), limit(200))
     );
-    const batch = writeBatch(db);
-    histSnap.docs.forEach((d) => batch.delete(d.ref));
-    batch.delete(doc(db, COL.combustibles, docId));
-    await batch.commit();
+    const fuelRef = doc(db, COL.combustibles, docId);
+    const histRefs = histSnap.docs.map((d) => d.ref);
+
+    await runTransaction(db, async (tx) => {
+      const histSnaps = await Promise.all(histRefs.map((ref) => tx.get(ref)));
+      histSnaps.forEach((snap) => {
+        if (snap.exists()) {
+          tx.delete(snap.ref);
+        }
+      });
+      tx.delete(fuelRef);
+    });
     invalidateGeneralesCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${COL.combustibles}/${docId}`);
@@ -1428,18 +1472,21 @@ export async function closeOpenHistoryForVehicleDb(
         limit(200)
       )
     );
-    const openDocs = snap.docs.filter((d) => !d.data().fechaBaja);
-    if (openDocs.length === 0) return [];
+    const candidateRefs = snap.docs.filter((d) => !d.data().fechaBaja).map((d) => d.ref);
+    if (candidateRefs.length === 0) return [];
 
-    const batch = writeBatch(db);
-    const closedIds: string[] = [];
-    for (const d of openDocs) {
-      closedIds.push(d.id);
-      const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
-      if (motivo) patch.motivo = clampStr(motivo, 300);
-      batch.update(d.ref, patch);
-    }
-    await batch.commit();
+    const closedIds = await runTransaction(db, async (tx) => {
+      const liveSnaps = await Promise.all(candidateRefs.map((ref) => tx.get(ref)));
+      const ids: string[] = [];
+      for (const s of liveSnaps) {
+        if (!s.exists() || s.data()?.fechaBaja) continue;
+        ids.push(s.id);
+        const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
+        if (motivo) patch.motivo = clampStr(motivo, 300);
+        tx.update(s.ref, patch);
+      }
+      return ids;
+    });
     invalidateGeneralesCache();
     return closedIds;
   } catch (error) {
@@ -1461,21 +1508,221 @@ export async function closeOpenHistoryForDriverDb(
         limit(200)
       )
     );
-    const openDocs = snap.docs.filter((d) => !d.data().fechaBaja);
-    if (openDocs.length === 0) return [];
+    const candidateRefs = snap.docs.filter((d) => !d.data().fechaBaja).map((d) => d.ref);
+    if (candidateRefs.length === 0) return [];
 
-    const batch = writeBatch(db);
-    const closedIds: string[] = [];
-    for (const d of openDocs) {
-      closedIds.push(d.id);
-      const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
-      if (motivo) patch.motivo = clampStr(motivo, 300);
-      batch.update(d.ref, patch);
-    }
-    await batch.commit();
+    const closedIds = await runTransaction(db, async (tx) => {
+      const liveSnaps = await Promise.all(candidateRefs.map((ref) => tx.get(ref)));
+      const ids: string[] = [];
+      for (const s of liveSnaps) {
+        if (!s.exists() || s.data()?.fechaBaja) continue;
+        ids.push(s.id);
+        const patch: Record<string, string> = { fechaBaja: clampStr(fechaBaja, 20) };
+        if (motivo) patch.motivo = clampStr(motivo, 300);
+        tx.update(s.ref, patch);
+      }
+      return ids;
+    });
     invalidateGeneralesCache();
     return closedIds;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, COL.historialChoferVehiculo);
+  }
+}
+
+export async function assignVehicleDriverTransactionDb(input: {
+  vehiculo: Omit<VehiculoRecord, 'id'> & { id?: string };
+  isCreate: boolean;
+  closeFechaBaja?: string;
+  closeMotivo?: string;
+  newHistory?: {
+    choferId: string;
+    choferNombreSnapshot: string;
+    fechaInicio: string;
+    motivo: string;
+  } | null;
+  actorName?: string;
+}): Promise<{
+  vehiculo: VehiculoRecord;
+  closedHistoryIds: string[];
+  createdHistory: HistorialChoferVehiculoRecord | null;
+}> {
+  const id = input.isCreate ? createUuid() : sanitizeDocId(input.vehiculo.id as string);
+  const vehiculoPayload: VehiculoRecord = {
+    id,
+    matricula: clampStr(input.vehiculo.matricula, 40),
+    marca: clampStr(input.vehiculo.marca, 80),
+    modelo: clampStr(input.vehiculo.modelo, 80),
+    tipoVehiculo: clampStr(input.vehiculo.tipoVehiculo, 80),
+    area: clampStr(input.vehiculo.area, 120),
+    choferId: input.vehiculo.choferId ? sanitizeDocId(input.vehiculo.choferId) : null,
+    capacidadTanque: nonNegativeNum(input.vehiculo.capacidadTanque),
+    indiceConsumoKm: nonNegativeNum(input.vehiculo.indiceConsumoKm),
+    indiceConsumoHoras: nonNegativeNum(input.vehiculo.indiceConsumoHoras),
+    estado: input.vehiculo.estado,
+    ...buildAuditPatchForSave(input.vehiculo, input.isCreate, input.actorName),
+  };
+
+  try {
+    const candidateHistorySnap =
+      !input.isCreate && input.closeFechaBaja
+        ? await getDocs(
+            query(
+              collection(db, COL.historialChoferVehiculo),
+              where('vehiculoId', '==', id),
+              limit(200)
+            )
+          )
+        : null;
+    const candidateRefs = candidateHistorySnap
+      ? candidateHistorySnap.docs.filter((d) => !d.data().fechaBaja).map((d) => d.ref)
+      : [];
+
+    const vehiculoRef = doc(db, COL.vehiculos, id);
+
+    const res = await runTransaction(db, async (tx) => {
+      const [vehiculoSnap, ...histSnaps] = await Promise.all([
+        tx.get(vehiculoRef),
+        ...candidateRefs.map((ref) => tx.get(ref)),
+      ]);
+
+      const finalVehiculoPayload: VehiculoRecord = {
+        ...vehiculoPayload,
+        ...(vehiculoSnap.exists() && vehiculoSnap.data()?.createdAt
+          ? { createdAt: String(vehiculoSnap.data()?.createdAt) }
+          : {}),
+        ...(vehiculoSnap.exists() && vehiculoSnap.data()?.createdBy
+          ? { createdBy: String(vehiculoSnap.data()?.createdBy) }
+          : {}),
+      };
+
+      tx.set(vehiculoRef, finalVehiculoPayload);
+
+      const closedHistoryIds: string[] = [];
+      if (input.closeFechaBaja) {
+        const safeFechaBaja = clampStr(input.closeFechaBaja, 20);
+        const safeMotivo = input.closeMotivo ? clampStr(input.closeMotivo, 300) : '';
+        for (const s of histSnaps) {
+          if (!s.exists() || s.data()?.fechaBaja) continue;
+          closedHistoryIds.push(s.id);
+          const patch: Record<string, string> = { fechaBaja: safeFechaBaja };
+          if (safeMotivo) patch.motivo = safeMotivo;
+          tx.update(s.ref, patch);
+        }
+      }
+
+      let createdHistory: HistorialChoferVehiculoRecord | null = null;
+      if (input.newHistory) {
+        const histId = createUuid();
+        createdHistory = {
+          id: histId,
+          vehiculoId: id,
+          vehiculoMatriculaSnapshot: finalVehiculoPayload.matricula,
+          choferId: sanitizeDocId(input.newHistory.choferId),
+          choferNombreSnapshot: clampStr(input.newHistory.choferNombreSnapshot, 160),
+          fechaInicio: clampStr(input.newHistory.fechaInicio, 20),
+          fechaBaja: null,
+          motivo: clampStr(input.newHistory.motivo, 300),
+          registradoEn: new Date().toISOString(),
+        };
+        tx.set(doc(db, COL.historialChoferVehiculo, histId), createdHistory);
+      }
+
+      return { vehiculo: finalVehiculoPayload, closedHistoryIds, createdHistory };
+    });
+
+    invalidateGeneralesCache();
+    return res;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      input.isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.vehiculos}/${id}`
+    );
+  }
+}
+
+export async function saveChoferWithBajaTransactionDb(input: {
+  chofer: Omit<ChoferRecord, 'id'> & { id?: string };
+  isCreate: boolean;
+  closeFechaBaja?: string;
+  closeMotivo?: string;
+  actorName?: string;
+}): Promise<{
+  chofer: ChoferRecord;
+  closedHistoryIds: string[];
+}> {
+  const id = input.isCreate ? createUuid() : sanitizeDocId(input.chofer.id as string);
+  const choferPayload: ChoferRecord = {
+    id,
+    nombreApellidos: clampStr(input.chofer.nombreApellidos, 160),
+    carneIdentidad: clampStr(input.chofer.carneIdentidad, 40),
+    numeroLicencia: clampStr(input.chofer.numeroLicencia, 40),
+    telefono: clampStr(input.chofer.telefono, 40),
+    observaciones: clampStr(input.chofer.observaciones, 500),
+    fechaInicio: clampStr(input.chofer.fechaInicio ?? '', 20),
+    fechaBaja: clampStr(input.chofer.fechaBaja ?? '', 20),
+    ...buildAuditPatchForSave(input.chofer, input.isCreate, input.actorName),
+  };
+
+  try {
+    const candidateHistorySnap =
+      !input.isCreate && input.closeFechaBaja
+        ? await getDocs(
+            query(
+              collection(db, COL.historialChoferVehiculo),
+              where('choferId', '==', id),
+              limit(200)
+            )
+          )
+        : null;
+    const candidateRefs = candidateHistorySnap
+      ? candidateHistorySnap.docs.filter((d) => !d.data().fechaBaja).map((d) => d.ref)
+      : [];
+
+    const choferRef = doc(db, COL.choferes, id);
+
+    const res = await runTransaction(db, async (tx) => {
+      const [choferSnap, ...histSnaps] = await Promise.all([
+        tx.get(choferRef),
+        ...candidateRefs.map((ref) => tx.get(ref)),
+      ]);
+
+      const finalChoferPayload: ChoferRecord = {
+        ...choferPayload,
+        ...(choferSnap.exists() && choferSnap.data()?.createdAt
+          ? { createdAt: String(choferSnap.data()?.createdAt) }
+          : {}),
+        ...(choferSnap.exists() && choferSnap.data()?.createdBy
+          ? { createdBy: String(choferSnap.data()?.createdBy) }
+          : {}),
+      };
+
+      tx.set(choferRef, finalChoferPayload);
+
+      const closedHistoryIds: string[] = [];
+      if (input.closeFechaBaja) {
+        const safeFechaBaja = clampStr(input.closeFechaBaja, 20);
+        const safeMotivo = input.closeMotivo ? clampStr(input.closeMotivo, 300) : '';
+        for (const s of histSnaps) {
+          if (!s.exists() || s.data()?.fechaBaja) continue;
+          closedHistoryIds.push(s.id);
+          const patch: Record<string, string> = { fechaBaja: safeFechaBaja };
+          if (safeMotivo) patch.motivo = safeMotivo;
+          tx.update(s.ref, patch);
+        }
+      }
+
+      return { chofer: finalChoferPayload, closedHistoryIds };
+    });
+
+    invalidateGeneralesCache();
+    return res;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      input.isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      `${COL.choferes}/${id}`
+    );
   }
 }

@@ -10,6 +10,8 @@ export interface AttemptGuardResult {
 
 export interface ServerSessionStatus {
   valid: boolean;
+  serverVerified?: boolean;
+  reason?: string;
   uid?: string;
   email?: string | null;
   emailVerified?: boolean;
@@ -77,24 +79,56 @@ export async function requestResetNotice(email: string): Promise<{ ok: boolean; 
   }
 }
 
+async function querySessionEndpoint(idToken: string): Promise<Response> {
+  return fetch('/api/auth/session', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${idToken}` },
+    cache: 'no-store',
+  });
+}
+
 export async function verifySessionWithServer(user: User): Promise<ServerSessionStatus> {
   try {
-    const idToken = await user.getIdToken(false);
-    const res = await fetch('/api/auth/session', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${idToken}` },
-      cache: 'no-store',
-    });
-    if (res.status === 401) {
-      return { valid: false };
+    const initialToken = await user.getIdToken(false);
+    let res = await querySessionEndpoint(initialToken);
+
+    if (res.status === 401 || res.status === 403) {
+      try {
+        const refreshedToken = await user.getIdToken(true);
+        res = await querySessionEndpoint(refreshedToken);
+      } catch {
+        return { valid: false, serverVerified: true, reason: 'token_refresh_failed' };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { valid: false, serverVerified: true, reason: 'unauthorized' };
+      }
     }
-    if (!res.ok) {
-      return { valid: true };
+
+    const contentType = res.headers.get('content-type') ?? '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as Partial<ServerSessionStatus>;
+      if (typeof data.valid === 'boolean') {
+        return { ...data, valid: data.valid, serverVerified: true };
+      }
     }
-    const data = (await res.json()) as ServerSessionStatus;
-    return data;
+
+    if (res.status === 404 || !contentType.includes('application/json')) {
+      // Despliegue estático sin backend Express /api
+      return { valid: true, serverVerified: false, reason: 'static_mode' };
+    }
+
+    if (res.status === 429) {
+      return { valid: true, serverVerified: false, reason: 'rate_limited' };
+    }
+
+    if (res.status >= 500) {
+      console.warn(`Validación de sesión en servidor devolvió HTTP ${res.status}.`);
+      return { valid: true, serverVerified: false, reason: 'server_unavailable' };
+    }
+
+    return { valid: true, serverVerified: false };
   } catch {
-    // Si el endpoint no está disponible temporalmente, mantener validación por Firebase SDK
-    return { valid: true };
+    // Error de red temporal; mantener validación por Firebase Auth SDK
+    return { valid: true, serverVerified: false, reason: 'network_error' };
   }
 }

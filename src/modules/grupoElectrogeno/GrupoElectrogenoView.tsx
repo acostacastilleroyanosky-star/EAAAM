@@ -19,10 +19,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { ClosedPeriodBanner } from '../../components/ui/ClosedPeriodBanner';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import {
+  getLockedPeriodForDate,
+  getLockedPeriodForYearMonth,
+} from '../../types/periodos';
 import {
   computeGeneratorDashboardStats,
   computeGeneratorOperationChain,
@@ -163,6 +168,7 @@ export function GrupoElectrogenoView({
     setGrupoElectrogeno,
     geeFilter,
     setGeeFilter,
+    periodosCerrados,
   } = useAppData();
   const { generators, operationTypes, operations, uneMonthly } = grupoElectrogeno;
 
@@ -177,6 +183,23 @@ export function GrupoElectrogenoView({
   );
   const { year: selectedYear, month: selectedMonth, dateFrom, dateTo } = geeFilter;
   const isRangeActive = Boolean(dateFrom.trim() || dateTo.trim());
+
+  const lockedPeriod = useMemo(() => {
+    if (isRangeActive) {
+      return (
+        getLockedPeriodForDate(periodosCerrados, 'grupo_electrogeno', dateFrom) ??
+        getLockedPeriodForDate(periodosCerrados, 'grupo_electrogeno', dateTo)
+      );
+    }
+    return selectedMonth !== 'all'
+      ? getLockedPeriodForYearMonth(
+          periodosCerrados,
+          'grupo_electrogeno',
+          selectedYear,
+          selectedMonth
+        )
+      : null;
+  }, [periodosCerrados, isRangeActive, dateFrom, dateTo, selectedYear, selectedMonth]);
 
   // Modales
   const [opModalOpen, setOpModalOpen] = useState(false);
@@ -737,6 +760,8 @@ export function GrupoElectrogenoView({
             {renderSharedPeriodControls()}
           </div>
 
+          <ClosedPeriodBanner lockedPeriod={lockedPeriod} moduleId="grupo_electrogeno" compact />
+
           {/* Tarjetas KPI agrupadas en una tarjeta general (izquierda) + Tanque CUPET (derecha) */}
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
             <div className="relative flex flex-col justify-center rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs lg:col-span-7">
@@ -1185,6 +1210,8 @@ export function GrupoElectrogenoView({
               </div>
             )}
           </div>
+
+          <ClosedPeriodBanner lockedPeriod={lockedPeriod} moduleId="grupo_electrogeno" compact />
 
           {/* Hoja Registro de operaciones con encabezado institucional */}
           <div className="print-area rounded-xl border border-slate-300 bg-white p-6 text-slate-900">
@@ -1725,6 +1752,8 @@ export function GrupoElectrogenoView({
               </div>
             )}
           </div>
+
+          <ClosedPeriodBanner lockedPeriod={lockedPeriod} moduleId="grupo_electrogeno" compact />
 
           {/* Hoja imprimible modelo ANEXO 1 */}
           <div className="print-area rounded-xl border border-slate-300 bg-white p-6 text-slate-900">

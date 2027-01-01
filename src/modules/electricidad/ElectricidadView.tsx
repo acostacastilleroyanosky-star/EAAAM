@@ -10,9 +10,11 @@ import {
   Settings,
   Upload,
 } from 'lucide-react';
+import { ClosedPeriodBanner } from '../../components/ui/ClosedPeriodBanner';
 import { DataTable, type TableRowData } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { useAppData } from '../../context/AppDataContext';
+import { getLockedPeriodForYearMonth } from '../../types/periodos';
 import {
   buildFixedRangeReadings,
   buildMissingAutoMaintainedReadings,
@@ -136,6 +138,7 @@ export function ElectricidadView({
     setElectricidadReadings,
     electricidadPlanes,
     setElectricidadPlanes,
+    periodosCerrados,
   } = useAppData();
 
   const currentSub: ElectricidadSubId =
@@ -237,6 +240,29 @@ export function ElectricidadView({
   const selectedRepServiceId = serviceById.has(repServiceId)
     ? repServiceId
     : (services[0]?.id ?? '');
+
+  const lockedActivePeriod = useMemo(() => {
+    const check = (yr: string, mo: string) =>
+      yr !== 'all' && mo !== 'all'
+        ? getLockedPeriodForYearMonth(periodosCerrados, 'electricidad', Number(yr), Number(mo))
+        : null;
+    if (currentSub === 'dashboard_electrico') return check(dashYear, dashMonth);
+    if (currentSub === 'autolecturas') return check(autoYear, autoMonth);
+    if (currentSub === 'historial_lecturas') return check(histYear, histMonth);
+    if (currentSub === 'reportes_electricos') return check(repYear, repMonth);
+    return null;
+  }, [
+    periodosCerrados,
+    currentSub,
+    dashYear,
+    dashMonth,
+    autoYear,
+    autoMonth,
+    histYear,
+    histMonth,
+    repYear,
+    repMonth,
+  ]);
 
   const autoMaintainedSyncKeyRef = useRef<string>('');
   const autoMaintainedSyncBusyRef = useRef(false);
@@ -1192,6 +1218,8 @@ export function ElectricidadView({
           </button>
         </div>
       </div>
+
+      <ClosedPeriodBanner lockedPeriod={lockedActivePeriod} moduleId="electricidad" compact />
 
       {/* ==========================================================
           1. DASHBOARD ELÉCTRICO

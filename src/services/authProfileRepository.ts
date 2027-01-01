@@ -51,10 +51,10 @@ import {
   sanitizeDocId,
 } from './firebaseClient';
 
-const BOOTSTRAP_ADMIN_EMAIL = 'yanoskyacosta@gmail.com';
 const INTERNAL_USERNAME_DOMAIN = 'usuarios.eaaam.local';
 const ROLES_COLLECTION = 'roles_sistema';
 const PROFILES_COLLECTION = 'perfiles_usuario';
+const PRESENCE_COLLECTION = 'presencia_usuarios';
 const CONFIG_COLLECTION = 'config_sistema';
 const AUTH_PUBLIC_DOC_ID = 'registro_publico';
 const ROLES_CACHE_KEY = 'system_roles_list';
@@ -228,18 +228,15 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
         return existing;
       }
 
-      const isPasswordOnly =
-        !user.emailVerified &&
-        user.providerData.some((p) => p.providerId === 'password');
-      if (isPasswordOnly) {
+      const isPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+      if (!user.emailVerified && isPasswordProvider) {
         throw new Error(
           'Esta cuenta no tiene un perfil autorizado activo en el sistema. Solicita al administrador que la cree o autorice.'
         );
       }
 
-      const isBootstrappedEmail = userEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
       const isFirstBootstrap = !bootstrapSnap.exists();
-      const shouldBeAdmin = isFirstBootstrap || isBootstrappedEmail;
+      const shouldBeAdmin = isFirstBootstrap && user.emailVerified && !isPasswordProvider;
 
       const newProfilePayload = shouldBeAdmin
         ? {
@@ -250,9 +247,7 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
             rol: 'administrador',
             estado: 'activo' as UserAccountStatus,
             permisosModulos: DEFAULT_ROLE_FALLBACKS.administrador.permisosPorDefecto,
-            observaciones: isFirstBootstrap
-              ? 'Administrador principal inicializado automáticamente.'
-              : 'Administrador principal verificado.',
+            observaciones: 'Administrador principal inicializado automáticamente.',
             autorizadoPor: user.uid,
             autorizadoEn: nowIso,
             debeCambiarPassword: false,
@@ -263,7 +258,7 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
             id: user.uid,
             email: userEmail,
             nombreCompleto: displayName,
-            authMethod: 'google' as const,
+            authMethod: isPasswordProvider ? ('password' as const) : ('google' as const),
             rol: 'pendiente',
             estado: 'pendiente' as UserAccountStatus,
             permisosModulos: {},
@@ -277,7 +272,7 @@ export async function ensureCurrentUserProfile(user: User): Promise<{
 
       tx.set(profileRef, newProfilePayload);
 
-      if (isFirstBootstrap && shouldBeAdmin) {
+      if (shouldBeAdmin) {
         tx.set(bootstrapRef, {
           adminUid: user.uid,
           adminEmail: userEmail,
@@ -469,8 +464,8 @@ export async function adminCreatePasswordUser(params: {
   if (cleanName.length < 2) {
     throw new Error('Ingresa el nombre completo del usuario (mínimo 2 caracteres).');
   }
-  if (params.password.length < 6) {
-    throw new Error('La contraseña debe tener al menos 6 caracteres.');
+  if (params.password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
   }
 
   const secAuth = getSecondaryProvisionerAuth();
@@ -569,8 +564,8 @@ export async function completeFirstLoginPasswordChange(newPassword: string): Pro
     throw new Error('No hay una sesión activa de usuario.');
   }
   const cleanPassword = newPassword.trim();
-  if (!cleanPassword || cleanPassword.length < 6) {
-    throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
+  if (!cleanPassword || cleanPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
   }
 
   // 1. Actualizar la contraseña en Firebase Authentication
@@ -708,6 +703,11 @@ export async function selfRegisterWithEmail(params: {
   password: string;
   nombreCompleto: string;
 }): Promise<void> {
+  const publicSettings = await fetchAuthPublicSettings({ force: true });
+  if (!publicSettings.allowSelfRegistration) {
+    throw new Error('El registro público está deshabilitado por el administrador.');
+  }
+
   const cleanEmail = params.email.trim().toLowerCase();
   const cleanName = clampStr(params.nombreCompleto, 150);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -809,9 +809,13 @@ export function clearAuthClientCache(): void {
 }
 
 export async function adminDeleteUserProfile(userId: string): Promise<void> {
-  const path = `${PROFILES_COLLECTION}/${userId}`;
+  const cleanId = sanitizeDocId(userId);
+  const path = `${PROFILES_COLLECTION}/${cleanId}`;
   try {
-    await deleteDoc(doc(db, PROFILES_COLLECTION, userId));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, PROFILES_COLLECTION, cleanId));
+    batch.delete(doc(db, PRESENCE_COLLECTION, cleanId));
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
