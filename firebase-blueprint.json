@@ -794,6 +794,25 @@
       },
       "required": ["id", "servicioId", "fecha", "horasBombeo", "observaciones", "createdAt"]
     },
+    "OperacionEstacionConfig": {
+      "title": "OperacionEstacionConfig",
+      "description": "Configuración técnica por estación de bombeo/rebombeo: potencia (kW), eficiencia del motor (%) e histórico fechado de cambios.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "servicioId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "potenciaKw": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "eficienciaMotorPct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "fechaEficiencia": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "historialEficiencia": { "type": "array", "maxItems": 200 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "servicioId", "potenciaKw", "eficienciaMotorPct", "fechaEficiencia", "historialEficiencia", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
     "AuditEvent": {
       "title": "AuditEvent",
       "description": "Bitácora inmutable de eventos de auditoría por módulo, usuario, acción y entidad.",
@@ -988,6 +1007,10 @@
     "/operaciones_bombeo_diario/{docId}": {
       "schema": { "$ref": "#/entities/OperacionBombeoDiario" },
       "description": "Registros diarios de horas de bombeo de agua por estación de bombeo o rebombeo."
+    },
+    "/operaciones_estaciones_config/{docId}": {
+      "schema": { "$ref": "#/entities/OperacionEstacionConfig" },
+      "description": "Configuración técnica de potencia (kW), eficiencia del motor (%) e histórico fechado por estación de bombeo o rebombeo."
     },
     "/periodos_cerrados/{periodId}": {
       "schema": { "$ref": "#/entities/PeriodoCerrado" },

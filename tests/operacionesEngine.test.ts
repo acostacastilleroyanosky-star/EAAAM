@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildOperacionesStationAlerts,
   buildOperacionesStationSummaries,
+  buildUpdatedEstacionConfigRecord,
   filterOperacionesBombeoServices,
   filterOperacionesRecords,
+  getEficienciaVigenteEnFecha,
   getNextExpectedOperacionDate,
   getPreviousOperacionRecord,
   validateOperacionBombeo,
+  validateOperacionEstacionConfig,
 } from '../src/services/operacionesEngine';
 import type { ServicioElectricoRecord } from '../src/types/generales';
 import {
@@ -272,5 +275,103 @@ describe('operacionesEngine', () => {
     expect(totals.totalRegistros).toBe(3);
     expect(totals.totalHoras).toBe(36);
     expect(totals.promedioHorasRegistro).toBe(12);
+  });
+
+  it('valida potencia (kW), eficiencia del motor (%), fecha y mantiene histórico fechado', () => {
+    expect(
+      validateOperacionEstacionConfig({
+        potenciaKw: 75.5,
+        eficienciaMotorPct: 92,
+        fechaEficiencia: '2026-01-15',
+      }).valid
+    ).toBe(true);
+
+    expect(
+      validateOperacionEstacionConfig({
+        potenciaKw: -1,
+        eficienciaMotorPct: 92,
+        fechaEficiencia: '2026-01-15',
+      }).errors.potenciaKw
+    ).toBeTruthy();
+
+    expect(
+      validateOperacionEstacionConfig({
+        potenciaKw: 75,
+        eficienciaMotorPct: 105,
+        fechaEficiencia: '2026-01-15',
+      }).errors.eficienciaMotorPct
+    ).toBeTruthy();
+
+    expect(
+      validateOperacionEstacionConfig({
+        potenciaKw: 75,
+        eficienciaMotorPct: 90,
+        fechaEficiencia: '2026-02-30',
+      }).errors.fechaEficiencia
+    ).toBeTruthy();
+
+    // Configuración inicial
+    const first = buildUpdatedEstacionConfigRecord({
+      servicioId: 'b1',
+      existing: null,
+      potenciaKw: 75,
+      eficienciaMotorPct: 90,
+      fechaEficiencia: '2026-01-01',
+      motivo: 'Alta inicial',
+      actorName: 'Operador A',
+      nowIso: '2026-01-01T08:00:00.000Z',
+    });
+    expect(first.changed).toBe(true);
+    expect(first.historyEntryAdded).toBe(true);
+    expect(first.record.historialEficiencia).toHaveLength(1);
+
+    // Guardar sin cambios no agrega entrada duplicada
+    const noop = buildUpdatedEstacionConfigRecord({
+      servicioId: 'b1',
+      existing: first.record,
+      potenciaKw: 75,
+      eficienciaMotorPct: 90,
+      fechaEficiencia: '2026-01-01',
+      actorName: 'Operador A',
+    });
+    expect(noop.changed).toBe(false);
+    expect(noop.historyEntryAdded).toBe(false);
+
+    // Cambio posterior conserva entrada previa y actualiza vigencia
+    const second = buildUpdatedEstacionConfigRecord({
+      servicioId: 'b1',
+      existing: first.record,
+      potenciaKw: 90,
+      eficienciaMotorPct: 86.5,
+      fechaEficiencia: '2026-06-01',
+      motivo: 'Rebobinado de motor',
+      actorName: 'Operador B',
+      nowIso: '2026-06-01T10:00:00.000Z',
+    });
+    expect(second.record.historialEficiencia).toHaveLength(2);
+    expect(second.record.eficienciaMotorPct).toBe(86.5);
+    expect(second.record.fechaEficiencia).toBe('2026-06-01');
+    expect(second.record.historialEficiencia[1].eficienciaAnteriorPct).toBe(90);
+    expect(second.record.historialEficiencia[1].potenciaKwAnterior).toBe(75);
+
+    // Inserción retroactiva mantiene la eficiencia vigente de la fecha más reciente
+    const backdated = buildUpdatedEstacionConfigRecord({
+      servicioId: 'b1',
+      existing: second.record,
+      potenciaKw: 90,
+      eficienciaMotorPct: 88,
+      fechaEficiencia: '2026-03-15',
+      motivo: 'Medición intermedia',
+      actorName: 'Operador C',
+      nowIso: '2026-06-02T10:00:00.000Z',
+    });
+    expect(backdated.record.historialEficiencia).toHaveLength(3);
+    expect(backdated.record.fechaEficiencia).toBe('2026-06-01');
+    expect(backdated.record.eficienciaMotorPct).toBe(86.5);
+
+    // Consulta de eficiencia vigente por fecha histórica
+    expect(getEficienciaVigenteEnFecha(backdated.record, '2026-02-01')?.eficienciaMotorPct).toBe(90);
+    expect(getEficienciaVigenteEnFecha(backdated.record, '2026-04-01')?.eficienciaMotorPct).toBe(88);
+    expect(getEficienciaVigenteEnFecha(backdated.record, '2026-07-01')?.eficienciaMotorPct).toBe(86.5);
   });
 });

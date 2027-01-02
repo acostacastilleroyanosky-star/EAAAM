@@ -28,6 +28,7 @@ import {
 import {
   deleteOperacionBombeoDb,
   upsertOperacionBombeoDb,
+  upsertOperacionesEstacionesConfigBatchDb,
 } from '../../services/operativosRepository';
 import type { TableColumn } from '../../types/domain';
 import type { SubmoduleId } from '../../types/navigation';
@@ -35,11 +36,13 @@ import {
   OPERACIONES_ACTIVIDADES_PERMITIDAS,
   getOperacionActividadLabel,
   type OperacionBombeoRecord,
+  type OperacionEstacionConfigRecord,
 } from '../../types/operaciones';
 import { getLockedPeriodForYearMonth } from '../../types/periodos';
 import { formatAuditTooltip, formatCompactAuditLabel } from '../../utils/auditFormat';
 import { downloadSafeCsv } from '../../utils/exportSanitize';
 import { formatNumber } from '../../utils/numberFormat';
+import { BombasConfigModal } from './components/BombasConfigModal';
 import { OperacionBombeoDetailModal } from './components/OperacionBombeoDetailModal';
 import { OperacionBombeoFormModal } from './components/OperacionBombeoFormModal';
 
@@ -88,8 +91,15 @@ export function OperacionesView({
     catalogs,
     operacionesBombeo,
     setOperacionesBombeo,
+    operacionesEstacionesConfig,
+    setOperacionesEstacionesConfig,
     periodosCerrados,
   } = useAppData();
+
+  const stationConfigById = useMemo(
+    () => new Map(operacionesEstacionesConfig.map((c) => [c.servicioId || c.id, c])),
+    [operacionesEstacionesConfig]
+  );
 
   const [currentSub, setCurrentSub] = useState<OperacionesSubId>(
     activeSubmodule === 'operaciones_resumen'
@@ -133,6 +143,12 @@ export function OperacionesView({
   }>({ open: false, mode: 'create', record: null });
   const [detailRecord, setDetailRecord] = useState<OperacionBombeoRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OperacionBombeoRecord | null>(null);
+  const [pumpConfigOpen, setPumpConfigOpen] = useState(false);
+
+  const pendingConfigCount = useMemo(
+    () => pumpingServices.filter((s) => !stationConfigById.has(s.id)).length,
+    [pumpingServices, stationConfigById]
+  );
 
   const lockedActivePeriod = useMemo(
     () =>
@@ -302,6 +318,48 @@ export function OperacionesView({
         formatReadableFirebaseError(err, 'No se pudo eliminar el registro de bombeo diario.'),
         'error'
       );
+    }
+  };
+
+  const handleSavePumpConfigs = async (
+    updatedRecords: OperacionEstacionConfigRecord[],
+    meta: { totalChanged: number; historyEntriesAdded: number }
+  ): Promise<boolean> => {
+    const prev = operacionesEstacionesConfig;
+    try {
+      await upsertOperacionesEstacionesConfigBatchDb(updatedRecords, currentUserLabel);
+      setOperacionesEstacionesConfig((curr) => {
+        const nextMap = new Map(curr.map((item) => [item.servicioId || item.id, item]));
+        updatedRecords.forEach((rec) => {
+          nextMap.set(rec.servicioId || rec.id, rec);
+        });
+        return Array.from(nextMap.values());
+      });
+      onNotify(
+        'Configuración guardada',
+        `Se actualizaron ${meta.totalChanged} estación${meta.totalChanged === 1 ? '' : 'es'}${meta.historyEntriesAdded > 0 ? ` (${meta.historyEntriesAdded} registro${meta.historyEntriesAdded === 1 ? '' : 's'} en histórico)` : ''}.`,
+        'success'
+      );
+      void recordAuditSafely({
+        action: 'CONFIG',
+        module: 'operaciones',
+        entity: 'operaciones_estaciones_config',
+        recordId: updatedRecords.map((r) => r.servicioId).join(',').slice(0, 150),
+        actorName: currentUserLabel,
+        summary: `Actualizó potencia/eficiencia en ${meta.totalChanged} estación(es) de bombeo.`,
+      });
+      return true;
+    } catch (err) {
+      setOperacionesEstacionesConfig(prev);
+      onNotify(
+        'Error al guardar configuración',
+        formatReadableFirebaseError(
+          err,
+          'No se pudo guardar la potencia y eficiencia de las bombas.'
+        ),
+        'error'
+      );
+      return false;
     }
   };
 
@@ -590,21 +648,37 @@ export function OperacionesView({
       ) : (
         <>
           {/* Alertas informativas por estación */}
-          <div className="no-print rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <div className="no-print rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <Info className="h-3.5 w-3.5 text-[#0B5CAD]" aria-hidden="true" />
-                Alertas informativas ({stationAlerts.length})
-              </h3>
-              {servicioFilter !== 'todos' && currentSub === 'operaciones_registro' && (
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
+                <Info className="h-4 w-4 shrink-0 text-[#0B5CAD]" aria-hidden="true" />
+                <span>Alertas informativas ({stationAlerts.length})</span>
+                {pendingConfigCount > 0 && (
+                  <span className="font-normal text-blue-900/75">
+                    · {pendingConfigCount} estación{pendingConfigCount === 1 ? '' : 'es'} sin potencia/eficiencia
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {servicioFilter !== 'todos' && currentSub === 'operaciones_registro' && (
+                  <button
+                    type="button"
+                    onClick={() => setServicioFilter('todos')}
+                    className="text-[11px] font-medium text-[#0B5CAD] hover:underline"
+                  >
+                    Mostrar todas las estaciones
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setServicioFilter('todos')}
-                  className="text-[11px] font-medium text-[#0B5CAD] hover:underline"
+                  onClick={() => setPumpConfigOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#0B5CAD] hover:bg-blue-50"
                 >
-                  Mostrar todas las estaciones
+                  <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                  {readOnly ? 'Ver config. bombas' : 'Configurar bombas'}
+                  {pendingConfigCount > 0 ? ` (${pendingConfigCount})` : ''}
                 </button>
-              )}
+              </div>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {stationAlerts.map((alert) => {
@@ -612,6 +686,7 @@ export function OperacionesView({
                   currentSub === 'operaciones_registro' &&
                   servicioFilter === alert.service.id;
                 const hasRecord = alert.lastFecha !== null;
+                const cfg = stationConfigById.get(alert.service.id);
                 return (
                   <button
                     key={alert.service.id}
@@ -624,10 +699,10 @@ export function OperacionesView({
                     }}
                     className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
                       isActive
-                        ? 'border-[#0B5CAD] bg-blue-50 text-[#084685]'
+                        ? 'border-[#0B5CAD] bg-white text-[#084685] ring-1 ring-[#0B5CAD]/30'
                         : hasRecord
-                          ? 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300'
-                          : 'border-amber-200 bg-amber-50/80 text-amber-900 hover:border-amber-300'
+                          ? 'border-blue-200 bg-white/90 text-slate-700 hover:border-blue-300'
+                          : 'border-amber-200 bg-amber-50/90 text-amber-900 hover:border-amber-300'
                     }`}
                   >
                     <span className="font-semibold">{alert.service.nombreServicio}</span>
@@ -636,6 +711,11 @@ export function OperacionesView({
                         ? `${alert.lastFecha} · ${formatNumber(alert.lastHoras ?? 0)} h`
                         : 'Sin registros'}
                     </span>
+                    {cfg && (
+                      <span className="ml-1.5 font-mono text-[10px] font-medium text-[#0B5CAD]">
+                        · {formatNumber(cfg.potenciaKw)} kW · {formatNumber(cfg.eficienciaMotorPct)}%
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1081,6 +1161,16 @@ export function OperacionesView({
           ({formatNumber(deleteTarget?.horasBombeo ?? 0)} h)?
         </p>
       </Modal>
+
+      <BombasConfigModal
+        open={pumpConfigOpen}
+        services={pumpingServices}
+        configs={operacionesEstacionesConfig}
+        currentUserLabel={currentUserLabel}
+        readOnly={readOnly}
+        onClose={() => setPumpConfigOpen(false)}
+        onSave={handleSavePumpConfigs}
+      />
     </div>
   );
 }

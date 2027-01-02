@@ -335,6 +335,12 @@ export const BACKUP_COLLECTIONS: readonly BackupCollectionSpec[] = [
     periodModule: 'operaciones',
     periodSource: 'fecha',
   },
+  {
+    name: 'operaciones_estaciones_config',
+    group: 'operaciones',
+    label: 'Configuración técnica de bombas (potencia y eficiencia)',
+    restorable: true,
+  },
 
   // 7. Auditoría (solo archivo histórico)
   {

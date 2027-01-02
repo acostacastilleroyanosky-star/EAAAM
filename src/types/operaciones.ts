@@ -98,3 +98,35 @@ export interface OperacionesPeriodTotals {
   totalHoras: number;
   promedioHorasRegistro: number;
 }
+
+export interface EficienciaMotorHistoryEntry {
+  id: string;
+  /** Fecha de vigencia de la eficiencia/potencia registrada (AAAA-MM-DD). */
+  fecha: string;
+  eficienciaAnteriorPct: number | null;
+  eficienciaNuevaPct: number;
+  potenciaKwAnterior: number | null;
+  potenciaKwNueva: number;
+  motivo: string;
+  changedAt: string;
+  changedBy: string;
+}
+
+export interface OperacionEstacionConfigRecord {
+  id: string;
+  servicioId: string;
+  /** Potencia nominal de la bomba en kW (0 a 100 000). */
+  potenciaKw: number;
+  /** Eficiencia vigente del motor en % (0 a 100). */
+  eficienciaMotorPct: number;
+  /** Fecha de vigencia de la eficiencia actual (AAAA-MM-DD o vacío). */
+  fechaEficiencia: string;
+  /** Histórico cronológico de cambios de eficiencia y potencia con fecha. */
+  historialEficiencia: EficienciaMotorHistoryEntry[];
+  observaciones: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+

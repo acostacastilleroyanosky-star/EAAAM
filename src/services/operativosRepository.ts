@@ -47,7 +47,11 @@ import type {
   OperationTypeConfig,
   ParameterChangeHistoryEntry,
 } from '../types/grupoElectrogeno';
-import type { OperacionBombeoRecord } from '../types/operaciones';
+import type {
+  EficienciaMotorHistoryEntry,
+  OperacionBombeoRecord,
+  OperacionEstacionConfigRecord,
+} from '../types/operaciones';
 import {
   buildAccountingPeriodId,
   extractPeriodIdFromDate,
@@ -92,6 +96,7 @@ const COL = {
   geeOperaciones: 'gee_operaciones',
   geeUneMensual: 'gee_une_mensual',
   operacionesBombeo: 'operaciones_bombeo_diario',
+  operacionesEstacionesConfig: 'operaciones_estaciones_config',
 } as const;
 
 async function fetchList<T>(
@@ -1496,6 +1501,141 @@ export async function deleteOperacionBombeoDb(id: string): Promise<void> {
   await runDocDeleteWithPeriodLock(COL.operacionesBombeo, docId, 'operaciones');
 }
 
+function mapEficienciaHistoryEntry(raw: unknown): EficienciaMotorHistoryEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const effNew = Number(r.eficienciaNuevaPct ?? 0);
+  const effPrev =
+    r.eficienciaAnteriorPct === null || r.eficienciaAnteriorPct === undefined
+      ? null
+      : Number(r.eficienciaAnteriorPct);
+  const potNew = Number(r.potenciaKwNueva ?? 0);
+  const potPrev =
+    r.potenciaKwAnterior === null || r.potenciaKwAnterior === undefined
+      ? null
+      : Number(r.potenciaKwAnterior);
+  return {
+    id: clampStr(String(r.id ?? ''), 128) || 'efh',
+    fecha: clampStr(String(r.fecha ?? ''), 10),
+    eficienciaAnteriorPct:
+      effPrev !== null && Number.isFinite(effPrev)
+        ? Math.max(0, Math.min(100, effPrev))
+        : null,
+    eficienciaNuevaPct: Number.isFinite(effNew)
+      ? Math.max(0, Math.min(100, effNew))
+      : 0,
+    potenciaKwAnterior:
+      potPrev !== null && Number.isFinite(potPrev)
+        ? Math.max(0, Math.min(100000, potPrev))
+        : null,
+    potenciaKwNueva: Number.isFinite(potNew)
+      ? Math.max(0, Math.min(100000, potNew))
+      : 0,
+    motivo: clampStr(String(r.motivo ?? ''), 300),
+    changedAt: clampStr(String(r.changedAt ?? ''), 64),
+    changedBy: clampStr(String(r.changedBy ?? ''), 150),
+  };
+}
+
+function mapOperacionEstacionConfigDoc(
+  id: string,
+  r: Record<string, unknown>
+): OperacionEstacionConfigRecord {
+  const rawPot = Number(r.potenciaKw ?? 0);
+  const rawEff = Number(r.eficienciaMotorPct ?? 0);
+  const rawHistory = Array.isArray(r.historialEficiencia) ? r.historialEficiencia : [];
+  const historialEficiencia = rawHistory
+    .map(mapEficienciaHistoryEntry)
+    .filter((item): item is EficienciaMotorHistoryEntry => item !== null)
+    .sort((a, b) => {
+      const byDate = a.fecha.localeCompare(b.fecha);
+      return byDate !== 0 ? byDate : a.changedAt.localeCompare(b.changedAt);
+    });
+
+  return {
+    id: String(r.id ?? id),
+    servicioId: String(r.servicioId ?? id),
+    potenciaKw: Number.isFinite(rawPot)
+      ? Math.max(0, Math.min(100000, Math.round((rawPot + Number.EPSILON) * 100) / 100))
+      : 0,
+    eficienciaMotorPct: Number.isFinite(rawEff)
+      ? Math.max(0, Math.min(100, Math.round((rawEff + Number.EPSILON) * 100) / 100))
+      : 0,
+    fechaEficiencia: String(r.fechaEficiencia ?? ''),
+    historialEficiencia,
+    observaciones: String(r.observaciones ?? ''),
+    createdAt: String(r.createdAt ?? ''),
+    createdBy: String(r.createdBy ?? ''),
+    updatedAt: String(r.updatedAt ?? ''),
+    updatedBy: String(r.updatedBy ?? ''),
+  };
+}
+
+function buildOperacionEstacionConfigDoc(
+  record: OperacionEstacionConfigRecord,
+  actorName?: string
+): OperacionEstacionConfigRecord {
+  const nowIso = new Date().toISOString();
+  const actor = resolveOpActorName(actorName);
+  const servicioId = sanitizeDocId(record.servicioId || record.id);
+  const cleanHistory = (record.historialEficiencia ?? [])
+    .slice(-200)
+    .map((entry): EficienciaMotorHistoryEntry => ({
+      id: sanitizeDocId(entry.id),
+      fecha: clampStr(entry.fecha, 10),
+      eficienciaAnteriorPct:
+        entry.eficienciaAnteriorPct === null || entry.eficienciaAnteriorPct === undefined
+          ? null
+          : Math.max(0, Math.min(100, nonNegativeNum(entry.eficienciaAnteriorPct))),
+      eficienciaNuevaPct: Math.max(0, Math.min(100, nonNegativeNum(entry.eficienciaNuevaPct))),
+      potenciaKwAnterior:
+        entry.potenciaKwAnterior === null || entry.potenciaKwAnterior === undefined
+          ? null
+          : Math.max(0, Math.min(100000, nonNegativeNum(entry.potenciaKwAnterior))),
+      potenciaKwNueva: Math.max(0, Math.min(100000, nonNegativeNum(entry.potenciaKwNueva))),
+      motivo: clampStr(entry.motivo, 300),
+      changedAt: clampStr(entry.changedAt || nowIso, 64),
+      changedBy: clampStr(entry.changedBy || actor, 150),
+    }));
+
+  return {
+    id: servicioId,
+    servicioId,
+    potenciaKw: Math.max(0, Math.min(100000, nonNegativeNum(record.potenciaKw))),
+    eficienciaMotorPct: Math.max(0, Math.min(100, nonNegativeNum(record.eficienciaMotorPct))),
+    fechaEficiencia: clampStr(record.fechaEficiencia, 10),
+    historialEficiencia: cleanHistory,
+    observaciones: clampStr(record.observaciones, 500),
+    createdAt: clampStr(record.createdAt || nowIso, 64),
+    createdBy: clampStr(record.createdBy || actor, 150),
+    updatedAt: clampStr(record.updatedAt || nowIso, 64),
+    updatedBy: clampStr(record.updatedBy || actor, 150),
+  };
+}
+
+export async function fetchOperacionesEstacionesConfigDb(): Promise<
+  OperacionEstacionConfigRecord[]
+> {
+  return fetchList(
+    COL.operacionesEstacionesConfig,
+    mapOperacionEstacionConfigDoc,
+    1000
+  );
+}
+
+export async function upsertOperacionesEstacionesConfigBatchDb(
+  records: OperacionEstacionConfigRecord[],
+  actorName?: string
+): Promise<void> {
+  if (records.length === 0) return;
+  const payloads = records.map((r) => buildOperacionEstacionConfigDoc(r, actorName));
+  const ops = payloads.map(
+    (payload) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.operacionesEstacionesConfig, payload.id), payload)
+  );
+  await commitInChunks(ops, COL.operacionesEstacionesConfig);
+}
+
 // ============================================================================
 // 5. SUSCRIPCIONES EN TIEMPO REAL (MULTI-USUARIO)
 // ============================================================================
@@ -2017,5 +2157,25 @@ export function subscribeOperacionesBombeoDb(
       onUpdate(list);
     },
     (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.operacionesBombeo)
+  );
+}
+
+export function subscribeOperacionesEstacionesConfigDb(
+  onUpdate: (list: OperacionEstacionConfigRecord[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, COL.operacionesEstacionesConfig), limit(1000)),
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapOperacionEstacionConfigDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      onUpdate(list);
+    },
+    (err) =>
+      logOperationalSnapshotError(
+        err,
+        OperationType.LIST,
+        COL.operacionesEstacionesConfig
+      )
   );
 }

@@ -1025,7 +1025,107 @@ async function runTests() {
       );
     });
 
-    assert.equal(passed, 14);
+    await runCase('Operaciones: configuración técnica de bombas valida rangos, preserva histórico y restringe delete a admin', async () => {
+      await seedBase();
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await updateDoc(doc(ctx.firestore(), 'perfiles_usuario', 'operador_uid'), {
+          permisosModulos: {
+            generales: 'lectura',
+            operaciones: 'escritura',
+          },
+        });
+      });
+
+      const opDb = testEnv
+        .authenticatedContext('operador_uid', { email: 'operador@example.com', email_verified: true })
+        .firestore();
+      const adminDb = testEnv
+        .authenticatedContext('admin_uid', { email: 'admin.primario@example.com', email_verified: true })
+        .firestore();
+
+      const h1 = {
+        id: 'efh_1',
+        fecha: '2026-01-01',
+        eficienciaAnteriorPct: null,
+        eficienciaNuevaPct: 90,
+        potenciaKwAnterior: null,
+        potenciaKwNueva: 75,
+        motivo: 'Alta inicial',
+        changedAt: NOW_ISO,
+        changedBy: 'Operador',
+      };
+      const h2 = {
+        id: 'efh_2',
+        fecha: '2026-06-01',
+        eficienciaAnteriorPct: 90,
+        eficienciaNuevaPct: 86.5,
+        potenciaKwAnterior: 75,
+        potenciaKwNueva: 75,
+        motivo: 'Rebobinado',
+        changedAt: NOW_ISO,
+        changedBy: 'Operador',
+      };
+
+      // Creación válida
+      await assertSucceeds(
+        setDoc(doc(opDb, 'operaciones_estaciones_config', 'svc_b1'), {
+          id: 'svc_b1',
+          servicioId: 'svc_b1',
+          potenciaKw: 75,
+          eficienciaMotorPct: 90,
+          fechaEficiencia: '2026-01-01',
+          historialEficiencia: [h1],
+          observaciones: '',
+          createdAt: NOW_ISO,
+          createdBy: 'Operador',
+          updatedAt: NOW_ISO,
+          updatedBy: 'Operador',
+        })
+      );
+
+      // Eficiencia > 100 % denegada
+      await assertFails(
+        setDoc(doc(opDb, 'operaciones_estaciones_config', 'svc_b2'), {
+          id: 'svc_b2',
+          servicioId: 'svc_b2',
+          potenciaKw: 50,
+          eficienciaMotorPct: 120,
+          fechaEficiencia: '2026-01-01',
+          historialEficiencia: [h1],
+          observaciones: '',
+          createdAt: NOW_ISO,
+          createdBy: 'Operador',
+          updatedAt: NOW_ISO,
+          updatedBy: 'Operador',
+        })
+      );
+
+      // Operador puede anexar un nuevo registro al histórico
+      await assertSucceeds(
+        updateDoc(doc(opDb, 'operaciones_estaciones_config', 'svc_b1'), {
+          eficienciaMotorPct: 86.5,
+          fechaEficiencia: '2026-06-01',
+          historialEficiencia: [h1, h2],
+          updatedAt: NOW_ISO,
+          updatedBy: 'Operador',
+        })
+      );
+
+      // Operador NO puede recortar ni borrar el histórico ni eliminar la configuración
+      await assertFails(
+        updateDoc(doc(opDb, 'operaciones_estaciones_config', 'svc_b1'), {
+          historialEficiencia: [h2],
+          updatedAt: NOW_ISO,
+          updatedBy: 'Operador',
+        })
+      );
+      await assertFails(deleteDoc(doc(opDb, 'operaciones_estaciones_config', 'svc_b1')));
+
+      // Administrador sí puede eliminar
+      await assertSucceeds(deleteDoc(doc(adminDb, 'operaciones_estaciones_config', 'svc_b1')));
+    });
+
+    assert.equal(passed, 15);
     console.log(`\nTotal de pruebas aprobadas en emulador: ${passed}\n`);
   } finally {
     await testEnv.cleanup();

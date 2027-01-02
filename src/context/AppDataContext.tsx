@@ -27,11 +27,13 @@ import {
   fetchElectricidadPlanesDb,
   fetchGrupoElectrogenoDb,
   fetchOperacionesBombeoDb,
+  fetchOperacionesEstacionesConfigDb,
   subscribeCombustibleDb,
   subscribeDistribucionesDb,
   subscribeElectricidadDb,
   subscribeGrupoElectrogenoDb,
   subscribeOperacionesBombeoDb,
+  subscribeOperacionesEstacionesConfigDb,
 } from '../services/operativosRepository';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 import type {
@@ -48,7 +50,10 @@ import type {
   GrupoElectrogenoPersistedState,
 } from '../types/grupoElectrogeno';
 import type { ModuleId } from '../types/navigation';
-import type { OperacionBombeoRecord } from '../types/operaciones';
+import type {
+  OperacionBombeoRecord,
+  OperacionEstacionConfigRecord,
+} from '../types/operaciones';
 import type { PeriodoCerradoRecord } from '../types/periodos';
 
 interface AppDataContextValue {
@@ -85,6 +90,11 @@ interface AppDataContextValue {
 
   operacionesBombeo: OperacionBombeoRecord[];
   setOperacionesBombeo: React.Dispatch<React.SetStateAction<OperacionBombeoRecord[]>>;
+
+  operacionesEstacionesConfig: OperacionEstacionConfigRecord[];
+  setOperacionesEstacionesConfig: React.Dispatch<
+    React.SetStateAction<OperacionEstacionConfigRecord[]>
+  >;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
@@ -170,6 +180,9 @@ export function AppDataProvider({
   );
 
   const [operacionesBombeo, setOperacionesBombeo] = useState<OperacionBombeoRecord[]>([]);
+  const [operacionesEstacionesConfig, setOperacionesEstacionesConfig] = useState<
+    OperacionEstacionConfigRecord[]
+  >([]);
 
   const allowedKey = allowedModuleIds.join(',');
 
@@ -251,15 +264,17 @@ export function AppDataProvider({
       setGeneralesLoading(false);
     }
 
-    const [combRes, elecRes, elecPlanesRes, distRes, geeRes, opsRes, periodosRes] = await Promise.allSettled([
-      canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
-      canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
-      canReadElectricidad ? fetchElectricidadPlanesDb() : Promise.resolve(null),
-      canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
-      canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
-      canReadOperaciones ? fetchOperacionesBombeoDb() : Promise.resolve(null),
-      allowedSet.size > 0 ? fetchPeriodosCerradosDb() : Promise.resolve(null),
-    ]);
+    const [combRes, elecRes, elecPlanesRes, distRes, geeRes, opsRes, opsCfgRes, periodosRes] =
+      await Promise.allSettled([
+        canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
+        canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
+        canReadElectricidad ? fetchElectricidadPlanesDb() : Promise.resolve(null),
+        canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
+        canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
+        canReadOperaciones ? fetchOperacionesBombeoDb() : Promise.resolve(null),
+        canReadOperaciones ? fetchOperacionesEstacionesConfigDb() : Promise.resolve(null),
+        allowedSet.size > 0 ? fetchPeriodosCerradosDb() : Promise.resolve(null),
+      ]);
 
     if (combRes.status === 'fulfilled' && combRes.value) {
       setFuelMovements(combRes.value.fuelMovements);
@@ -292,6 +307,10 @@ export function AppDataProvider({
 
     if (opsRes.status === 'fulfilled' && opsRes.value) {
       setOperacionesBombeo(opsRes.value);
+    }
+
+    if (opsCfgRes.status === 'fulfilled' && opsCfgRes.value) {
+      setOperacionesEstacionesConfig(opsCfgRes.value);
     }
 
     if (periodosRes.status === 'fulfilled' && periodosRes.value) {
@@ -426,6 +445,11 @@ export function AppDataProvider({
       unsubs.push(
         subscribeOperacionesBombeoDb((nextOps) => setOperacionesBombeo(nextOps))
       );
+      unsubs.push(
+        subscribeOperacionesEstacionesConfigDb((nextCfg) =>
+          setOperacionesEstacionesConfig(nextCfg)
+        )
+      );
     }
 
     return () => {
@@ -462,6 +486,8 @@ export function AppDataProvider({
         setDistribucionesFilter,
         operacionesBombeo,
         setOperacionesBombeo,
+        operacionesEstacionesConfig,
+        setOperacionesEstacionesConfig,
       }}
     >
       {children}
