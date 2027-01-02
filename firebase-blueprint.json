@@ -777,6 +777,23 @@
       },
       "required": ["id", "year", "month", "observaciones", "firmantes", "updatedAt", "updatedBy"]
     },
+    "OperacionBombeoDiario": {
+      "title": "OperacionBombeoDiario",
+      "description": "Registro diario de horas totales de bombeo de agua por estación de bombeo o rebombeo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "servicioId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "horasBombeo": { "type": "number", "minimum": 0, "maximum": 24 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "servicioId", "fecha", "horasBombeo", "observaciones", "createdAt"]
+    },
     "AuditEvent": {
       "title": "AuditEvent",
       "description": "Bitácora inmutable de eventos de auditoría por módulo, usuario, acción y entidad.",
@@ -787,7 +804,7 @@
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 150 },
         "actorFirstName": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "module": { "type": "string", "enum": ["electricidad", "control_combustible", "distribuciones", "grupo_electrogeno", "generales", "usuarios"] },
+        "module": { "type": "string", "enum": ["electricidad", "control_combustible", "distribuciones", "grupo_electrogeno", "operaciones", "generales", "usuarios"] },
         "entity": { "type": "string", "minLength": 1, "maxLength": 80 },
         "recordId": { "type": "string", "maxLength": 150 },
         "action": { "type": "string", "enum": ["CREAR", "EDITAR", "ELIMINAR", "IMPORTAR", "CERRAR", "REABRIR", "CONFIG"] },
@@ -967,6 +984,10 @@
     "/lubricantes_conciliaciones/{docId}": {
       "schema": { "$ref": "#/entities/LubricanteConciliacion" },
       "description": "Aprobaciones, firmantes y observaciones de conciliación mensual de lubricantes."
+    },
+    "/operaciones_bombeo_diario/{docId}": {
+      "schema": { "$ref": "#/entities/OperacionBombeoDiario" },
+      "description": "Registros diarios de horas de bombeo de agua por estación de bombeo o rebombeo."
     },
     "/periodos_cerrados/{periodId}": {
       "schema": { "$ref": "#/entities/PeriodoCerrado" },

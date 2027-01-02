@@ -240,6 +240,7 @@ if (!rules) {
     'distribuciones_boletas_asignacion',
     'gee_operaciones',
     'gee_une_mensual',
+    'operaciones_bombeo_diario',
   ];
   const missingPeriodGuards = periodLockedCols.filter((colName) => {
     const match = matchBlocks.find((m) => m[1] === colName);

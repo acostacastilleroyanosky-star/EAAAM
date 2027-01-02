@@ -94,6 +94,7 @@ const AUDIT_MODULE_LABELS: Record<AuditModuleId, string> = {
   control_combustible: 'Control de Combustible',
   distribuciones: 'Distribuciones',
   grupo_electrogeno: 'Grupo Electrógeno',
+  operaciones: 'Operaciones',
   generales: 'Generales',
   usuarios: 'Usuarios y Seguridad',
 };

@@ -47,6 +47,7 @@ import type {
   OperationTypeConfig,
   ParameterChangeHistoryEntry,
 } from '../types/grupoElectrogeno';
+import type { OperacionBombeoRecord } from '../types/operaciones';
 import {
   buildAccountingPeriodId,
   extractPeriodIdFromDate,
@@ -90,6 +91,7 @@ const COL = {
   geeTiposOp: 'gee_tipos_operacion',
   geeOperaciones: 'gee_operaciones',
   geeUneMensual: 'gee_une_mensual',
+  operacionesBombeo: 'operaciones_bombeo_diario',
 } as const;
 
 async function fetchList<T>(
@@ -1403,6 +1405,98 @@ export async function upsertUneMonthlyDb(record: GeneratorUneMonthlyRecord): Pro
 }
 
 // ============================================================================
+// 4B. OPERACIONES (REGISTRO DIARIO DE HORAS DE BOMBEO)
+// ============================================================================
+
+function mapOperacionBombeoDoc(id: string, r: Record<string, unknown>): OperacionBombeoRecord {
+  const rawHours = Number(r.horasBombeo ?? 0);
+  const horasBombeo = Number.isFinite(rawHours)
+    ? Math.max(0, Math.min(24, Math.round((rawHours + Number.EPSILON) * 100) / 100))
+    : 0;
+  return {
+    id: String(r.id ?? id),
+    servicioId: String(r.servicioId ?? ''),
+    fecha: String(r.fecha ?? ''),
+    horasBombeo,
+    observaciones: String(r.observaciones ?? ''),
+    createdAt: String(r.createdAt ?? ''),
+    ...(r.createdBy ? { createdBy: String(r.createdBy) } : {}),
+    ...(r.updatedAt ? { updatedAt: String(r.updatedAt) } : {}),
+    ...(r.updatedBy ? { updatedBy: String(r.updatedBy) } : {}),
+  };
+}
+
+function buildOperacionBombeoDoc(
+  record: OperacionBombeoRecord,
+  actorName?: string
+): OperacionBombeoRecord {
+  const nowIso = new Date().toISOString();
+  const actor = resolveOpActorName(actorName);
+  const cleanCreatedBy = record.createdBy?.trim() ? clampStr(record.createdBy, 150) : '';
+  const clampedHours = Math.max(0, Math.min(24, nonNegativeNum(record.horasBombeo)));
+  return {
+    id: sanitizeDocId(record.id),
+    servicioId: sanitizeDocId(record.servicioId),
+    fecha: clampStr(record.fecha, 10),
+    horasBombeo: clampedHours,
+    observaciones: clampStr(record.observaciones, 500),
+    createdAt: clampStr(record.createdAt?.trim() || nowIso, 64),
+    ...(cleanCreatedBy ? { createdBy: cleanCreatedBy } : {}),
+    updatedAt: clampStr(record.updatedAt?.trim() || nowIso, 64),
+    updatedBy: clampStr(record.updatedBy?.trim() || actor, 150),
+  };
+}
+
+export async function fetchOperacionesBombeoDb(): Promise<OperacionBombeoRecord[]> {
+  const records = await fetchList(
+    COL.operacionesBombeo,
+    mapOperacionBombeoDoc,
+    10000
+  );
+  records.sort((a, b) => {
+    const byDate = a.fecha.localeCompare(b.fecha);
+    return byDate !== 0 ? byDate : a.createdAt.localeCompare(b.createdAt);
+  });
+  return records;
+}
+
+export async function upsertOperacionBombeoDb(
+  record: OperacionBombeoRecord,
+  actorName?: string
+): Promise<void> {
+  const payload = buildOperacionBombeoDoc(record, actorName);
+  await runDocWriteWithPeriodLock(
+    COL.operacionesBombeo,
+    payload.id,
+    'operaciones',
+    extractPeriodIdFromDate(payload.fecha),
+    payload
+  );
+}
+
+export async function upsertOperacionesBombeoBatchDb(
+  records: OperacionBombeoRecord[],
+  actorName?: string
+): Promise<void> {
+  if (records.length === 0) return;
+  const payloads = records.map((record) => buildOperacionBombeoDoc(record, actorName));
+  await assertPeriodsOpenBatchDb(
+    'operaciones',
+    payloads.map((p) => extractPeriodIdFromDate(p.fecha))
+  );
+  const ops = payloads.map(
+    (payload) => (batch: ReturnType<typeof writeBatch>) =>
+      batch.set(doc(db, COL.operacionesBombeo, payload.id), payload)
+  );
+  await commitInChunks(ops, COL.operacionesBombeo);
+}
+
+export async function deleteOperacionBombeoDb(id: string): Promise<void> {
+  const docId = sanitizeDocId(id);
+  await runDocDeleteWithPeriodLock(COL.operacionesBombeo, docId, 'operaciones');
+}
+
+// ============================================================================
 // 5. SUSCRIPCIONES EN TIEMPO REAL (MULTI-USUARIO)
 // ============================================================================
 
@@ -1906,4 +2000,22 @@ export function subscribeGrupoElectrogenoDb(
   return () => {
     unsubs.forEach((unsub) => unsub());
   };
+}
+
+export function subscribeOperacionesBombeoDb(
+  onUpdate: (list: OperacionBombeoRecord[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, COL.operacionesBombeo), limit(10000)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapOperacionBombeoDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => {
+          const byDate = a.fecha.localeCompare(b.fecha);
+          return byDate !== 0 ? byDate : a.createdAt.localeCompare(b.createdAt);
+        });
+      onUpdate(list);
+    },
+    (err) => logOperationalSnapshotError(err, OperationType.LIST, COL.operacionesBombeo)
+  );
 }

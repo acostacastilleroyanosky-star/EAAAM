@@ -154,6 +154,7 @@ service cloud.firestore {
           hasModuleRead('distribuciones') ||
           hasModuleRead('electricidad') ||
           hasModuleRead('grupo_electrogeno') ||
+          hasModuleRead('operaciones') ||
           hasModuleRead('dashboard') ||
           hasModuleRead('reportes')
         )
@@ -851,6 +852,20 @@ service cloud.firestore {
         data.updatedBy is string && data.updatedBy.size() <= 150;
     }
 
+    function isValidOperacionBombeoDiario(data) {
+      return data.keys().hasAll(['id', 'servicioId', 'fecha', 'horasBombeo', 'observaciones', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'servicioId', 'fecha', 'horasBombeo', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        isValidId(data.servicioId) &&
+        data.fecha is string && data.fecha.size() == 10 && data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.horasBombeo is number && data.horasBombeo >= 0 && data.horasBombeo <= 24 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptString(data, 'createdBy', 150) &&
+        isOptString(data, 'updatedAt', 64) &&
+        isOptString(data, 'updatedBy', 150);
+    }
+
     function isValidAuditEvent(data) {
       return data.keys().hasAll(['id', 'createdAt', 'actorUid', 'actorName', 'actorFirstName', 'module', 'entity', 'recordId', 'action', 'summary', 'sensitive']) &&
         data.keys().hasOnly(['id', 'createdAt', 'actorUid', 'actorName', 'actorFirstName', 'module', 'entity', 'recordId', 'action', 'summary', 'sensitive', 'metadata']) &&
@@ -859,7 +874,7 @@ service cloud.firestore {
         data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 150 &&
         data.actorFirstName is string && data.actorFirstName.size() >= 1 && data.actorFirstName.size() <= 60 &&
-        data.module in ['electricidad', 'control_combustible', 'distribuciones', 'grupo_electrogeno', 'generales', 'usuarios'] &&
+        data.module in ['electricidad', 'control_combustible', 'distribuciones', 'grupo_electrogeno', 'operaciones', 'generales', 'usuarios'] &&
         data.entity is string && data.entity.size() >= 1 && data.entity.size() <= 80 &&
         data.recordId is string && data.recordId.size() <= 150 &&
         data.action in ['CREAR', 'EDITAR', 'ELIMINAR', 'IMPORTAR', 'CERRAR', 'REABRIR', 'CONFIG'] &&
@@ -878,8 +893,8 @@ service cloud.firestore {
         data.id == periodKeyFromYearMonth(data.year, data.month) &&
         data.cerrado is bool &&
         data.motivo is string && data.motivo.size() <= 300 &&
-        data.modulosBloqueados is list && data.modulosBloqueados.size() >= 1 && data.modulosBloqueados.size() <= 4 &&
-        data.modulosBloqueados[0] in ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno'] &&
+        data.modulosBloqueados is list && data.modulosBloqueados.size() >= 1 && data.modulosBloqueados.size() <= 5 &&
+        data.modulosBloqueados[0] in ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno', 'operaciones'] &&
         data.cerradoPor is string && data.cerradoPor.size() <= 150 &&
         data.cerradoPorUid is string && data.cerradoPorUid.size() <= 128 &&
         data.cerradoEn is string && data.cerradoEn.size() <= 64 &&
@@ -1447,6 +1462,23 @@ service cloud.firestore {
         isPeriodOpenForModule(periodKeyFromYearMonth(incoming().year, incoming().month), 'grupo_electrogeno');
       allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('grupo_electrogeno') &&
         isPeriodOpenForModule(periodKeyFromYearMonth(existing().year, existing().month), 'grupo_electrogeno');
+    }
+
+    // =========================================================================
+    // OPERACIONES (BOMBEO DIARIO DE AGUA)
+    // =========================================================================
+    match /operaciones_bombeo_diario/{docId} {
+      allow get: if isSignedInAndVerified() && isValidId(docId) && (hasModuleRead('operaciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow list: if isSignedInAndVerified() && (hasModuleRead('operaciones') || hasModuleRead('dashboard') || hasModuleRead('reportes'));
+      allow create: if isSignedInAndVerified() && isValidId(docId) && isValidOperacionBombeoDiario(incoming()) && incoming().id == docId && hasModuleWrite('operaciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'operaciones');
+      allow update: if isSignedInAndVerified() && isValidId(docId) && isValidOperacionBombeoDiario(incoming()) && incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['servicioId', 'fecha', 'horasBombeo', 'observaciones', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) &&
+        hasModuleWrite('operaciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'operaciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(incoming().fecha), 'operaciones');
+      allow delete: if isSignedInAndVerified() && isValidId(docId) && hasModuleWrite('operaciones') &&
+        isPeriodOpenForModule(periodKeyFromFecha(existing().fecha), 'operaciones');
     }
 
     // =========================================================================

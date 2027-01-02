@@ -4,6 +4,7 @@ import {
   Car,
   CreditCard,
   Download,
+  Droplets,
   FileSpreadsheet,
   Fuel,
   Printer,
@@ -16,6 +17,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useAppData } from '../../context/AppDataContext';
 import { CHOFER_CAJA_ID, CHOFER_CAJA_LABEL } from '../../types/generales';
 import type { ModuleId, SubmoduleId } from '../../types/navigation';
+import { getOperacionActividadLabel } from '../../types/operaciones';
 import { downloadSafeCsv } from '../../utils/exportSanitize';
 import { AlertasView } from './AlertasView';
 
@@ -57,6 +59,7 @@ export function ReportesView({
     fuelMovements,
     electricidadReadings,
     grupoElectrogeno,
+    operacionesBombeo,
     distribuciones,
   } = useAppData();
 
@@ -337,6 +340,52 @@ export function ReportesView({
         },
       },
       {
+        id: 'operaciones_bombeo_csv',
+        title: 'Horas diarias de bombeo · Operaciones',
+        moduleLabel: 'Operaciones',
+        requiredModules: ['operaciones'],
+        formats: 'CSV (Excel) · Impresión',
+        description:
+          'Partes diarios de horas bombeadas en estaciones de bombeo y rebombeo de agua potable.',
+        icon: Droplets,
+        countLabel: `${operacionesBombeo.length} registros`,
+        statusTone: 'success',
+        statusLabel: 'Disponible',
+        targetModule: 'operaciones',
+        targetSubmodule: 'operaciones_registro',
+        onExportCsv: () => {
+          downloadSafeCsv(
+            'eaaam_reporte_operaciones_bombeo.csv',
+            [
+              'Fecha',
+              'Estación',
+              'Actividad',
+              'Municipio',
+              'Folio',
+              'Horas bombeadas',
+              'Observaciones',
+            ],
+            operacionesBombeo.map((r) => {
+              const svc = serviceById.get(r.servicioId);
+              return [
+                r.fecha,
+                svc?.nombreServicio ?? r.servicioId,
+                svc ? getOperacionActividadLabel(svc.actividad) : '—',
+                svc?.municipio ?? '—',
+                svc?.folio ?? '—',
+                r.horasBombeo,
+                r.observaciones,
+              ];
+            })
+          );
+          onNotify(
+            'Reporte descargado',
+            `Se exportaron ${operacionesBombeo.length} registros diarios de bombeo.`,
+            'success'
+          );
+        },
+      },
+      {
         id: 'servicios_electricos_csv',
         title: 'Padrón maestro de servicios eléctricos',
         moduleLabel: 'Generales',
@@ -411,6 +460,7 @@ export function ReportesView({
     electricidadReadings,
     fuelMovements,
     grupoElectrogeno.operations,
+    operacionesBombeo,
     onNotify,
   ]);
 

@@ -939,7 +939,93 @@ async function runTests() {
       );
     });
 
-    assert.equal(passed, 13);
+    await runCase('Operaciones: validación 0..24 h, RBAC y bloqueo por período cerrado en operaciones_bombeo_diario', async () => {
+      await seedBase();
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await updateDoc(doc(db, 'perfiles_usuario', 'operador_uid'), {
+          permisosModulos: {
+            generales: 'lectura',
+            operaciones: 'escritura',
+          },
+        });
+        await setDoc(doc(db, 'periodos_cerrados', '2026-11'), {
+          id: '2026-11',
+          year: 2026,
+          month: 11,
+          cerrado: true,
+          motivo: 'Cierre operaciones noviembre',
+          modulosBloqueados: ['operaciones'],
+          cerradoPor: 'Admin',
+          cerradoPorUid: 'admin_uid',
+          cerradoEn: NOW_ISO,
+          reabiertoPor: null,
+          reabiertoEn: null,
+          updatedAt: NOW_ISO,
+          updatedBy: 'Admin',
+        });
+      });
+
+      const opDb = testEnv
+        .authenticatedContext('operador_uid', { email: 'operador@example.com', email_verified: true })
+        .firestore();
+      const lectorDb = testEnv
+        .authenticatedContext('lector_uid', { email: 'lector@example.com', email_verified: true })
+        .firestore();
+
+      // Registro válido en período abierto (0..24)
+      await assertSucceeds(
+        setDoc(doc(opDb, 'operaciones_bombeo_diario', 'opb_ok'), {
+          id: 'opb_ok',
+          servicioId: 'svc_b1',
+          fecha: '2026-12-05',
+          horasBombeo: 18.5,
+          observaciones: 'Operación normal',
+          createdAt: NOW_ISO,
+          createdBy: 'Operador',
+          updatedAt: NOW_ISO,
+          updatedBy: 'Operador',
+        })
+      );
+
+      // Horas fuera de rango (> 24) denegadas
+      await assertFails(
+        setDoc(doc(opDb, 'operaciones_bombeo_diario', 'opb_bad'), {
+          id: 'opb_bad',
+          servicioId: 'svc_b1',
+          fecha: '2026-12-06',
+          horasBombeo: 25,
+          observaciones: '',
+          createdAt: NOW_ISO,
+        })
+      );
+
+      // Lector no puede escribir
+      await assertFails(
+        setDoc(doc(lectorDb, 'operaciones_bombeo_diario', 'opb_lec'), {
+          id: 'opb_lec',
+          servicioId: 'svc_b1',
+          fecha: '2026-12-06',
+          horasBombeo: 8,
+          observaciones: '',
+          createdAt: NOW_ISO,
+        })
+      );
+
+      // Período cerrado para operaciones bloquea creación
+      await assertFails(
+        setDoc(doc(opDb, 'operaciones_bombeo_diario', 'opb_locked'), {
+          id: 'opb_locked',
+          servicioId: 'svc_b1',
+          fecha: '2026-11-10',
+          horasBombeo: 12,
+          observaciones: '',
+          createdAt: NOW_ISO,
+        })
+      );
+    });
+
+    assert.equal(passed, 14);
     console.log(`\nTotal de pruebas aprobadas en emulador: ${passed}\n`);
   } finally {
     await testEnv.cleanup();

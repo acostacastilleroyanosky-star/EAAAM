@@ -2,13 +2,15 @@ export type PeriodoModuloId =
   | 'control_combustible'
   | 'distribuciones'
   | 'electricidad'
-  | 'grupo_electrogeno';
+  | 'grupo_electrogeno'
+  | 'operaciones';
 
 export const PERIODO_MODULOS_ALL: PeriodoModuloId[] = [
   'control_combustible',
   'distribuciones',
   'electricidad',
   'grupo_electrogeno',
+  'operaciones',
 ];
 
 export const PERIODO_MODULO_LABELS: Record<PeriodoModuloId, string> = {
@@ -16,6 +18,7 @@ export const PERIODO_MODULO_LABELS: Record<PeriodoModuloId, string> = {
   distribuciones: 'Distribuciones',
   electricidad: 'Electricidad',
   grupo_electrogeno: 'Grupo Electrógeno',
+  operaciones: 'Operaciones',
 };
 
 export interface PeriodoCerradoRecord {

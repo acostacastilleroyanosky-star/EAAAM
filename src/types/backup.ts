@@ -10,6 +10,7 @@ export type BackupGroupId =
   | 'electricidad'
   | 'distribuciones'
   | 'grupo_electrogeno'
+  | 'operaciones'
   | 'gobierno'
   | 'auditoria';
 
@@ -50,6 +51,12 @@ export const BACKUP_GROUPS: BackupGroupDefinition[] = [
     id: 'grupo_electrogeno',
     label: 'Grupo Electrógeno',
     description: 'Generadores, tipos de operación, operaciones ANEXO 1 y registros UNE mensuales.',
+    defaultSelected: true,
+  },
+  {
+    id: 'operaciones',
+    label: 'Operaciones (Bombeo)',
+    description: 'Registros diarios de horas bombeadas en estaciones de bombeo y rebombeo.',
     defaultSelected: true,
   },
   {
@@ -317,6 +324,16 @@ export const BACKUP_COLLECTIONS: readonly BackupCollectionSpec[] = [
     restorable: true,
     periodModule: 'grupo_electrogeno',
     periodSource: 'yearMonth',
+  },
+
+  // 6b. Operaciones (Bombeo diario)
+  {
+    name: 'operaciones_bombeo_diario',
+    group: 'operaciones',
+    label: 'Operaciones diarias de bombeo',
+    restorable: true,
+    periodModule: 'operaciones',
+    periodSource: 'fecha',
   },
 
   // 7. Auditoría (solo archivo histórico)

@@ -22,6 +22,7 @@ import { DistribucionesView } from './modules/distribuciones/DistribucionesView'
 import { ElectricidadView } from './modules/electricidad/ElectricidadView';
 import { GeneralesView } from './modules/generales/GeneralesView';
 import { GrupoElectrogenoView } from './modules/grupoElectrogeno/GrupoElectrogenoView';
+import { OperacionesView } from './modules/operaciones/OperacionesView';
 import { ReportesView } from './modules/reportes/ReportesView';
 import { TransporteView } from './modules/transporte/TransporteView';
 import { UsuariosView } from './modules/usuarios/UsuariosView';
@@ -726,6 +727,17 @@ export default function App() {
                   />
                 )}
 
+                {effectiveRoute.moduleId === 'operaciones' && (
+                  <OperacionesView
+                    activeSubmodule={effectiveRoute.submoduleId}
+                    readOnly={isCurrentModuleReadOnly}
+                    currentUserLabel={userSessionInfo.displayName}
+                    onSelectSubmodule={(sub) => navigate('operaciones', sub)}
+                    onGoToMasterCatalog={() => navigate('generales', 'servicios_electricos')}
+                    onNotify={notify}
+                  />
+                )}
+
                 {effectiveRoute.moduleId === 'agua' && <AguaView onNotify={notify} />}
 
                 {effectiveRoute.moduleId === 'transporte' && (
@@ -871,7 +883,7 @@ export default function App() {
                 <ul className="mt-2 list-disc space-y-1 pl-4">
                   <li>Autenticación dual (Google y usuario/contraseña), registro configurable, verificación de correo, recuperación segura y control de acceso por roles (RBAC).</li>
                   <li>Protección de sesiones por inactividad, caché temporal en memoria para datos no sensibles y validación de tokens en servidor.</li>
-                  <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones y Grupo Electrógeno.</li>
+                  <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones, Grupo Electrógeno y Operaciones.</li>
                   <li>Presencia en tiempo real de usuarios con permiso de escritura por menú y submenú, con advertencia ante edición concurrente.</li>
                 </ul>
               </div>

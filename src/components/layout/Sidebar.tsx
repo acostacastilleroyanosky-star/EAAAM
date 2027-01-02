@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   BarChart3,
   ChevronDown,
   ChevronRight,
@@ -41,6 +42,7 @@ const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
   distribuciones: Share2,
   electricidad: Zap,
   grupo_electrogeno: Gauge,
+  operaciones: Activity,
   agua: Droplets,
   transporte: Truck,
   reportes: BarChart3,

@@ -12,6 +12,7 @@ export type AuditModuleId =
   | 'control_combustible'
   | 'distribuciones'
   | 'grupo_electrogeno'
+  | 'operaciones'
   | 'generales'
   | 'usuarios';
 

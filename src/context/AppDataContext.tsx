@@ -26,10 +26,12 @@ import {
   fetchElectricidadDb,
   fetchElectricidadPlanesDb,
   fetchGrupoElectrogenoDb,
+  fetchOperacionesBombeoDb,
   subscribeCombustibleDb,
   subscribeDistribucionesDb,
   subscribeElectricidadDb,
   subscribeGrupoElectrogenoDb,
+  subscribeOperacionesBombeoDb,
 } from '../services/operativosRepository';
 import type { FincimexMovementRecord, FuelMovementRecord } from '../types/combustible';
 import type {
@@ -46,6 +48,7 @@ import type {
   GrupoElectrogenoPersistedState,
 } from '../types/grupoElectrogeno';
 import type { ModuleId } from '../types/navigation';
+import type { OperacionBombeoRecord } from '../types/operaciones';
 import type { PeriodoCerradoRecord } from '../types/periodos';
 
 interface AppDataContextValue {
@@ -79,6 +82,9 @@ interface AppDataContextValue {
   setDistribuciones: React.Dispatch<React.SetStateAction<DistribucionesPersistedState>>;
   distribucionesFilter: DistribucionesPeriodFilter;
   setDistribucionesFilter: React.Dispatch<React.SetStateAction<DistribucionesPeriodFilter>>;
+
+  operacionesBombeo: OperacionBombeoRecord[];
+  setOperacionesBombeo: React.Dispatch<React.SetStateAction<OperacionBombeoRecord[]>>;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
@@ -163,6 +169,8 @@ export function AppDataProvider({
     })
   );
 
+  const [operacionesBombeo, setOperacionesBombeo] = useState<OperacionBombeoRecord[]>([]);
+
   const allowedKey = allowedModuleIds.join(',');
 
   const reloadGenerales = useCallback(async () => {
@@ -193,6 +201,7 @@ export function AppDataProvider({
       allowedSet.has('distribuciones') ||
       allowedSet.has('electricidad') ||
       allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('operaciones') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -220,6 +229,11 @@ export function AppDataProvider({
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
+    const canReadOperaciones =
+      allowedSet.has('operaciones') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
     if (canReadGenerales) {
       setGeneralesLoading(true);
       setGeneralesError(null);
@@ -237,12 +251,13 @@ export function AppDataProvider({
       setGeneralesLoading(false);
     }
 
-    const [combRes, elecRes, elecPlanesRes, distRes, geeRes, periodosRes] = await Promise.allSettled([
+    const [combRes, elecRes, elecPlanesRes, distRes, geeRes, opsRes, periodosRes] = await Promise.allSettled([
       canReadCombustible ? fetchCombustibleDb() : Promise.resolve(null),
       canReadElectricidad ? fetchElectricidadDb() : Promise.resolve(null),
       canReadElectricidad ? fetchElectricidadPlanesDb() : Promise.resolve(null),
       canReadDistribuciones ? fetchDistribucionesDb() : Promise.resolve(null),
       canReadGee ? fetchGrupoElectrogenoDb() : Promise.resolve(null),
+      canReadOperaciones ? fetchOperacionesBombeoDb() : Promise.resolve(null),
       allowedSet.size > 0 ? fetchPeriodosCerradosDb() : Promise.resolve(null),
     ]);
 
@@ -275,6 +290,10 @@ export function AppDataProvider({
       });
     }
 
+    if (opsRes.status === 'fulfilled' && opsRes.value) {
+      setOperacionesBombeo(opsRes.value);
+    }
+
     if (periodosRes.status === 'fulfilled' && periodosRes.value) {
       setPeriodosCerrados(periodosRes.value);
     }
@@ -297,6 +316,7 @@ export function AppDataProvider({
       allowedSet.has('distribuciones') ||
       allowedSet.has('electricidad') ||
       allowedSet.has('grupo_electrogeno') ||
+      allowedSet.has('operaciones') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -321,6 +341,11 @@ export function AppDataProvider({
       allowedSet.has('grupo_electrogeno') ||
       allowedSet.has('distribuciones') ||
       allowedSet.has('control_combustible') ||
+      allowedSet.has('dashboard') ||
+      allowedSet.has('reportes');
+
+    const canReadOperaciones =
+      allowedSet.has('operaciones') ||
       allowedSet.has('dashboard') ||
       allowedSet.has('reportes');
 
@@ -397,6 +422,12 @@ export function AppDataProvider({
       );
     }
 
+    if (canReadOperaciones) {
+      unsubs.push(
+        subscribeOperacionesBombeoDb((nextOps) => setOperacionesBombeo(nextOps))
+      );
+    }
+
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
@@ -429,6 +460,8 @@ export function AppDataProvider({
         setDistribuciones,
         distribucionesFilter,
         setDistribucionesFilter,
+        operacionesBombeo,
+        setOperacionesBombeo,
       }}
     >
       {children}

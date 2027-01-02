@@ -333,7 +333,7 @@ function assertPeriodoSnapOpenForCombustible(
     motivo: String(snapData.motivo ?? ''),
     modulosBloqueados: Array.isArray(snapData.modulosBloqueados)
       ? (snapData.modulosBloqueados as PeriodoCerradoRecord['modulosBloqueados'])
-      : ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno'],
+      : ['control_combustible', 'distribuciones', 'electricidad', 'grupo_electrogeno', 'operaciones'],
     cerradoPor: String(snapData.cerradoPor ?? ''),
     cerradoPorUid: String(snapData.cerradoPorUid ?? ''),
     cerradoEn: String(snapData.cerradoEn ?? ''),

@@ -31,6 +31,7 @@ const SHORT_MODULE_LABELS: Record<ModuleId, string> = {
   distribuciones: 'Distribuciones',
   electricidad: 'Electricidad',
   grupo_electrogeno: 'GEE',
+  operaciones: 'Operaciones',
   agua: 'Agua',
   transporte: 'Transporte',
   reportes: 'Reportes',
