@@ -70,6 +70,9 @@ function parseHashRoute(): AppRoute {
   if (modPart === 'reportes' && subPart === 'distribuciones') {
     return { moduleId: 'distribuciones', submoduleId: 'dist_diaria' };
   }
+  if (modPart === 'operaciones') {
+    return { moduleId: 'agua', submoduleId: 'operaciones' };
+  }
 
   const matchedMod = NAVIGATION_MODULES.find((m) => m.id === modPart);
   if (!matchedMod) return { moduleId: 'dashboard', submoduleId: null };
@@ -339,18 +342,33 @@ export default function App() {
 
   const effectiveRoute = useMemo<AppRoute>(() => {
     if (allowedModuleIds.includes(route.moduleId)) {
+      if (
+        route.moduleId === 'agua' &&
+        route.submoduleId === 'operaciones' &&
+        !allowedModuleIds.includes('operaciones')
+      ) {
+        return { moduleId: 'agua', submoduleId: 'agua_control' };
+      }
       return route;
     }
     const fallback = allowedModuleIds[0] ?? 'dashboard';
     return { moduleId: fallback, submoduleId: getDefaultSubmodule(fallback) };
   }, [allowedModuleIds, route]);
 
+  const permissionModuleId = useMemo<ModuleId>(
+    () =>
+      effectiveRoute.moduleId === 'agua' && effectiveRoute.submoduleId === 'operaciones'
+        ? 'operaciones'
+        : effectiveRoute.moduleId,
+    [effectiveRoute.moduleId, effectiveRoute.submoduleId]
+  );
+
   const isCurrentModuleReadOnly = useMemo(() => {
     if (!userProfile) return false;
-    const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === effectiveRoute.moduleId);
+    const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === permissionModuleId);
     if (!modMeta?.supportsWrite) return false;
-    return getEffectiveModuleAccess(userProfile, rolesList, effectiveRoute.moduleId) === 'lectura';
-  }, [effectiveRoute.moduleId, rolesList, userProfile]);
+    return getEffectiveModuleAccess(userProfile, rolesList, permissionModuleId) === 'lectura';
+  }, [permissionModuleId, rolesList, userProfile]);
 
   const canUserEnterWorkspace = Boolean(
     authUser &&
@@ -360,14 +378,14 @@ export default function App() {
   );
 
   const currentModuleSupportsWrite = useMemo(() => {
-    const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === effectiveRoute.moduleId);
-    return modMeta ? modMeta.supportsWrite : effectiveRoute.moduleId === 'usuarios';
-  }, [effectiveRoute.moduleId]);
+    const modMeta = CONFIGURABLE_MODULES.find((m) => m.id === permissionModuleId);
+    return modMeta ? modMeta.supportsWrite : permissionModuleId === 'usuarios';
+  }, [permissionModuleId]);
 
   const currentModuleCanWrite = useMemo(() => {
     if (!canUserEnterWorkspace || !userProfile || !currentModuleSupportsWrite) return false;
-    return canWriteModule(userProfile, rolesList, effectiveRoute.moduleId);
-  }, [canUserEnterWorkspace, currentModuleSupportsWrite, effectiveRoute.moduleId, rolesList, userProfile]);
+    return canWriteModule(userProfile, rolesList, permissionModuleId);
+  }, [canUserEnterWorkspace, currentModuleSupportsWrite, permissionModuleId, rolesList, userProfile]);
 
   useEffect(() => {
     if (!canUserEnterWorkspace) {
@@ -727,18 +745,20 @@ export default function App() {
                   />
                 )}
 
-                {effectiveRoute.moduleId === 'operaciones' && (
-                  <OperacionesView
-                    activeSubmodule={effectiveRoute.submoduleId}
-                    readOnly={isCurrentModuleReadOnly}
-                    currentUserLabel={userSessionInfo.displayName}
-                    onSelectSubmodule={(sub) => navigate('operaciones', sub)}
-                    onGoToMasterCatalog={() => navigate('generales', 'servicios_electricos')}
-                    onNotify={notify}
-                  />
-                )}
+                {effectiveRoute.moduleId === 'agua' &&
+                  effectiveRoute.submoduleId === 'operaciones' && (
+                    <OperacionesView
+                      readOnly={isCurrentModuleReadOnly}
+                      currentUserLabel={userSessionInfo.displayName}
+                      onGoToMasterCatalog={() => navigate('generales', 'servicios_electricos')}
+                      onNotify={notify}
+                    />
+                  )}
 
-                {effectiveRoute.moduleId === 'agua' && <AguaView onNotify={notify} />}
+                {effectiveRoute.moduleId === 'agua' &&
+                  effectiveRoute.submoduleId !== 'operaciones' && (
+                    <AguaView onNotify={notify} />
+                  )}
 
                 {effectiveRoute.moduleId === 'transporte' && (
                   <TransporteView
@@ -883,7 +903,7 @@ export default function App() {
                 <ul className="mt-2 list-disc space-y-1 pl-4">
                   <li>Autenticación dual (Google y usuario/contraseña), registro configurable, verificación de correo, recuperación segura y control de acceso por roles (RBAC).</li>
                   <li>Protección de sesiones por inactividad, caché temporal en memoria para datos no sensibles y validación de tokens en servidor.</li>
-                  <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones, Grupo Electrógeno y Operaciones.</li>
+                  <li>Persistencia y sincronización en tiempo real en Firebase Firestore para Generales, Control de Combustible, Electricidad, Distribuciones, Grupo Electrógeno y Agua / Operaciones.</li>
                   <li>Presencia en tiempo real de usuarios con permiso de escritura por menú y submenú, con advertencia ante edición concurrente.</li>
                 </ul>
               </div>

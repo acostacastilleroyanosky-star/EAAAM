@@ -249,7 +249,14 @@ export function Sidebar({
 
                   {hasSubmenus && isOpen && (
                     <ul className="mt-0.5 space-y-0.5 pl-6 pr-1">
-                      {mod.submodules.map((sub) => {
+                      {mod.submodules
+                        .filter((sub) => {
+                          if (mod.id === 'agua' && sub.id === 'operaciones') {
+                            return !allowedModuleIds || allowedModuleIds.includes('operaciones');
+                          }
+                          return true;
+                        })
+                        .map((sub) => {
                         const isActiveSub = isCurrentModule && activeSubmodule === sub.id;
                         const subWriters = modWriters.filter(
                           (w) => (w.submoduleId ?? null) === sub.id

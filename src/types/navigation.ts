@@ -44,6 +44,7 @@ export type SubmoduleId =
   | 'gee_operaciones'
   | 'gee_acumulativo'
   | 'gee_reporte'
+  | 'operaciones'
   | 'operaciones_registro'
   | 'operaciones_resumen'
   | 'agua_control'

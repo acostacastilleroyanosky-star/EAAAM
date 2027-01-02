@@ -96,8 +96,8 @@ export const CONFIGURABLE_MODULES: ConfigurableModuleMeta[] = [
   { id: 'distribuciones', label: 'Distribuciones', supportsWrite: true },
   { id: 'electricidad', label: 'Electricidad', supportsWrite: true },
   { id: 'grupo_electrogeno', label: 'Grupo Electrógeno', supportsWrite: true },
-  { id: 'operaciones', label: 'Operaciones (Bombeo)', supportsWrite: true },
-  { id: 'agua', label: 'Agua', supportsWrite: false, note: 'En definición funcional (sin colecciones activas)' },
+  { id: 'operaciones', label: 'Agua · Operaciones (Bombeo)', supportsWrite: true },
+  { id: 'agua', label: 'Agua', supportsWrite: false, note: 'Agrupa Operaciones y futuros submódulos de acueducto' },
   { id: 'transporte', label: 'Transporte', supportsWrite: false, note: 'En definición funcional (sin colecciones activas)' },
   { id: 'reportes', label: 'Reportes', supportsWrite: false, note: 'Consultas y exportación' },
 ];
@@ -161,6 +161,7 @@ export const DEFAULT_ROLE_FALLBACKS: Record<string, RoleDefinitionRecord> = {
       electricidad: 'lectura',
       grupo_electrogeno: 'lectura',
       operaciones: 'lectura',
+      agua: 'lectura',
       reportes: 'lectura',
     },
     esSistema: true,
@@ -180,6 +181,7 @@ export const DEFAULT_ROLE_FALLBACKS: Record<string, RoleDefinitionRecord> = {
       electricidad: 'escritura',
       grupo_electrogeno: 'escritura',
       operaciones: 'escritura',
+      agua: 'lectura',
       reportes: 'lectura',
     },
     esSistema: true,
@@ -288,5 +290,10 @@ export function getAllowedModules(
     'reportes',
     'usuarios',
   ];
-  return allIds.filter((id) => canAccessModule(profile, roles, id));
+  const allowed = allIds.filter((id) => canAccessModule(profile, roles, id));
+  if (allowed.includes('operaciones') && !allowed.includes('agua')) {
+    const opsIdx = allowed.indexOf('operaciones');
+    allowed.splice(opsIdx + 1, 0, 'agua');
+  }
+  return allowed;
 }

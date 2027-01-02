@@ -342,7 +342,7 @@ export function ReportesView({
       {
         id: 'operaciones_bombeo_csv',
         title: 'Horas diarias de bombeo · Operaciones',
-        moduleLabel: 'Operaciones',
+        moduleLabel: 'Agua · Operaciones',
         requiredModules: ['operaciones'],
         formats: 'CSV (Excel) · Impresión',
         description:
@@ -351,8 +351,8 @@ export function ReportesView({
         countLabel: `${operacionesBombeo.length} registros`,
         statusTone: 'success',
         statusLabel: 'Disponible',
-        targetModule: 'operaciones',
-        targetSubmodule: 'operaciones_registro',
+        targetModule: 'agua',
+        targetSubmodule: 'operaciones',
         onExportCsv: () => {
           downloadSafeCsv(
             'eaaam_reporte_operaciones_bombeo.csv',

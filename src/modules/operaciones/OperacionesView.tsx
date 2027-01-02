@@ -65,10 +65,10 @@ interface OperacionTableRow extends TableRowData {
 }
 
 interface OperacionesViewProps {
-  activeSubmodule: SubmoduleId | null;
+  activeSubmodule?: SubmoduleId | null;
   readOnly?: boolean;
   currentUserLabel?: string;
-  onSelectSubmodule: (subId: SubmoduleId) => void;
+  onSelectSubmodule?: (subId: SubmoduleId) => void;
   onGoToMasterCatalog: () => void;
   onNotify: (
     title: string,
@@ -81,7 +81,6 @@ export function OperacionesView({
   activeSubmodule,
   readOnly = false,
   currentUserLabel = 'Usuario EAAAM',
-  onSelectSubmodule,
   onGoToMasterCatalog,
   onNotify,
 }: OperacionesViewProps) {
@@ -92,10 +91,11 @@ export function OperacionesView({
     periodosCerrados,
   } = useAppData();
 
-  const currentSub: OperacionesSubId =
+  const [currentSub, setCurrentSub] = useState<OperacionesSubId>(
     activeSubmodule === 'operaciones_resumen'
       ? 'operaciones_resumen'
-      : 'operaciones_registro';
+      : 'operaciones_registro'
+  );
 
   const pumpingServices = useMemo(
     () => filterOperacionesBombeoServices(catalogs.servicios_electricos),
@@ -436,7 +436,7 @@ export function OperacionesView({
   return (
     <div className="space-y-5">
       <PrintHeader
-        title="EAAAM · Operaciones · Bombeo de agua"
+        title="EAAAM · Agua / Operaciones · Bombeo de agua"
         subtitle={`${currentSub === 'operaciones_resumen' ? 'Resumen por estación' : 'Registro diario de horas de bombeo'} · ${periodLabel}`}
       />
 
@@ -444,7 +444,7 @@ export function OperacionesView({
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold tracking-tight text-slate-900">
-            Operaciones · Bombeo y rebombeo de agua
+            Agua / Operaciones · Bombeo y rebombeo
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
             Registro diario del total de horas bombeadas por estación (solo servicios clasificados como{' '}
@@ -457,7 +457,7 @@ export function OperacionesView({
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5">
             <button
               type="button"
-              onClick={() => onSelectSubmodule('operaciones_registro')}
+              onClick={() => setCurrentSub('operaciones_registro')}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 currentSub === 'operaciones_registro'
                   ? 'bg-white text-[#084685] shadow-xs'
@@ -468,7 +468,7 @@ export function OperacionesView({
             </button>
             <button
               type="button"
-              onClick={() => onSelectSubmodule('operaciones_resumen')}
+              onClick={() => setCurrentSub('operaciones_resumen')}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 currentSub === 'operaciones_resumen'
                   ? 'bg-white text-[#084685] shadow-xs'
@@ -618,7 +618,7 @@ export function OperacionesView({
                     type="button"
                     onClick={() => {
                       if (currentSub !== 'operaciones_registro') {
-                        onSelectSubmodule('operaciones_registro');
+                        setCurrentSub('operaciones_registro');
                       }
                       setServicioFilter(isActive ? 'todos' : alert.service.id);
                     }}
@@ -933,7 +933,7 @@ export function OperacionesView({
                               type="button"
                               onClick={() => {
                                 setServicioFilter(s.service.id);
-                                onSelectSubmodule('operaciones_registro');
+                                setCurrentSub('operaciones_registro');
                               }}
                               className="text-left hover:text-[#0B5CAD] hover:underline"
                             >
@@ -1038,7 +1038,7 @@ export function OperacionesView({
         onFilterStation={(svcId) => {
           setDetailRecord(null);
           setServicioFilter(svcId);
-          onSelectSubmodule('operaciones_registro');
+          setCurrentSub('operaciones_registro');
         }}
       />
 

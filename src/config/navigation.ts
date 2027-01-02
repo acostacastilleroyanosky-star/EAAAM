@@ -241,31 +241,17 @@ export const NAVIGATION_MODULES: ModuleDefinition[] = [
     ],
   },
   {
-    id: 'operaciones',
-    label: 'Operaciones',
-    shortDescription: 'Registro diario de horas de bombeo en Estaciones de Bombeo y Rebombeo.',
+    id: 'agua',
+    label: 'Agua',
+    shortDescription: 'Gestión operativa de agua, horas diarias de bombeo y servicios de acueducto.',
     stage: 'pendiente_bd',
     submodules: [
       {
-        id: 'operaciones_registro',
-        label: 'Registro diario',
-        description: 'Captura diaria de horas bombeadas (0 a 24 h) por estación de bombeo y rebombeo.',
+        id: 'operaciones',
+        label: 'Operaciones',
+        description: 'Registro diario y resumen de horas bombeadas (0 a 24 h) en Estaciones de Bombeo y Rebombeo.',
         stage: 'pendiente_bd',
       },
-      {
-        id: 'operaciones_resumen',
-        label: 'Resumen por estación',
-        description: 'Totales, promedios diarios, disponibilidad y estaciones pendientes por período.',
-        stage: 'pendiente_bd',
-      },
-    ],
-  },
-  {
-    id: 'agua',
-    label: 'Agua',
-    shortDescription: 'Gestión operativa de servicios de acueducto, abasto y alcantarillado.',
-    stage: 'pendiente_definicion',
-    submodules: [
       {
         id: 'agua_control',
         label: 'Control de servicios de agua',
